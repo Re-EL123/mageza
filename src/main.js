@@ -334,6 +334,7 @@ function makeSeatedPassenger(p,seat){
   const m=makePerson(THREE,5000+p.id*131+Math.floor(Math.random()*97));
   m.scale.multiplyScalar(0.8);
   if(m.userData.legL){ m.userData.legL.rotation.x=-1.25; m.userData.legR.rotation.x=-1.25; }
+  if(m.userData.shinL){ m.userData.shinL.rotation.x=1.15; m.userData.shinR.rotation.x=1.15; }
   if(m.userData.armL){ m.userData.armL.rotation.x=-0.75; m.userData.armR.rotation.x=-0.9; }
   m.position.set(seat.x,0.18,seat.z); m.rotation.y=Math.PI; // face vehicle front (-Z)
   playerVehicle.add(m); return m;

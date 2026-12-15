@@ -116,8 +116,10 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const spec=VEHICLES[typeId]||VEHICLES.quantum; const color=opts.color??spec.color;
   const g=new THREE.Group(); const L=spec.len,W=spec.wid,H=spec.h;
   const envMap=opts.envMap||null;
-  const paint=new THREE.MeshPhysicalMaterial({color,roughness:0.34,metalness:0.28,clearcoat:0.7,clearcoatRoughness:0.28,envMap,envMapIntensity:envMap?1.0:0});
-  const glass=new THREE.MeshPhysicalMaterial({color:0x101c26,roughness:0.05,metalness:0.15,transparent:true,opacity:0.93,envMap,envMapIntensity:envMap?1.1:0,side:THREE.DoubleSide});
+  const paintBump=decalTex(THREE,'paint-peel',256,256,(ctx,w,h)=>{ ctx.fillStyle='#808080'; ctx.fillRect(0,0,w,h); for(let i=0;i<2600;i++){ const v=110+Math.floor(Math.random()*36); ctx.fillStyle=`rgb(${v},${v},${v})`; ctx.fillRect(Math.random()*w,Math.random()*h,2,2); } });
+  paintBump.wrapS=paintBump.wrapT=THREE.RepeatWrapping; paintBump.repeat.set(6,6);
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:0.3,metalness:0.12,clearcoat:0.85,clearcoatRoughness:0.14,bumpMap:paintBump,bumpScale:0.012,envMap,envMapIntensity:envMap?1.15:0});
+  const glass=new THREE.MeshPhysicalMaterial({color:0x182838,roughness:0.06,metalness:0,transparent:true,opacity:0.84,envMap,envMapIntensity:envMap?1.5:0,side:THREE.DoubleSide});
   const dark=new THREE.MeshStandardMaterial({color:0x14181d,roughness:0.72,metalness:0.25});
   const chrome=new THREE.MeshStandardMaterial({color:0xdfe6ee,roughness:0.24,metalness:0.6,envMap,envMapIntensity:envMap?1.2:0});
   const seed=hashStr(typeId+':'+(opts.plateSeed??color));
@@ -174,8 +176,13 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const winCount=L>6.3?5:4;
     for(const s of [-1,1]){
       if(spec.retro!=='siyaya'){ const stripe=new THREE.Mesh(new RoundedBoxGeometry(0.07,stripeH,L*0.92,2,0.03),new THREE.MeshStandardMaterial({color:stripeCol,roughness:spec.retro==='supert'?0.3:0.4,metalness:spec.retro==='supert'?0.5:0.25,envMap,envMapIntensity:envMap?0.8:0})); stripe.position.set(s*(W/2+0.01),1.15,0); g.add(stripe); }
-      for(let i=0;i<winCount;i++){ const win=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.62,L*(0.62/winCount)),glass); win.position.set(s*(W/2+0.045),1.62,-L*0.34+i*(L*0.68/Math.max(1,winCount-1))); g.add(win); }
-      for(const az of [-L*0.32,L*0.32]){ const arch=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.52,L*0.17),dark); arch.position.set(s*(W/2+0.02),0.58,az); g.add(arch); }
+      for(let i=0;i<winCount;i++){ const wz=-L*0.34+i*(L*0.68/Math.max(1,winCount-1));
+        const seal=new THREE.Mesh(new THREE.BoxGeometry(0.045,0.70,L*(0.62/winCount)+0.07),dark); seal.position.set(s*(W/2+0.018),1.62,wz); g.add(seal);
+        const win=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.60,L*(0.62/winCount)),glass); win.position.set(s*(W/2+0.042),1.62,wz); g.add(win); }
+      { const wr=(spec.kind==='bus'||L>6.3)?0.55:0.39;
+        for(const az of [-L*0.32,L*0.32]){ const arch=new THREE.Mesh(new THREE.TorusGeometry(wr+0.07,0.055,6,14,Math.PI),dark); arch.position.set(s*(W/2+0.01),wr,az); arch.rotation.y=Math.PI/2; g.add(arch); } }
+      { const hd=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.05,0.26),dark); hd.position.set(s*(W/2+0.06),1.3,-L*0.3); g.add(hd); // front door handle
+        const rub=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.09,L*0.8),dark); rub.position.set(s*(W/2+0.03),0.9,0); g.add(rub); } // rubbing strip
     }
     // sliding-door outline (kerb side)
     { const dx=W/2+0.055, dz=-L*0.02, dw=L*0.2, dh=1.5, dy=1.32;
@@ -186,6 +193,9 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const grilleTex=decalTex(THREE,'grille-'+(spec.retro||typeId),512,192,(ctx,w,h)=>{ ctx.fillStyle='#111827'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#d1d5db'; for(let i=0;i<4;i++) ctx.fillRect(24,26+i*38,w-48,12); ctx.fillStyle='#facc15'; ctx.beginPath(); ctx.arc(w/2,h/2,26,0,7); ctx.fill(); });
     const grille=new THREE.Mesh(new THREE.PlaneGeometry(W*0.58,0.38),new THREE.MeshBasicMaterial({map:grilleTex})); grille.position.set(0,0.8,-L/2-0.06); grille.rotation.y=Math.PI; g.add(grille);
     const rearGlass=new THREE.Mesh(new THREE.BoxGeometry(W*0.62,0.62,0.05),glass); rearGlass.position.set(0,1.62,L/2+0.03); g.add(rearGlass);
+    { const seamMat=dark;
+      for(const sx of [-0.3,0.3]){ const vs=new THREE.Mesh(new THREE.BoxGeometry(0.035,1.35,0.03),seamMat); vs.position.set(sx*W,1.25,L/2+0.045); g.add(vs); }
+      const rh=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.05,0.04),seamMat); rh.position.set(0.18,1.25,L/2+0.05); g.add(rh); }
     // destination board
     const destText=opts.routeText||spec.destLabel||DESTS[seed%DESTS.length];
     const destTex=decalTex(THREE,'dest-'+destText,512,96,(ctx,w,h)=>{ ctx.fillStyle='#0a0a0a'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#ffb000'; ctx.font='900 50px monospace'; ctx.textAlign='center'; ctx.fillText(destText,w/2,66); });
@@ -209,6 +219,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     }
     const grilleTex=decalTex(THREE,'grille-car',512,160,(ctx,w,h)=>{ ctx.fillStyle='#111827'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#c8cfd6'; for(let i=0;i<3;i++) ctx.fillRect(20,22+i*42,w-40,13); ctx.beginPath(); ctx.arc(w/2,h/2,20,0,7); ctx.fillStyle='#9aa3ad'; ctx.fill(); });
     const grille=new THREE.Mesh(new THREE.PlaneGeometry(W*0.52,0.24),new THREE.MeshBasicMaterial({map:grilleTex})); grille.position.set(0,0.66,-L/2-0.05); grille.rotation.y=Math.PI; g.add(grille);
+    if(meta?.shieldBase){ for(const s of [-1,1]){ const wp=new THREE.Mesh(new THREE.BoxGeometry(0.52,0.025,0.035),dark); wp.position.set(s*W*0.22,belt+0.07,meta.shieldBase.z-0.07); wp.rotation.x=-0.48; wp.rotation.z=s*0.22; g.add(wp); } }
     if(spec.bodyStyle==='hatch'){ const sp=new THREE.Mesh(new RoundedBoxGeometry(W*0.8,0.07,0.42,2,0.03),paint); sp.position.set(0,H-0.06,L/2-0.42); sp.rotation.x=0.28; g.add(sp); }
     const fin=new THREE.Mesh(new THREE.ConeGeometry(0.09,0.28,4),paint); fin.scale.z=2.2; fin.position.set(0,H+0.08,(meta?.roofRearZ||0)-0.35); fin.rotation.y=Math.PI/2; g.add(fin);
     if(spec.kind==='bakkie'){ for(const s of [-1,1]){ const rail=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.09,L*0.3),dark); rail.position.set(s*W*0.3,H+0.08,-L*0.3); g.add(rail); } }
@@ -257,7 +268,8 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     ctx.beginPath(); ctx.arc(128,128,34,0,7); ctx.fillStyle='#9aa3ad'; ctx.fill(); ctx.beginPath(); ctx.arc(128,128,15,0,7); ctx.fillStyle='#3a4048'; ctx.fill(); });
   const tyreGeo=new THREE.TorusGeometry(outerR-tube,tube,10,22); tyreGeo.rotateY(Math.PI/2);
   const rimGeo=new THREE.CylinderGeometry(rimR,rimR,0.3,18); rimGeo.rotateZ(Math.PI/2);
-  const tyreMat=new THREE.MeshStandardMaterial({map:treadTex,color:0xffffff,roughness:0.94,metalness:0});
+  const tyreMat=new THREE.MeshStandardMaterial({map:treadTex,bumpMap:treadTex,bumpScale:0.45,color:0xffffff,roughness:0.94,metalness:0});
+  const discMat=new THREE.MeshStandardMaterial({color:0x5b6167,roughness:0.45,metalness:0.75,envMap,envMapIntensity:envMap?0.7:0});
   const rimSide=new THREE.MeshStandardMaterial({color:0x22262c,roughness:0.5,metalness:0.5});
   const rimCap=new THREE.MeshStandardMaterial({map:spokeTex,roughness:0.35,metalness:0.55,envMap,envMapIntensity:envMap?0.9:0});
   const wheels=[];
@@ -269,6 +281,8 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const spinner=new THREE.Group(); pivot.add(spinner);
     const tyre=new THREE.Mesh(tyreGeo,tyreMat); tyre.castShadow=true; spinner.add(tyre);
     const rim=new THREE.Mesh(rimGeo,[rimSide,rimCap,rimCap]); spinner.add(rim);
+    const discGeo=new THREE.CylinderGeometry(rimR*0.55,rimR*0.55,0.05,14); discGeo.rotateZ(Math.PI/2);
+    const disc=new THREE.Mesh(discGeo,discMat); disc.position.x=-x*0.1; spinner.add(disc);
     g.add(pivot); wheels.push({pivot,mesh:spinner,front:z<0,x});
   }
 
@@ -288,6 +302,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const brakeL=mkLamp(0xff2222,-W*0.32,lampY,L/2+0.09,0.42,0.22,false), brakeR=mkLamp(0xff2222,W*0.32,lampY,L/2+0.09,0.42,0.22,false);
   const indFL=mkLamp(0xff9900,-W*0.43,lampY,-L/2-0.09,0.2,0.15), indFR=mkLamp(0xff9900,W*0.43,lampY,-L/2-0.09,0.2,0.15);
   const indRL=mkLamp(0xff9900,-W*0.43,lampY,L/2+0.09,0.2,0.15,false), indRR=mkLamp(0xff9900,W*0.43,lampY,L/2+0.09,0.2,0.15,false);
+  if(!spec.retro){ const drl=new THREE.Mesh(new THREE.BoxGeometry(W*0.8,0.045,0.03),new THREE.MeshStandardMaterial({color:0xeaf2ff,emissive:0xcfe4ff,emissiveIntensity:0.65,roughness:0.3})); drl.position.set(0,lampY+0.19,-L/2-0.07); g.add(drl); }
   // Mudflaps behind rear wheels + whip antenna (bakkie/minibus) + fuel flap
   for(const s of [-1,1]){ const flap=new THREE.Mesh(new THREE.BoxGeometry(0.36,0.42,0.05),dark); flap.position.set(s*W*0.36,0.34,L*0.32+outerR+0.08); g.add(flap); }
   if(spec.kind==='bakkie'||spec.kind==='minibus'){ const ant=new THREE.Mesh(new THREE.CylinderGeometry(0.015,0.03,0.55,6),dark); ant.position.set(W*0.32,H+0.22,L*0.3); ant.rotation.z=-0.12; g.add(ant); }
