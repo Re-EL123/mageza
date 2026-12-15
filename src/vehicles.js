@@ -119,7 +119,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const paintBump=decalTex(THREE,'paint-peel',256,256,(ctx,w,h)=>{ ctx.fillStyle='#808080'; ctx.fillRect(0,0,w,h); for(let i=0;i<2600;i++){ const v=110+Math.floor(Math.random()*36); ctx.fillStyle=`rgb(${v},${v},${v})`; ctx.fillRect(Math.random()*w,Math.random()*h,2,2); } });
   paintBump.wrapS=paintBump.wrapT=THREE.RepeatWrapping; paintBump.repeat.set(6,6);
   const paint=new THREE.MeshPhysicalMaterial({color,roughness:0.3,metalness:0.12,clearcoat:0.85,clearcoatRoughness:0.14,bumpMap:paintBump,bumpScale:0.012,envMap,envMapIntensity:envMap?1.15:0});
-  const glass=new THREE.MeshPhysicalMaterial({color:0x0d1826,roughness:0.1,metalness:0,transparent:true,opacity:0.93,envMap,envMapIntensity:envMap?0.7:0,side:THREE.DoubleSide}); // dark tint, low reflection: reads as glass, not mirror/milk
+  const glass=new THREE.MeshPhysicalMaterial({color:0x0a141f,roughness:0.32,metalness:0,transparent:true,opacity:0.95,clearcoat:0.5,clearcoatRoughness:0.3,envMap,envMapIntensity:envMap?0.35:0,side:THREE.DoubleSide}); // matte dark tint: reads as glass at every angle, never a sky mirror
   const dark=new THREE.MeshStandardMaterial({color:0x14181d,roughness:0.72,metalness:0.25});
   const chrome=new THREE.MeshStandardMaterial({color:0xdfe6ee,roughness:0.24,metalness:0.6,envMap,envMapIntensity:envMap?1.2:0});
   const seed=hashStr(typeId+':'+(opts.plateSeed??color));
@@ -165,7 +165,8 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const nz=-dy/len, ny=dz/len; // outward normal in (z,y): toward the front and up
     const mk=(off,wScale,lScale,mat)=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(W*wScale,len*lScale),mat);
       m.position.set(0,(y1+y2)/2+ny*off,(z1+z2)/2+nz*off); m.rotation.x=slope; g.add(m); return m; };
-    mk(0.018,widthScale*1.05,0.99,dark); // rubber seal backing, a hair larger than the glass all round
+    const sealMat=new THREE.MeshStandardMaterial({color:0x14181d,roughness:0.72,metalness:0.25,side:THREE.DoubleSide});
+    mk(0.018,widthScale*1.05,0.99,sealMat); // rubber seal backing (double-sided so the border shows from outside too)
     return mk(0.035,widthScale,0.94,glass);
   }
   if(meta?.shieldBase&&meta?.shieldTop&&(spec.kind==='minibus'||spec.kind==='bus')) addWindshield(meta.shieldBase.z,meta.shieldBase.y,meta.shieldTop.z,meta.shieldTop.y);
@@ -204,8 +205,14 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     // destination board
     const destText=opts.routeText||spec.destLabel||DESTS[seed%DESTS.length];
     const destTex=decalTex(THREE,'dest-'+destText,512,96,(ctx,w,h)=>{ ctx.fillStyle='#0a0a0a'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#ffb000'; ctx.font='900 50px monospace'; ctx.textAlign='center'; ctx.fillText(destText,w/2,66); });
-    const boardY=Math.min(H-0.32,1.95);
-    const dest=new THREE.Mesh(new THREE.PlaneGeometry(W*0.62,0.36),new THREE.MeshBasicMaterial({map:destTex})); dest.position.set(0,boardY,-L/2-0.1); dest.rotation.y=Math.PI; g.add(dest);
+    const dest=new THREE.Mesh(new THREE.PlaneGeometry(W*0.62,0.36),new THREE.MeshBasicMaterial({map:destTex}));
+    if(meta?.shieldTop){ // mounted ON the windshield slope (was floating ~2u ahead of the glass like a flag)
+      const sdz2=meta.shieldTop.z-meta.shieldBase.z, sdy2=meta.shieldTop.y-meta.shieldBase.y, sl2=Math.hypot(sdz2,sdy2)||1;
+      const onz=-sdy2/sl2, ony=sdz2/sl2;
+      dest.position.set(0,meta.shieldTop.y-0.16+ony*0.07,meta.shieldTop.z-0.06+onz*0.07);
+      dest.lookAt(0,dest.position.y+ony,dest.position.z+onz); }
+    else { dest.position.set(0,Math.min(H-0.32,1.95),-L/2-0.1); dest.rotation.y=Math.PI; }
+    g.add(dest);
     const sideLabel=opts.association||spec.sideLabel||'MAGEZA TAXI';
     const sideTex=decalTex(THREE,'side-'+typeId+'-'+sideLabel,1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 56px Arial'; ctx.textAlign='center'; ctx.fillText(sideLabel,w/2,58); ctx.fillStyle='#b45309'; ctx.font='700 38px Arial'; ctx.fillText('GP • RANK ROUTES DAILY',w/2,108); });
     for(const sd of [-1,1]){ const sp=new THREE.Mesh(new THREE.PlaneGeometry(L*0.7,0.48),new THREE.MeshBasicMaterial({map:sideTex,transparent:true})); sp.position.set(sd*(W/2+0.06),0.74,0.4); sp.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(sp); }
