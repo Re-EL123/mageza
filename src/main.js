@@ -21,7 +21,8 @@ let keys={}, touch={};
 let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=false,lastMouse={x:0,y:0};
 let traffic=[], policeCars=[], peds=[], rankPeds=[];
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
-let weather={mode:S.settings.weather||'auto',current:'sunny',timer:60,wet:false};
+S.settings.weather='auto'; // weather is always automatic (migrates any old manual save)
+let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
 let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null, dustAcc=0, lightningTimer=0, lightningFlash=0;
 let envTex=null, skyDome=null, skyUniforms=null;
 let shift=null, customDest=null;
@@ -373,7 +374,7 @@ function dockAction(act){
   else if(act==='map') toggleMap();
   else if(act==='pip') togglePip();
   else if(act==='overlay') cycleOverlay();
-  else if(act==='weather'){ const order=['auto','sunny','cloudy','rain','fog']; const nx=order[(order.indexOf(weather.mode)+1)%order.length]; weather.mode=nx; if(nx!=='auto') weather.current=nx; weather.timer=120; $('setWeather').value=nx; toast('Weather: '+weatherLabel()); }
+  else if(act==='weather'){ weather.mode='auto'; weather.timer=0; toast('Weather is automatic — next change coming up…'); }
   else if(act==='radio'){ const sel=$('radioSelect'); const vals=['off','kasi','yfm','metro']; sel.value=vals[(vals.indexOf(sel.value)+1)%vals.length]; sel.dispatchEvent(new Event('change')); }
   else if(act==='garage'){ renderGarage(); openModal('garageModal'); }
   else if(act==='career'){ renderCareer(); openModal('careerModal'); }
@@ -825,48 +826,72 @@ function skyAt(h){
   const t=clamp((h-a.h)/Math.max(0.001,(b.h-a.h)),0,1);
   return {bg:a.c.clone().lerp(b.c,t),fog:new THREE.Color(a.fog).lerp(new THREE.Color(b.fog),t),sun:a.sun,bSi:a.si+(b.si-a.si)*t,hi:a.hi+(b.hi-a.hi)*t};
 }
+function pickAutoWeather(){
+  const h=clock, w={sunny:34,cloudy:20,rain:16,fog:8};
+  if(h>=5&&h<=8.5){ w.fog+=26; w.sunny-=6; }                    // morning mist on the Highveld
+  if(h>=13&&h<18){ w.rain+=16; w.cloudy+=10; w.sunny-=10; }     // afternoon thunderheads
+  if(h>=10&&h<13){ w.cloudy+=6; }
+  if(weather.current==='rain') w.rain+=10;                      // storms persist a while
+  let total=0; for(const k in w) total+=Math.max(0,w[k]);
+  let r=Math.random()*total;
+  for(const k in w){ r-=Math.max(0,w[k]); if(r<=0) return k; }
+  return 'sunny';
+}
+const _wxAmt=k=>((weather.prev===k?1:0)*(1-weather.mix))+((weather.current===k?1:0)*weather.mix);
+const _colWhite=new THREE.Color(0xffffff), _colWetRoad=new THREE.Color(0xb4bac2);
 function updateEnvironment(dt){
   clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in Gauteng`); }
   const sky=skyAt(clock);
+  const amtRain=_wxAmt('rain'), amtFog=_wxAmt('fog'), amtCloud=_wxAmt('cloudy');
   const isRain=weather.current==='rain', isFog=weather.current==='fog', isCloud=weather.current==='cloudy';
-  weather.wet=isRain;
-  scene.background.copy(sky.bg); if(isCloud) scene.background.lerp(new THREE.Color(0x9aa5b1),0.45); if(isRain) scene.background.lerp(new THREE.Color(0x5b6b7a),0.5); if(isFog) scene.background.lerp(new THREE.Color(0xd8dee6),0.55);
-  scene.fog.color.copy(sky.fog); if(isFog) scene.fog.color.lerp(new THREE.Color(0xd8dee6),0.6); if(isRain) scene.fog.color.lerp(new THREE.Color(0x6b7c8c),0.5);
-  scene.fog.near=isRain?40:isFog?18:isCloud?130:180; scene.fog.far=isRain?520:isFog?260:isCloud?1050:1500;
+  weather.wet=amtRain>0.35;
+  scene.background.copy(sky.bg);
+  if(amtCloud>0.01) scene.background.lerp(new THREE.Color(0x9aa5b1),amtCloud*0.45);
+  if(amtRain>0.01) scene.background.lerp(new THREE.Color(0x5b6b7a),amtRain*0.5);
+  if(amtFog>0.01) scene.background.lerp(new THREE.Color(0xd8dee6),amtFog*0.55);
+  scene.fog.color.copy(sky.fog);
+  if(amtFog>0.01) scene.fog.color.lerp(new THREE.Color(0xd8dee6),amtFog*0.6);
+  if(amtRain>0.01) scene.fog.color.lerp(new THREE.Color(0x6b7c8c),amtRain*0.5);
+  scene.fog.near=Math.max(16,180-amtRain*140-amtFog*162-amtCloud*50);
+  scene.fog.far=Math.max(240,1500-amtRain*980-amtFog*1240-amtCloud*450);
   const sunAngle=((clock-6)/12)*Math.PI; const elev=Math.sin(sunAngle);
   const px=playerVehicle.position.x,pz=playerVehicle.position.z;
   sun.position.set(px+Math.cos(sunAngle)*420, Math.max(18,elev*420), pz-260);
   sun.target.position.set(px,0,pz);
   if(skyDome&&skyUniforms){ skyDome.position.set(px,0,pz); skyUniforms.top.value.copy(scene.background).multiplyScalar(0.62); skyUniforms.horizon.value.copy(scene.fog.color); }
-  sun.intensity=sky.bSi*(isRain?0.35:isCloud?0.75:isFog?0.5:1);
-  hemi.intensity=sky.hi*(isRain?0.8:isCloud?0.9:1);
+  sun.intensity=sky.bSi*Math.max(0.3,1-amtRain*0.65-amtCloud*0.25-amtFog*0.5);
+  hemi.intensity=sky.hi*Math.max(0.55,1-amtRain*0.2-amtCloud*0.1);
   const night=clock<6||clock>18.2;
   if(worldData.lampMaterial) worldData.lampMaterial.emissive.setHex(night?0xffb84d:0x000000), worldData.lampMaterial.emissiveIntensity=night?1.6:0;
-  if(worldData.buildingMats) for(const m of worldData.buildingMats) m.emissiveIntensity=night?(isRain?0.75:1.25):(isCloud?0.25:0);
-  if(worldData.roadMaterial){ worldData.roadMaterial.roughness=isRain?0.42:0.95; worldData.roadMaterial.color.setHex(isRain?0xb4bac2:0xffffff); }
+  if(worldData.buildingMats) for(const m of worldData.buildingMats) m.emissiveIntensity=night?(1.25-amtRain*0.5):(amtCloud*0.25);
+  if(worldData.roadMaterial){ worldData.roadMaterial.roughness=0.95-amtRain*0.53; worldData.roadMaterial.color.copy(_colWhite).lerp(_colWetRoad,amtRain); }
   // Lightning during storms
-  if(isRain&&Math.random()<dt*0.05&&lightningTimer<=0){ lightningTimer=0.16; lightningFlash=1; setTimeout(()=>audio.thunder(),350); }
+  if(amtRain>0.5&&Math.random()<dt*0.05*amtRain&&lightningTimer<=0){ lightningTimer=0.16; lightningFlash=1; setTimeout(()=>audio.thunder(),350); }
   if(lightningTimer>0){ lightningTimer-=dt; }
   const flash=lightningTimer>0?1.6:0;
-  // clouds drift; storm clouds hang lower and darker in rain
-  if(cloudMatRef) cloudMatRef.color.setHex(isRain?0x5d6b7a:isFog?0xd7dde6:isCloud?0xb9c2cc:0xffffff);
-  for(const c of clouds){ c.position.x+=dt*(isRain?9:isFog?1.5:3); if(c.position.x>1600)c.position.x=-1600;
-    const ty=(c.userData.baseY||180)*(isRain?0.6:1); c.position.y+=(ty-c.position.y)*Math.min(1,dt*0.6); }
+  // clouds drift; storm clouds hang lower and darker in rain (all blended by amt*)
+  if(cloudMatRef){ cloudMatRef.color.setHex(0xffffff); if(amtCloud>0.01) cloudMatRef.color.lerp(new THREE.Color(0xb9c2cc),amtCloud*0.9); if(amtFog>0.01) cloudMatRef.color.lerp(new THREE.Color(0xd7dde6),amtFog*0.9); if(amtRain>0.01) cloudMatRef.color.lerp(new THREE.Color(0x5d6b7a),amtRain*0.95); }
+  for(const c of clouds){ c.position.x+=dt*(3+amtRain*6-amtFog*1.5); if(c.position.x>1600)c.position.x=-1600;
+    const ty=(c.userData.baseY||180)*(1-amtRain*0.4); c.position.y+=(ty-c.position.y)*Math.min(1,dt*0.6); }
   sun.intensity+=flash; hemi.intensity+=flash*0.5;
-  if(rainPoints){ rainPoints.visible=isRain; if(isRain){ rainPoints.position.set(px,18,pz); const arr=rainPoints.geometry.attributes.position; for(let i=0;i<arr.count;i+=3){ let y=arr.getY(i)-dt*42; if(y<0)y=55; arr.setY(i,y);} arr.needsUpdate=true; } }
+  if(rainPoints){ rainPoints.visible=amtRain>0.04; if(rainPoints.visible){ rainPoints.material.opacity=amtRain*0.9; rainPoints.position.set(px,18,pz); const arr=rainPoints.geometry.attributes.position; for(let i=0;i<arr.count;i+=3){ let y=arr.getY(i)-dt*42; if(y<0)y=55; arr.setY(i,y);} arr.needsUpdate=true; } }
   // traffic lights
   for(const tl of worldData.trafficLights){ const st=lightState(tl,simElapsed); tl.lamps[0].material.emissiveIntensity=st==='red'?2.2:0.08; tl.lamps[1].material.emissiveIntensity=st==='amber'?2.2:0.08; tl.lamps[2].material.emissiveIntensity=st==='green'?2.2:0.08; }
   // police light flash
   sirenTimer-=dt; const alt=Math.floor(elapsed*3)%2===0;
   for(const p of policeCars){ const lights=p.mesh.userData.policeLights; if(lights){ lights[0].material.emissiveIntensity=alt?2.5:0.15; lights[1].material.emissiveIntensity=alt?0.15:2.5; } }
   if(sirenTimer<=0){ sirenTimer=0.45; const nearPolice=policeCars.some(p=>Math.hypot(p.pos.x-px,p.pos.z-pz)<140); if(nearPolice) audio.sirenTick(alt); }
-  // weather cycling
+  // weather: fully automatic — timed re-rolls blended over ~5s (prev -> current via weather.mix)
+  if(weather.mix<1) weather.mix=Math.min(1,weather.mix+dt/5);
   weather.timer-=dt;
-  if(weather.mode==='auto'&&weather.timer<=0){ weather.timer=75+Math.random()*60; const pool=['sunny','sunny','sunny','cloudy','rain','fog']; weather.current=pool[Math.floor(Math.random()*pool.length)]; toastWeather(); }
-  else if(weather.mode!=='auto'&&weather.current!==weather.mode){ weather.current=weather.mode; }
-  if(Math.random()<dt*0.01) {} // noop keep
+  if(weather.mode==='auto'&&weather.timer<=0){
+    weather.timer=45+Math.random()*35;
+    const next=pickAutoWeather();
+    if(next!==weather.current){ weather.prev=weather.current; weather.current=next; weather.mix=0; toastWeather(); }
+  }
+  else if(weather.mode!=='auto'&&weather.current!==weather.mode){ weather.prev=weather.current; weather.current=weather.mode; weather.mix=0; }
 }
-function toastWeather(){ const m={sunny:' Weather clearing over Gauteng — 26°C',cloudy:' Cloud building — Highveld afternoon',rain:' Rain! Roads are slippery — ease off on gravel',fog:' Morning mist on the highway — lights on, slow down'}; toast(m[weather.current]||'',3500); }
+function toastWeather(){ const m={sunny:'Weather clearing over Gauteng — 26°C',cloudy:'Cloud building — Highveld afternoon',rain:'Rain! Roads are slippery — ease off on gravel',fog:'Mist rolling in — lights on, slow down'}; toast(m[weather.current]||'',3500); }
 function weatherLabel(){ const m={sunny:'Sunny',cloudy:'Cloudy',rain:'Rain',fog:'Mist'}; const temp=weather.current==='rain'?'18°C':weather.current==='fog'?'14°C':weather.current==='cloudy'?'21°C':'26°C'; return `${m[weather.current]||'Sunny'} • ${temp}`; }
 
 // ---------- Camera ----------
@@ -1058,7 +1083,7 @@ function updateHoverTooltip(){
 // ---------- Wiring ----------
 function syncSettingsUI(){
   $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||14; $('trafficVal').textContent=S.settings.traffic||14;
-  $('setWeather').value=S.settings.weather||'auto'; $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0);
+  $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0);
   $('radioSelect').value=S.settings.radio||'off';
 }
 async function startPlaying(continueGame=false){
@@ -1095,7 +1120,7 @@ function wireUI(){
   $('btnMapHud').onclick=toggleMap; $('btnPauseHud').onclick=()=>togglePause(true);
   $('setTraffic').oninput=e=>$('trafficVal').textContent=e.target.value;
   $('btnSaveSettings').onclick=()=>{
-    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather=$('setWeather').value; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera;
+    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera;
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
     weather.mode=S.settings.weather; if(weather.mode!=='auto') weather.current=weather.mode;
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }
@@ -1121,4 +1146,4 @@ function wireUI(){
 wireUI(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); renderLog();
 requestAnimationFrame(loop);
 // expose for automated tests / debugging
-window.__mageza={getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE}) };
+window.__mageza={getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE}) };

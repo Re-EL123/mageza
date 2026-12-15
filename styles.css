@@ -54,7 +54,9 @@ h1::after{content:"";display:block;height:8px;width:280px;background:linear-grad
 .modal{position:absolute;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:40;padding:18px}
 .modal-card{background:#0f172a;border:1px solid #334155;border-radius:24px;padding:24px;max-width:560px;width:min(560px,96vw);max-height:92vh;overflow:auto}
 .modal-card.wide{max-width:920px;width:min(920px,97vw)}.modal-card h2{margin-top:0}
-.modal-card label{display:block;margin:14px 0;font-weight:800}.modal-card select,.modal-card input[type=text]{width:100%;margin-top:6px;background:#020617;color:#fff;border:1px solid #475569;padding:11px;border-radius:10px}
+.modal-card label{display:block;margin:14px 0;font-weight:800}
+.set-note{display:inline-flex;align-items:center;gap:7px;color:#94a3b8;font-weight:700;font-size:13px;margin-left:8px}
+.set-note svg{width:17px;height:17px;color:#facc15}.modal-card select,.modal-card input[type=text]{width:100%;margin-top:6px;background:#020617;color:#fff;border:1px solid #475569;padding:11px;border-radius:10px}
 .modal-card input[type=range]{width:78%}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.col{display:grid;gap:10px}
 .route-item,.veh-item{display:flex;justify-content:space-between;gap:14px;align-items:center;background:#020617;border:1px solid #334155;border-radius:16px;padding:14px;margin:10px 0}
