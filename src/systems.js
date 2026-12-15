@@ -15,24 +15,44 @@ export const PHRASES = [
 const PED_COLOURS=[0xdc2626,0x2563eb,0xfacc15,0x16a34a,0xf97316,0xec4899,0x8b5cf6,0x14b8a6,0xffffff];
 export function makePerson(THREE,seed=1){
   const rnd=seededRandom(seed*7919+13); const g=new THREE.Group();
-  const skin=new THREE.MeshStandardMaterial({color:[0x5c3317,0x7a4a21,0x3d2314,0xa0714f][Math.floor(rnd()*4)],roughness:0.8});
-  const shirt=new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.9});
-  const pants=new THREE.MeshStandardMaterial({color:[0x1e3a5f,0x374151,0x78350f,0x111827][Math.floor(rnd()*4)],roughness:0.9});
-  const torso=new THREE.Mesh(new THREE.CapsuleGeometry(0.32,0.65,3,8),shirt); torso.position.y=1.05; g.add(torso);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(0.26,10,8),skin); head.position.y=1.78; g.add(head);
-  const hat=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.34,0.14,10),shirt); hat.position.y=1.97; g.add(hat);
-  const legL=new THREE.Mesh(new THREE.CapsuleGeometry(0.13,0.5,2,6),pants); legL.position.set(-0.16,0.45,0); g.add(legL);
-  const legR=legL.clone(); legR.position.x=0.16; g.add(legR);
-  const armL=new THREE.Mesh(new THREE.CapsuleGeometry(0.09,0.45,2,6),shirt); armL.position.set(-0.44,1.1,0); g.add(armL);
-  const armR=armL.clone(); armR.position.x=0.44; g.add(armR);
-  // Clothing variety: caps, carrying bags, dresses/skirts, backpacks
-  if(rnd()<0.4){ const cap=new THREE.Mesh(new THREE.SphereGeometry(0.29,10,6,0,Math.PI*2,0,Math.PI/2),new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.9})); cap.position.y=1.86; g.add(cap);
-    const brim=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.04,0.3),cap.material); brim.position.set(0,1.88,-0.3); g.add(brim); }
-  if(rnd()<0.3){ const bag=new THREE.Mesh(new THREE.BoxGeometry(0.42,0.5,0.2),new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.85})); bag.position.set(0.1,-0.62,0.05); armR.add(bag); }
-  if(rnd()<0.22){ const skirt=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.46,0.55,10,1,true),new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.95,side:THREE.DoubleSide})); skirt.position.y=0.72; g.add(skirt); }
-  if(rnd()<0.25){ const pack=new THREE.Mesh(new THREE.BoxGeometry(0.42,0.55,0.22),new THREE.MeshStandardMaterial({color:[0x374151,0x92400e,0x1e3a8a][Math.floor(rnd()*3)],roughness:0.9})); pack.position.set(0,1.12,0.34); g.add(pack); }
+  const skin=new THREE.MeshStandardMaterial({color:[0x5c3317,0x7a4a21,0x3d2314,0xa0714f][Math.floor(rnd()*4)],roughness:0.75});
+  const shirt=new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.92});
+  const pants=new THREE.MeshStandardMaterial({color:[0x1e3a5f,0x374151,0x78350f,0x111827,0x7f1d1d][Math.floor(rnd()*5)],roughness:0.92});
+  const hairMat=new THREE.MeshStandardMaterial({color:[0x17110c,0x2e1c11,0x6b4423,0xb58a4a,0x8a8d91][Math.floor(rnd()*5)],roughness:0.95});
+  const shoeMat=new THREE.MeshStandardMaterial({color:[0x111827,0xffffff,0xdc2626][Math.floor(rnd()*3)],roughness:0.7});
+  // Torso: tapered trunk + shoulders + pelvis (face is +Z)
+  const torso=new THREE.Mesh(new THREE.CylinderGeometry(0.23,0.31,0.62,10),shirt); torso.position.y=1.16; torso.scale.z=0.78; g.add(torso);
+  const shoulders=new THREE.Mesh(new THREE.SphereGeometry(0.3,10,8),shirt); shoulders.scale.set(1.25,0.55,0.8); shoulders.position.y=1.44; g.add(shoulders);
+  const pelvis=new THREE.Mesh(new THREE.CylinderGeometry(0.27,0.29,0.3,10),pants); pelvis.position.y=0.8; pelvis.scale.z=0.8; g.add(pelvis);
+  const neck=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.1,0.16,8),skin); neck.position.y=1.54; g.add(neck);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.215,12,10),skin); head.scale.set(0.92,1.14,0.98); head.position.y=1.72; g.add(head);
+  // Eyes + nose hint (front +Z)
+  const eyeMat=new THREE.MeshBasicMaterial({color:0x14100c});
+  for(const s of [-1,1]){ const eye=new THREE.Mesh(new THREE.BoxGeometry(0.045,0.03,0.02),eyeMat); eye.position.set(s*0.075,1.74,0.2); g.add(eye); }
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(0.035,0.09,6),skin); nose.rotation.x=Math.PI/2.3; nose.position.set(0,1.68,0.21); g.add(nose);
+  // Hair styles: crop / bun / long — or a cap
+  const hairStyle=rnd();
+  if(hairStyle<0.62){ const hair=new THREE.Mesh(new THREE.SphereGeometry(0.225,12,8,0,Math.PI*2,0,Math.PI*0.55),hairMat); hair.scale.set(0.96,1.05,1.02); hair.position.set(0,1.76,-0.015); g.add(hair);
+    if(hairStyle>0.42){ const bun=new THREE.Mesh(new THREE.SphereGeometry(0.1,8,6),hairMat); bun.position.set(0,1.86,-0.16); g.add(bun); }
+    if(hairStyle>0.52){ const back=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.4,0.1),hairMat); back.position.set(0,1.56,-0.17); g.add(back); } }
+  const mkArm=s=>{ const pivot=new THREE.Group(); pivot.position.set(s*0.35,1.42,0);
+    const arm=new THREE.Mesh(new THREE.CapsuleGeometry(0.075,0.42,2,7),shirt); arm.position.y=-0.28; pivot.add(arm);
+    const hand=new THREE.Mesh(new THREE.SphereGeometry(0.075,7,6),skin); hand.position.y=-0.58; hand.scale.set(0.9,1.15,0.9); pivot.add(hand); g.add(pivot); return pivot; };
+  const armL=mkArm(-1), armR=mkArm(1);
+  const mkLeg=s=>{ const pivot=new THREE.Group(); pivot.position.set(s*0.14,0.82,0);
+    const leg=new THREE.Mesh(new THREE.CapsuleGeometry(0.105,0.44,2,7),pants); leg.position.y=-0.3; pivot.add(leg);
+    const shoe=new THREE.Mesh(new THREE.BoxGeometry(0.13,0.08,0.28),shoeMat); shoe.position.set(0,-0.68,0.06); pivot.add(shoe); g.add(pivot); return pivot; };
+  const legL=mkLeg(-1), legR=mkLeg(1);
+  // Clothing variety: caps (brim forward +Z), carrying bags, dresses/skirts, backpacks (on the back, -Z)
+  if(rnd()<0.38){ const cap=new THREE.Mesh(new THREE.SphereGeometry(0.23,10,6,0,Math.PI*2,0,Math.PI/2),new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.9})); cap.position.y=1.83; cap.scale.set(0.96,0.9,1.0); g.add(cap);
+    const brim=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.035,0.26),cap.material); brim.position.set(0,1.84,0.26); g.add(brim); }
+  if(rnd()<0.3){ const bag=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.48,0.2),new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.85})); bag.position.set(0.08,-0.8,0.06); armR.add(bag); }
+  if(rnd()<0.22){ const skirt=new THREE.Mesh(new THREE.CylinderGeometry(0.29,0.47,0.58,12,1,true),new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.95,side:THREE.DoubleSide})); skirt.position.y=0.66; g.add(skirt); }
+  if(rnd()<0.25){ const pack=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.52,0.2),new THREE.MeshStandardMaterial({color:[0x374151,0x92400e,0x1e3a8a][Math.floor(rnd()*3)],roughness:0.9})); pack.position.set(0,1.18,-0.3); g.add(pack); }
+  if(rnd()<0.18){ const vest=new THREE.Mesh(new THREE.CylinderGeometry(0.27,0.33,0.3,10,1,true),new THREE.MeshStandardMaterial({color:0xf97316,roughness:0.8,side:THREE.DoubleSide})); vest.position.y=1.22; vest.scale.z=0.82; g.add(vest); }
+  g.scale.setScalar(0.93+rnd()*0.14);
   g.userData={legL,legR,armL,armR,phase:rnd()*6};
-  g.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+  g.traverse(o=>{if(o.isMesh){ o.geometry.computeBoundingSphere(); o.castShadow=(o.geometry.boundingSphere?.radius||0)>0.16; }});
   return g;
 }
 export function animatePerson(g,t,speedFactor=1){

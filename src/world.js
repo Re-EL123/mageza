@@ -1,4 +1,5 @@
 import { seededRandom, dist } from './logic.js';
+import { buildVehicleMesh } from './vehicles.js';
 
 // Scaled Gauteng geography (1 unit ≈ 12 m). Real relative positions of places,
 // compressed for browser playability. Roads follow graph nodes, never straight teleport lines.
@@ -348,6 +349,126 @@ export function buildWorld(THREE, scene){
     for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.6,1.2); }
     for(const [dx,dz] of [[-9,-5],[9,-5],[-9,5],[9,5]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,6),new THREE.MeshStandardMaterial({color:0x374151})); pole.position.set(x+dx,gy+2.5,z+dz); scene.add(pole); }
     worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z,y:gy}); }
+  // --- POIs: shops, malls, parks, taverns (signed places in the world) ---
+  worldBits.pois=[]; worldBits.taverns=[];
+  function clearOfRoads(x,z,minD){ for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(A&&B&&distToSegment(x,z,A,B)<minD) return false; } return true; }
+  function clearOfCity(x,z,r){ for(const b of buildings){ if(Math.hypot(b.x-x,b.z-z)<r+Math.max(b.w,b.d)*0.72) return false; } return true; }
+  function spotNear(cx,cz,minD=20,seedOff=0,cityR=12){
+    const offs=[[30,20],[-34,16],[22,-32],[-26,-28],[46,-8],[-46,-12],[12,38],[-14,44],[54,28],[-54,32],[70,-30],[-70,36],[90,10],[-90,-14],[20,66],[-24,70]];
+    const cands=[]; for(let i=0;i<offs.length;i++) cands.push(offs[(i+seedOff)%offs.length]);
+    for(let i=0;i<30;i++) cands.push([(rnd()*2-1)*160,(rnd()*2-1)*160]);
+    let best=null,bestScore=-1e9;
+    for(const [ox,oz] of cands){ const x=cx+ox,z=cz+oz;
+      let rd=1e9; for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(A&&B) rd=Math.min(rd,distToSegment(x,z,A,B)); }
+      let cd=1e9; for(const b of buildings) cd=Math.min(cd,Math.hypot(b.x-x,b.z-z)-Math.max(b.w,b.d)*0.72);
+      for(const q of worldBits.pois||[]) cd=Math.min(cd,Math.hypot(q.x-x,q.z-z)-q.w*0.6);
+      if(rd>=minD&&cd>=cityR) return {x,z};
+      const score=Math.min(rd-minD,cd-cityR);
+      if(score>bestScore){ bestScore=score; best={x,z}; } }
+    return best||{x:cx+34,z:cz+24};
+  }
+  function poiBox(w,h,d,color,x,y,z,ry=0,parent=scene,rough=0.85){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,roughness:rough})); m.position.set(x,y,z); m.rotation.y=ry; m.castShadow=true; m.receiveShadow=true; parent.add(m); return m; }
+  const shopPalette=[0xf2e3c6,0xd9e6dd,0xf6d7b0,0xd7e3f2,0xf2d8d8,0xe6e0f0];
+  const shopDefs=[['KASI MINI MARKET','#14532d'],['BUTCHERY & BRAAI','#991b1b'],['HAIR & BEAUTY SALON','#9d174d'],['CELLPHONE REPAIRS','#1e40af'],['TAKE-AWAY & CHIPS','#9a3412'],['INTERNET CAFE','#155e75'],['PHARMACY','#065f46'],['BUILDERS SUPPLY','#3f6212']];
+  let shopIdx=0;
+  for(const p of Object.values(PLACES).filter(p=>p.district==='township'||p.district==='suburban')){
+    for(let k=0;k<2;k++){
+      const [nm,bg]=shopDefs[shopIdx%shopDefs.length]; const s=spotNear(p.x,p.z,18,shopIdx*2+k,12); shopIdx++;
+      const gy=heightAt(s.x,s.z), ry=Math.atan2(p.x-s.x,p.z-s.z), dirx=Math.sin(ry), dirz=Math.cos(ry), perpx=Math.cos(ry), perpz=-Math.sin(ry);
+      const col=shopPalette[Math.floor(rnd()*shopPalette.length)];
+      poiBox(11,4.2,8,col,s.x,gy+2.1,s.z,ry);
+      poiBox(11.9,0.35,8.9,0x6b5b4a,s.x,gy+4.4,s.z,ry);
+      const sign=signPlane(nm,'OPEN DAILY • LOCAL',10,2.1,bg); sign.position.set(s.x+dirx*4.2,gy+3.35,s.z+dirz*4.2); sign.rotation.y=ry; scene.add(sign);
+      const awn=poiBox(10,0.14,3,bg,s.x+dirx*5.3,gy+2.72,s.z+dirz*5.3,ry); awn.rotation.x=-0.32;
+      poiBox(1.5,2.5,0.18,0x1f2937,s.x+dirx*4.05,gy+1.25,s.z+dirz*4.05,ry);
+      for(const sd of [-1,1]) poiBox(2.4,1.4,0.14,0x223f52,s.x+dirx*4.05+perpx*sd*3,gy+1.7,s.z+dirz*4.05+perpz*sd*3,ry,scene,0.25);
+      poiBox(0.95,0.95,0.95,0xdc2626,s.x+dirx*5+perpx*4.4,gy+0.48,s.z+dirz*5+perpz*4.4,ry);
+      poiBox(0.8,0.8,0.8,0x2563eb,s.x+dirx*5+perpx*4.4,gy+1.35,s.z+dirz*5+perpz*4.4,ry+0.4);
+      addColliders(s.x,s.z,11,8);
+      worldBits.pois.push({kind:'Shop',name:nm,x:s.x,z:s.z,w:13,h:6,d:12,note:'Neighbourhood shop — provisions, airtime, bread run staples.'});
+    }
+  }
+  const tavernNames=['SOWETO GOLD TAVERN','KASI BARREL','EMCIMBINI TAVERN','THE BLUE ROOM','ISIDWANA INN','BROWN SHOE LOUNGE','EKLERK TAVERN','SHA SHA LOUNGE'];
+  let tavIdx=0;
+  for(const p of Object.values(PLACES).filter(p=>p.district==='township')){
+    for(let k=0;k<2;k++){
+      const nm=tavernNames[tavIdx%tavernNames.length]; const s=spotNear(p.x,p.z,18,tavIdx*3+1,12);
+      const gy=heightAt(s.x,s.z), ry=Math.atan2(p.x-s.x,p.z-s.z), dirx=Math.sin(ry), dirz=Math.cos(ry), perpx=Math.cos(ry), perpz=-Math.sin(ry);
+      poiBox(10.5,3.9,8,0x9a5b43,s.x,gy+1.95,s.z,ry);
+      poiBox(11.4,0.35,8.9,0x4a3728,s.x,gy+4.05,s.z,ry);
+      const mural=new THREE.Mesh(new THREE.PlaneGeometry(8.6,2.6),new THREE.MeshStandardMaterial({map:muralTex[tavIdx%6],roughness:0.92}));
+      mural.position.set(s.x+dirx*4.12,gy+2.1,s.z+dirz*4.12); mural.rotation.y=ry; scene.add(mural);
+      const sign=signPlane(nm,'TAVERN • OPEN LATE',10,2,'#451a03'); sign.position.set(s.x+dirx*4.25,gy+3.45,s.z+dirz*4.25); sign.rotation.y=ry; scene.add(sign);
+      poiBox(1.4,2.4,0.18,0x241812,s.x+dirx*4.05-perpx*2.6,gy+1.2,s.z+dirz*4.05-perpz*2.6,ry);
+      // outdoor tables, chairs, umbrella
+      for(let ti=0;ti<2;ti++){ const tx=s.x+dirx*(6.5+ti*3.4)+perpx*(ti?3.2:-3.4), tz=s.z+dirz*(6.5+ti*3.4)+perpz*(ti?3.2:-3.4), tgy=heightAt(tx,tz);
+        const top=new THREE.Mesh(new THREE.CylinderGeometry(0.95,0.95,0.09,12),new THREE.MeshStandardMaterial({color:ti?0xf8fafc:0xfacc15,roughness:0.6})); top.position.set(tx,tgy+0.78,tz); top.castShadow=true; scene.add(top);
+        const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.78,6),darkMat()); leg.position.set(tx,tgy+0.39,tz); scene.add(leg);
+        for(let ci=0;ci<3;ci++){ const a=ci/3*Math.PI*2+ti; poiBox(0.5,0.55,0.5,[0x2563eb,0xdc2626,0x16a34a][ci],tx+Math.sin(a)*1.5,tgy+0.28,tz+Math.cos(a)*1.5,a); } }
+      { const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,2.7,6),darkMat()); const ux=s.x+dirx*6.5-perpx*3.4, uz=s.z+dirz*6.5-perpz*3.4; pole.position.set(ux,gy+1.35,uz); scene.add(pole);
+        const umb=new THREE.Mesh(new THREE.ConeGeometry(2.3,0.75,10),new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.8})); umb.position.set(ux,gy+2.65,uz); umb.castShadow=true; scene.add(umb); }
+      addColliders(s.x,s.z,10.5,8);
+      worldBits.pois.push({kind:'Tavern',name:nm,x:s.x,z:s.z,w:13,h:5,d:12,note:'Shebeen vibes: mural wall, plastic chairs, cold ones after work. Patrons gather outside.'});
+      worldBits.taverns.push({name:nm,x:s.x,z:s.z,ry});
+      tavIdx++;
+    }
+  }
+  function darkMat(){ return new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4}); }
+  // Malls with parking lots
+  const mallDefs=[{name:'Northgate Mall',near:'randburg',dx:55,dz:-35,ry:0.5,bg:'#7c2d12'},{name:'Eastgate Centre',near:'kempton',dx:65,dz:25,ry:-0.35,bg:'#14532d'},{name:'Southgate Mall',near:'alberton',dx:-60,dz:35,ry:0.9,bg:'#1e3a8a'}];
+  for(const md of mallDefs){
+    const p=PLACES[md.near]; const s=spotNear(p.x+md.dx,p.z+md.dz,58,Math.floor(rnd()*4),58);
+    const gy=heightAt(s.x,s.z);
+    const grp=new THREE.Group(); grp.position.set(s.x,gy,s.z); grp.rotation.y=md.ry; scene.add(grp);
+    const addLocal=(mesh)=>{ mesh.castShadow=true; mesh.receiveShadow=true; grp.add(mesh); return mesh; };
+    const main=new THREE.Mesh(new THREE.BoxGeometry(56,13,38),new THREE.MeshStandardMaterial({color:0xd9d2c2,roughness:0.8})); main.position.y=6.5; addLocal(main);
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(58,0.9,40),new THREE.MeshStandardMaterial({color:0x8a8578,roughness:0.9})); roof.position.y=13.4; addLocal(roof);
+    for(const sd of [-1,1]){ const wing=new THREE.Mesh(new THREE.BoxGeometry(22,9,32),new THREE.MeshStandardMaterial({color:sd<0?0xcdbfa8:0xc4d2dc,roughness:0.8})); wing.position.set(sd*38,4.5,-2); addLocal(wing); }
+    const glassBand=new THREE.Mesh(new THREE.BoxGeometry(46,4.2,0.4),new THREE.MeshPhysicalMaterial({color:0x1d3448,roughness:0.08,metalness:0.2})); glassBand.position.set(0,3.1,19.2); addLocal(glassBand);
+    const canopy=new THREE.Mesh(new THREE.BoxGeometry(22,0.5,6),new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4})); canopy.position.set(0,5.6,22); addLocal(canopy);
+    for(const px2 of [-9,-3,3,9]){ const pil=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,5.6,8),darkMat()); pil.position.set(px2,2.8,24.4); addLocal(pil); }
+    const sign=signPlane(md.name,'SHOPPING • FOOD COURT • PARKING',38,6.5,md.bg); sign.position.set(0,11,19.6); grp.add(sign);
+    const lot=new THREE.Mesh(new THREE.PlaneGeometry(118,62),new THREE.MeshStandardMaterial({color:0x2e3236,roughness:0.95})); lot.rotation.x=-Math.PI/2; lot.position.set(0,0.06,52); lot.receiveShadow=true; grp.add(lot);
+    const lineMat=new THREE.MeshBasicMaterial({color:0xd8dde2});
+    for(let bx=-52;bx<=52;bx+=8.5){ for(const rz of [36,68]){ const ln=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.03,5.4),lineMat); ln.position.set(bx,0.1,rz); grp.add(ln); } }
+    const carTypes=['corolla','polo','golf','hilux','ranger','quantum','hiace','foton'];
+    const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0xfacc15];
+    for(let ci=0;ci<5;ci++){ const car=buildVehicleMesh(THREE,carTypes[Math.floor(rnd()*carTypes.length)],{color:carCols[Math.floor(rnd()*carCols.length)],plain:true});
+      const row=ci%2?36:68; car.position.set(-48+ci*12+(rnd()*4-2),0.1,row+(ci%3-1)*2); car.rotation.y=ci%2?0:Math.PI; grp.add(car); }
+    addColliders(s.x,s.z,76,44);
+    worldBits.pois.push({kind:'Shopping mall',name:md.name,x:s.x,z:s.z,w:110,h:15,d:95,note:'Full parking lot, food court and the big directional sign out front.'});
+  }
+  // Parks: lawns, paths, trees, benches, playground, lamps (ponds at two)
+  const parkDefs=[{name:'Riverside Park',near:'sandton'},{name:'Gold Reef Park',near:'joburg'},{name:'Jacques Park',near:'pretoria'},{name:'Willow Park',near:'alberton'},{name:'Kruger Park (mini)',near:'randburg',pond:true},{name:'Emfuleni Park',near:'kempton',pond:true}];
+  { const trunkGeoP=new THREE.CylinderGeometry(0.18,0.3,2.8,6), canGeoP=new THREE.SphereGeometry(1.9,8,6), canGeoP2=new THREE.SphereGeometry(1.35,8,6);
+    const trunkMatP=new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}), canMatP=new THREE.MeshStandardMaterial({color:0x4f7d3a,roughness:1}), canMatP2=new THREE.MeshStandardMaterial({color:0x6b8f46,roughness:1});
+    for(const pd of parkDefs){
+      const p=PLACES[pd.near]; const s=spotNear(p.x,p.z,26,Math.floor(rnd()*5),30);
+      const gy=heightAt(s.x,s.z); const grp=new THREE.Group(); grp.position.set(s.x,gy,s.z); grp.rotation.y=rnd()*3; scene.add(grp);
+      const lawn=new THREE.Mesh(new THREE.CircleGeometry(27,26),new THREE.MeshStandardMaterial({color:0x63934a,roughness:1})); lawn.rotation.x=-Math.PI/2; lawn.position.y=0.06; lawn.receiveShadow=true; grp.add(lawn);
+      const path1=new THREE.Mesh(new THREE.BoxGeometry(50,0.07,3.4),new THREE.MeshStandardMaterial({color:0xc9b18a,roughness:1})); path1.position.y=0.09; path1.receiveShadow=true; grp.add(path1);
+      const path2=path1.clone(); path2.rotation.y=Math.PI/2; grp.add(path2);
+      if(pd.pond){ const pond=new THREE.Mesh(new THREE.CircleGeometry(6.5,20),new THREE.MeshStandardMaterial({color:0x3b82f6,roughness:0.15,metalness:0.25})); pond.rotation.x=-Math.PI/2; pond.position.set(-11,0.1,-10); grp.add(pond);
+        for(let ri=0;ri<3;ri++){ const rock=new THREE.Mesh(new THREE.SphereGeometry(0.7+ri*0.25,7,6),new THREE.MeshStandardMaterial({color:0x8a8d91,roughness:1})); rock.position.set(-11+Math.cos(ri*2.2)*7,0.25,-10+Math.sin(ri*2.2)*7); rock.scale.y=0.6; grp.add(rock); } }
+      for(let ti=0;ti<5;ti++){ const a=ti/5*Math.PI*2+rnd()*0.5, r=13+rnd()*10, tx=Math.cos(a)*r, tz=Math.sin(a)*r;
+        const tr=new THREE.Mesh(trunkGeoP,trunkMatP); tr.position.set(tx,1.4,tz); tr.castShadow=true; grp.add(tr);
+        const c1=new THREE.Mesh(canGeoP,ti%2?canMatP:canMatP2); c1.position.set(tx,3.6,tz); c1.castShadow=true; grp.add(c1);
+        const c2=new THREE.Mesh(canGeoP2,canMatP); c2.position.set(tx+1.1,4.5,tz+0.4); c2.castShadow=true; grp.add(c2); }
+      for(const [bx,bz,br] of [[7,2.6,0],[-8,-2.6,Math.PI],[2.6,9,Math.PI/2],[-2.6,-9,-Math.PI/2]]){
+        const seat=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.14,0.62),new THREE.MeshStandardMaterial({color:0x8a5a33,roughness:0.9})); seat.position.set(bx,0.55,bz); seat.rotation.y=br; seat.castShadow=true; grp.add(seat);
+        const back=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.55,0.1),seat.material); back.position.set(bx-Math.sin(br)*0.32,0.95,bz-Math.cos(br)*0.32); back.rotation.y=br; back.rotation.x=-0.18; grp.add(back); }
+      for(const [lx,lz] of [[10,10],[-10,-10]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.13,3.6,6),darkMat()); pole.position.set(lx,1.8,lz); grp.add(pole);
+        const head=new THREE.Mesh(new THREE.SphereGeometry(0.32,8,6),worldBits.lampMaterial||new THREE.MeshStandardMaterial({color:0xffd98a})); head.position.set(lx,3.7,lz); grp.add(head); }
+      // playground: platform + slide + swings
+      { const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.25,3),new THREE.MeshStandardMaterial({color:0x2563eb,roughness:0.7})); plat.position.set(12,1.25,10); plat.castShadow=true; grp.add(plat);
+        for(const [lx,lz] of [[10.7,8.7],[13.3,8.7],[10.7,11.3],[13.3,11.3]]){ const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,1.25,6),darkMat()); leg.position.set(lx,0.62,lz); grp.add(leg); }
+        const slide=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.12,3.6),new THREE.MeshStandardMaterial({color:0xf97316,roughness:0.5})); slide.position.set(12,0.75,13.1); slide.rotation.x=0.62; slide.castShadow=true; grp.add(slide);
+        const bar=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,4.4,8),darkMat()); bar.rotation.z=Math.PI/2; bar.position.set(-12,2.6,8); grp.add(bar);
+        for(const sx2 of [-13.8,-10.2]){ for(const sz2 of [-0.9,0.9]){ const leg=new THREE.Mesh(new THREE.BoxGeometry(0.12,2.9,0.12),darkMat()); leg.position.set(sx2,1.35,8+sz2); leg.rotation.x=sz2>0?-0.35:0.35; grp.add(leg); }
+          const sw=new THREE.Mesh(new THREE.BoxGeometry(0.55,0.09,0.4),new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.7})); sw.position.set(sx2,1.05,8); grp.add(sw);
+          for(const cx2 of [-0.2,0.2]){ const ch=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,1.5,5),darkMat()); ch.position.set(sx2+cx2,1.82,8); grp.add(ch); } } }
+      worldBits.pois.push({kind:'Park',name:pd.name,x:s.x,z:s.z,w:56,h:7,d:56,note:'Lawn, paths, benches, playground swings'+(pd.pond?' and a pond':'')+' — trees inside the park are its own, not the street scatter.'});
+    } }
   // Traffic lights at selected intersections
   const tlNodes=['joburg','germiston','soweto','pretoria','tembisa','sandton','g_0_0','g_-200_-200','g_200_200','g_-400_200','g_0_-400'];
   tlNodes.forEach((nid,ti)=>{ const n=graph[nid]; if(!n) return; const ngy=heightAt(n.x+9,n.z+9);

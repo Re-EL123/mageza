@@ -13,6 +13,7 @@ const fmtR=n=>'R'+Math.round(n).toLocaleString('en-ZA');
 window.lucide?.createIcons?.();
 
 let S=loadSave(); // save state
+if(!S.settings.trafficV2){ S.settings.trafficV2=24; if((S.settings.traffic||0)<24) S.settings.traffic=24; }
 let audio=new AudioEngine(); audio.muted=!!S.settings.muted;
 let scene,camera,renderer,sun,hemi,worldData,world=null;
 let playerVehicle=null, playerMesh=null, onFootPerson=null;
@@ -490,7 +491,7 @@ async function buildGame(){
   // Parked street cars in suburbs / near places (off the carriageway)
   { const carTypes=['corolla','polo','golf','hilux','ranger','quantum']; const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0x16a34a,0xfacc15,0x7c3aed];
     let parked=0;
-    for(const [a,b] of world.edges){ if(parked>=18) break; const A=world.graph[a],B=world.graph[b]; if(!A||!B) continue;
+    for(const [a,b] of world.edges){ if(parked>=12) break; const A=world.graph[a],B=world.graph[b]; if(!A||!B) continue;
       const mx=(A.x+B.x)/2,mz=(A.z+B.z)/2; const near=Object.values(PLACES).some(p=>Math.hypot(p.x-mx,p.z-mz)<230); if(!near) continue;
       if(Math.random()<0.55) continue;
       const dx=B.x-A.x,dz=B.z-A.z,len=Math.hypot(dx,dz)||1,ux=dx/len,uz=dz/len,nx=-uz,nz=ux; const off=11+(Math.random()*3);
@@ -498,8 +499,12 @@ async function buildGame(){
       const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true,envMap:envTex});
       car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(Math.random()<0.5?0:Math.PI); scene.add(car); registerVehicleInspector(car,{parked:true}); parked++; } }
   // Pedestrians: walking + rank queues
-  for(let i=0;i<38;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
-  for(const rank of worldData.ranks){ for(let i=0;i<4;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-6+i*3.5,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
+  for(let i=0;i<24;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
+  for(const rank of worldData.ranks){ for(let i=0;i<2;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-6+i*3.5,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
+  // Tavern patrons gathered outside
+  for(const tv of worldData.taverns||[]){ const fx=Math.sin(tv.ry),fz=Math.cos(tv.ry),px=Math.cos(tv.ry),pz=-Math.sin(tv.ry);
+    for(let i=0;i<5;i++){ const p=makePerson(THREE,Math.floor(Math.random()*99999)); const of=5.8+Math.random()*3.4, ox=Math.random()*10-5;
+      p.position.set(tv.x+fx*of+px*ox,worldData.heightAt(tv.x+fx*of+px*ox,tv.z+fz*of+pz*ox),tv.z+fz*of+pz*ox); p.rotation.y=tv.ry+(Math.random()*1.4-0.7); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'At '+tv.name); } }
   // Demand sprites (diegetic floating indicators, shown with the Demand overlay)
   for(const rank of worldData.ranks){ const place=PLACES[rank.placeId]; const cv=document.createElement('canvas'); cv.width=256; cv.height=96;
     const tex=new THREE.CanvasTexture(cv); tex.colorSpace=THREE.SRGBColorSpace;
@@ -515,6 +520,11 @@ async function buildGame(){
       note:'Instanced city block. Switch on the  Demand overlay to see passenger demand heat around ranks.', gpsPlaceId:np.id, focusObj:focusDummy}; };
   if(worldData.tallMesh) registerInspectable(worldData.tallMesh,buildingGet(worldData.tallBuildings));
   if(worldData.lowMesh) registerInspectable(worldData.lowMesh,buildingGet(worldData.lowBuildings));
+  for(const poi of worldData.pois||[]){
+    addHitProxy(poi.x,(worldData.heightAt(poi.x,poi.z)||0)+poi.h/2,poi.z,poi.w,poi.h,poi.d,()=>{ const np=nearestPlace(poi.x,poi.z);
+      return {title:poi.name, short:poi.kind+' • '+np.name,
+        rows:[['Type',poi.kind],['Area',np.name],['Distance',Math.round(Math.hypot(poi.x-playerVehicle.position.x,poi.z-playerVehicle.position.z))+' m']],
+        note:poi.note||'', gpsPlaceId:np.id, focusObj:null}; }); }
   for(const rank of worldData.ranks){ const place=PLACES[rank.placeId];
     addHitProxy(rank.x,(rank.y||0)+3,rank.z,27,8,15,()=>{ const routes=ROUTES.filter(r=>r.from===rank.placeId);
       return {title:' Taxi Rank — '+rank.name, short:rank.name+' rank • '+demandScore(place)+' waiting (demand)',
@@ -538,7 +548,7 @@ async function buildGame(){
   updateObjective(); updateCapacityLabel();
 }
 function syncTrafficDensity(){
-  const want=clamp(parseInt(S.settings.traffic||14),0,30);
+  const want=clamp(parseInt(S.settings.traffic||24),0,40);
   const npc=traffic.filter(t=>!policeCars.includes(t));
   if(npc.length<want){ const types=['quantum','hiace','nv350','foton','siyaya','supert','zolabudd','sprinter','daily','corolla','corolla','polo','golf','hilux','ranger','bus','truck'];
     const cols=[0xffffff,0xf5f5f4,0xc0c4cc,0x9aa3ad,0x111827,0x374151,0xdc2626,0x7f1d1d,0x2563eb,0x1e40af,0xf97316,0xfacc15,0x16a34a,0x0f766e,0x7c3aed,0xec4899];
@@ -960,6 +970,10 @@ function drawMinimap(canvas,big=false){
   ctx.font=big?'bold 15px Arial':'bold 10px Arial'; ctx.textAlign='center';
   for(const p of Object.values(PLACES)){ const [x,y]=worldToMap(p.x,p.z,W,H); ctx.fillStyle='#0f172a'; ctx.beginPath(); ctx.arc(x,y,big?11:7,0,7); ctx.fill(); ctx.fillStyle='#facc15'; ctx.fillText('Q',x,y+(big?5:3.5)); if(big){ ctx.fillStyle='#fff'; ctx.fillText(p.name,x,y-16);} }
   for(const pet of worldData.petrols){ const [x,y]=worldToMap(pet.x,pet.z,W,H); ctx.fillStyle='#2563eb'; ctx.beginPath(); ctx.arc(x,y,big?8:5,0,7); ctx.fill(); ctx.fillStyle='#fff'; ctx.font='900 '+(big?11:8)+'px Arial'; ctx.textAlign='center'; ctx.fillText('P',x,y+(big?4:3)); }
+  // POI markers: M=mall, T=tavern, P=park (shops on big map only)
+  for(const poi of worldData.pois||[]){ const L={'Shopping mall':'M',Tavern:'T',Park:'P',Shop:'S'}[poi.kind]; if(!L||(!big&&poi.kind==='Shop')) continue;
+    const [x,y]=worldToMap(poi.x,poi.z,W,H); const col={M:'#a855f7',T:'#f59e0b',P:'#22c55e',S:'#38bdf8'}[poi.kind];
+    ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,y,big?8:5,0,7); ctx.fill(); ctx.fillStyle='#fff'; ctx.font='900 '+(big?11:8)+'px Arial'; ctx.textAlign='center'; ctx.fillText(L,x,y+(big?4:3)); }
   // destination pulse
   const destId=shift? (shift.passengers.find(p=>p.state==='onboard')?.destId||shift.origin.id) : (gpsDestId||customDest);
   if(destId&&PLACES[destId]){ const [x,y]=worldToMap(PLACES[destId].x,PLACES[destId].z,W,H); ctx.strokeStyle='#22c55e'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x,y,10+Math.sin(elapsed*4)*3,0,7); ctx.stroke(); }
@@ -1015,7 +1029,7 @@ function updateHUD(){
 }
 
 // ---------- Main loop ----------
-let lastT=performance.now(), hudTimer=0, autosaveTimer=0, objTimer=0, hoverTimer=0, demandTimer=0;
+let lastT=performance.now(), hudTimer=0, autosaveTimer=0, objTimer=0, hoverTimer=0, demandTimer=0, recycleTimer=2;
 function loop(now){
   requestAnimationFrame(loop);
   const dt=Math.min(0.05,(now-lastT)/1000); lastT=now;
@@ -1057,6 +1071,12 @@ function loop(now){
   hudTimer-=dt; if(hudTimer<=0){ hudTimer=0.12; updateHUD(); drawMinimap($('minimap'),false); updatePrompt(); }
   objTimer-=dt; if(objTimer<=0){ objTimer=0.4; updateObjective(); updateBeacon(); refreshInspector(); }
   demandTimer-=dt; if(demandTimer<=0){ demandTimer=2.5; if(overlayMode==='demand') updateDemandSprites(); }
+  // Traffic recycling: cars that wander far away respawn on the road network near the player
+  recycleTimer-=dt; if(recycleTimer<=0){ recycleTimer=2;
+    for(const t of traffic){ if(policeCars.includes(t)) continue;
+      if(Math.hypot(t.pos.x-playerVehicle.position.x,t.pos.z-playerVehicle.position.z)>950){
+        const cands=Object.values(world.graph).filter(n=>{ const d=Math.hypot(n.x-playerVehicle.position.x,n.z-playerVehicle.position.z); return d>380&&d<720; });
+        if(cands.length){ const node=cands[Math.floor(Math.random()*cands.length)]; t.setPos(node.x+(Math.random()*16-8),node.z+(Math.random()*16-8)); t.pos.y=worldData.heightAt(t.pos.x,t.pos.z); t.pickRoute(node.id); } } } }
   hoverTimer-=dt; if(hoverTimer<=0){ hoverTimer=0.15; updateHoverTooltip(); }
   autosaveTimer-=dt; if(autosaveTimer<=0){ autosaveTimer=20; saveGame(true); }
   const speedNow=vehicleState.speed; if(Math.abs(speedNow-lastSpeed)>Math.abs(speedNow)*0.5&&speedNow>8&&elapsed-lastHarshCheck>2){ /* harsh tracked in braking */ }
@@ -1082,7 +1102,7 @@ function updateHoverTooltip(){
 
 // ---------- Wiring ----------
 function syncSettingsUI(){
-  $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||14; $('trafficVal').textContent=S.settings.traffic||14;
+  $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||24; $('trafficVal').textContent=S.settings.traffic||24;
   $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0);
   $('radioSelect').value=S.settings.radio||'off';
 }

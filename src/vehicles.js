@@ -140,6 +140,10 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     bodyMesh=body;
     if(spec.kind==='car'||spec.kind==='police'||spec.kind==='bakkie'){
       const gh=new THREE.Mesh(glasshouseGeo(THREE,spec,meta),glass); g.add(gh);
+      // B-pillar + chrome beltline trim over the glasshouse
+      { const belt=meta.beltY, roofY=H-0.12, ph=Math.max(0.3,roofY-belt);
+        for(const s of [-1,1]){ const pil=new THREE.Mesh(new THREE.BoxGeometry(0.045,ph,0.13),dark); pil.position.set(s*(W*0.4+0.04),(belt+roofY)/2,spec.kind==='bakkie'?-L*0.18:0.05); g.add(pil);
+          const trim=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.05,L*0.42),chrome); trim.position.set(s*(W/2+0.02),belt+0.02,0); g.add(trim); } }
     }
     if(spec.kind==='bakkie'){
       const bedLen=L*0.44;
@@ -284,6 +288,10 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const brakeL=mkLamp(0xff2222,-W*0.32,lampY,L/2+0.09,0.42,0.22,false), brakeR=mkLamp(0xff2222,W*0.32,lampY,L/2+0.09,0.42,0.22,false);
   const indFL=mkLamp(0xff9900,-W*0.43,lampY,-L/2-0.09,0.2,0.15), indFR=mkLamp(0xff9900,W*0.43,lampY,-L/2-0.09,0.2,0.15);
   const indRL=mkLamp(0xff9900,-W*0.43,lampY,L/2+0.09,0.2,0.15,false), indRR=mkLamp(0xff9900,W*0.43,lampY,L/2+0.09,0.2,0.15,false);
+  // Mudflaps behind rear wheels + whip antenna (bakkie/minibus) + fuel flap
+  for(const s of [-1,1]){ const flap=new THREE.Mesh(new THREE.BoxGeometry(0.36,0.42,0.05),dark); flap.position.set(s*W*0.36,0.34,L*0.32+outerR+0.08); g.add(flap); }
+  if(spec.kind==='bakkie'||spec.kind==='minibus'){ const ant=new THREE.Mesh(new THREE.CylinderGeometry(0.015,0.03,0.55,6),dark); ant.position.set(W*0.32,H+0.22,L*0.3); ant.rotation.z=-0.12; g.add(ant); }
+  { const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.11,0.04,12),chrome); cap.rotation.z=Math.PI/2; cap.position.set(W/2+0.03,(meta?.beltY||1)-0.12,L*0.26); g.add(cap); }
   // lower skirt / claddingline
   const skirt=new THREE.Mesh(new RoundedBoxGeometry(W+0.03,0.3,L*0.94,2,0.08),dark); skirt.position.y=0.42; g.add(skirt);
   // interior: dash + RHD steering wheel (South Africa)
@@ -291,7 +299,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const dash=new THREE.Mesh(new RoundedBoxGeometry(W*0.82,0.32,0.55,2,0.1),dark); dash.position.set(0,(meta?.beltY||1)+0.08,dashZ); g.add(dash);
   const wheelT=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.04,6,16),dark); wheelT.position.set(W*0.23,(meta?.beltY||1)+0.22,dashZ+0.28); wheelT.rotation.x=0.55; g.add(wheelT);
   g.userData={spec,wheels,headLamps:[headL,headR],brakeLamps:[brakeL,brakeR],indicators:{FL:indFL,FR:indFR,RL:indRL,RR:indRR},dash,steeringWheel:wheelT,body:bodyMesh,policeLights};
-  g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
+  g.traverse(o=>{ if(o.isMesh){ o.geometry.computeBoundingSphere(); o.castShadow=(o.geometry.boundingSphere?.radius||0)>0.22; } });
   return g;
 }
 export function groundHeightAt(x,z){

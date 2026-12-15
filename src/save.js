@@ -3,7 +3,7 @@ export const DEFAULT_SAVE=()=>({
   wallet:2500, xp:0, reputation:70, trips:0, fines:0, earnings:0, streak:0,
   owned:['quantum'], vehicle:'quantum', vehicleColor:0xf5f5f4,
   fuel:72, damage:0, licenceValid:true, overloadWarned:false,
-  settings:{graphics:'high',traffic:14,weather:'auto',muted:false,radio:'kasi',camera:0,gameSpeed:1,overlay:'off',pip:false},
+  settings:{graphics:'high',traffic:24,weather:'auto',muted:false,radio:'kasi',camera:0,gameSpeed:1,overlay:'off',pip:false},
   pos:{x:-90,z:10,heading:0}, day:1, clock:8,
 });
 export function loadSave(){ try{ const raw=localStorage.getItem(KEY); if(!raw) return DEFAULT_SAVE(); const s={...DEFAULT_SAVE(),...JSON.parse(raw)}; s.settings={...DEFAULT_SAVE().settings,...(JSON.parse(raw).settings||{})}; return s; }catch(e){ return DEFAULT_SAVE(); } }

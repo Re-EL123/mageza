@@ -8,5 +8,8 @@
     "dev": "python3 -m http.server 5173",
     "test": "node tests/logic.test.mjs",
     "check": "for f in src/*.js worker/*.js; do node --check $f || exit 1; done && node tests/logic.test.mjs"
+  },
+  "devDependencies": {
+    "three": "^0.160.0"
   }
 }
