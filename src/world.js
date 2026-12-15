@@ -24,17 +24,17 @@ export const PLACES = {
   richardsbay:{id:'richardsbay',name:'Richards Bay',x:1450,z:980,district:'industrial'},
 };
 export const ROUTES = [
-  {id:'kat-germ',from:'katlehong',to:'germiston',name:'Katlehong → Germiston',farePerKm:9},
-  {id:'germ-job',from:'germiston',to:'joburg',name:'Germiston → Johannesburg CBD',farePerKm:9},
-  {id:'sow-job',from:'soweto',to:'joburg',name:'Soweto → Johannesburg CBD',farePerKm:9},
-  {id:'tem-pre',from:'tembisa',to:'pretoria',name:'Tembisa → Pretoria',farePerKm:9},
-  {id:'alex-sand',from:'alexandra',to:'sandton',name:'Alexandra → Sandton',farePerKm:9},
-  {id:'job-pre',from:'joburg',to:'pretoria',name:'Johannesburg → Pretoria (Ben Schoeman)',farePerKm:10},
-  {id:'kat-job',from:'katlehong',to:'joburg',name:'Katlehong → Johannesburg CBD',farePerKm:9},
-  {id:'sow-pre',from:'soweto',to:'pretoria',name:'Soweto → Pretoria',farePerKm:10},
-  {id:'dur-um',from:'durban',to:'umlazi',name:'Durban CBD → Umlazi',farePerKm:9},
-  {id:'dur-pmb',from:'durban',to:'pietermaritzburg',name:'Durban → Pietermaritzburg',farePerKm:10},
-  {id:'job-dur',from:'joburg',to:'durban',name:'Johannesburg → Durban (N3 long-haul)',farePerKm:11},
+  {id:'kat-germ',signLabel:'GERMISTON',signColor:'#facc15',gesture:{raise:2.9,wave:false},from:'katlehong',to:'germiston',name:'Katlehong → Germiston',farePerKm:9},
+  {id:'germ-job',signLabel:'JOBURG',signColor:'#2563eb',gesture:{raise:2.6,wave:true},from:'germiston',to:'joburg',name:'Germiston → Johannesburg CBD',farePerKm:9},
+  {id:'sow-job',signLabel:'JOBURG CBD',signColor:'#16a34a',gesture:{raise:3.0,wave:true},from:'soweto',to:'joburg',name:'Soweto → Johannesburg CBD',farePerKm:9},
+  {id:'tem-pre',signLabel:'PRETORIA',signColor:'#dc2626',gesture:{raise:2.2,wave:false},from:'tembisa',to:'pretoria',name:'Tembisa → Pretoria',farePerKm:9},
+  {id:'alex-sand',signLabel:'SANDTON',signColor:'#9333ea',gesture:{raise:1.5,wave:false},from:'alexandra',to:'sandton',name:'Alexandra → Sandton',farePerKm:9},
+  {id:'job-pre',signLabel:'PRETORIA N1',signColor:'#ea580c',gesture:{raise:2.75,wave:true},from:'joburg',to:'pretoria',name:'Johannesburg → Pretoria (Ben Schoeman)',farePerKm:10},
+  {id:'kat-job',signLabel:'JOBURG',signColor:'#0d9488',gesture:{raise:2.9,wave:true},from:'katlehong',to:'joburg',name:'Katlehong → Johannesburg CBD',farePerKm:9},
+  {id:'sow-pre',signLabel:'PRETORIA',signColor:'#db2777',gesture:{raise:2.4,wave:false},from:'soweto',to:'pretoria',name:'Soweto → Pretoria',farePerKm:10},
+  {id:'dur-um',signLabel:'Umlazi',signColor:'#0891b2',gesture:{raise:2.8,wave:true},from:'durban',to:'umlazi',name:'Durban CBD → Umlazi',farePerKm:9},
+  {id:'dur-pmb',signLabel:'PMBURG',signColor:'#65a30d',gesture:{raise:2.3,wave:false},from:'durban',to:'pietermaritzburg',name:'Durban → Pietermaritzburg',farePerKm:10},
+  {id:'job-dur',signLabel:'DURBAN',signColor:'#0891b2',gesture:{raise:2.85,wave:true},from:'joburg',to:'durban',name:'Johannesburg → Durban (N3 long-haul)',farePerKm:11},
 ];
 
 export function buildGraph(){
@@ -156,7 +156,7 @@ export function flattenedHeight(x,z,graph,edges){
   let h=rawTerrainHeight(x,z);
   let dMin=1e9;
   for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue; const d=distToSegment(x,z,A,B); if(d<dMin)dMin=d; if(dMin<14) break; }
-  h *= smoothstep(13,85,dMin);
+  h *= smoothstep(16,100,dMin);
   let dPlace=1e9; for(const p of Object.values(PLACES)){ const d=dist(p,{x,z}); if(d<dPlace)dPlace=d; }
   h *= 0.3+0.7*smoothstep(120,330,dPlace);
   return h;
@@ -208,7 +208,7 @@ export function buildWorld(THREE, scene){
     const ekey=[a,b].sort().join('|'); const type=surface[ekey]; const em=meta[ekey]||{}; const cls=em.cls||'local';
     const w= em.freeway?(cls[0]==='N'?22:19) : cls.startsWith('R')?15 : cls.startsWith('M')?14 : type==='gravel'?9:12;
     const dx=B.x-A.x,dz=B.z-A.z,len=Math.hypot(dx,dz),ux=dx/len,uz=dz/len,nx=-uz,nz=ux;
-    const segs=Math.max(1,Math.round(len/40));
+    const segs=Math.max(1,Math.round(len/18));
     for(let s=0;s<segs;s++){ const t0=s/segs,t1=(s+1)/segs;
       const p0={x:A.x+dx*t0,z:A.z+dz*t0},p1={x:A.x+dx*t1,z:A.z+dz*t1};
       const c= type==='gravel'?cGravel: type==='highway'?cHighway:cAsphalt;
@@ -255,6 +255,11 @@ export function buildWorld(THREE, scene){
     while(items.length<count && guard<count*30){ guard++;
       const it=placer(); if(!it) continue;
       let ok=true; const need=Math.max(it.clear||22, Math.max(it.w||6,it.d||6)/2+13); for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(A&&B&&distToSegment(it.x,it.z,A,B)<need){ ok=false; break; } }
+      // Buildings must not straddle steep slopes (no buried/floating corners on hillsides)
+      if(ok&&it.w&&heightAt){ const cs=Math.cos(it.rot||0),sn=Math.sin(it.rot||0); let mn=1e9,mx=-1e9;
+        for(const [lx,lz] of [[-it.w/2,-it.d/2],[it.w/2,-it.d/2],[it.w/2,it.d/2],[-it.w/2,it.d/2]]){
+          const hh=heightAt(it.x+lx*cs+lz*sn, it.z-lx*sn+lz*cs); if(hh<mn)mn=hh; if(hh>mx)mx=hh; }
+        if(mx-mn>2.4) ok=false; }
       if(!ok) continue; items.push(it);
     } return items;
   }
@@ -269,7 +274,10 @@ export function buildWorld(THREE, scene){
     return {x,z,w:9+rnd()*6,d:8+rnd()*5,h:3.5+rnd()*3,rot:rnd()*Math.PI,district:'suburban'};
   }
   const buildings=scatter(900,clusterItem);
-  buildings.forEach(b=>{ b.gy=heightAt(b.x,b.z); });
+  buildings.forEach(b=>{ const cs=Math.cos(b.rot),sn=Math.sin(b.rot); let mn=Infinity;
+    for(const [lx,lz] of [[-b.w/2,-b.d/2],[b.w/2,-b.d/2],[b.w/2,b.d/2],[-b.w/2,b.d/2]])
+      mn=Math.min(mn,heightAt(b.x+lx*cs+lz*sn, b.z-lx*sn+lz*cs));
+    b.gy=mn; });
   // Procedural facades: weathered concrete + window grid (day map + night emissive windows).
   function facadeTextures(tall){
     const W=tall?256:256,Hh=tall?512:256;

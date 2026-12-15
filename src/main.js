@@ -223,21 +223,40 @@ function startShift(route){
   const origin=PLACES[route.from], dest=PLACES[route.to];
   const n=6+Math.floor(Math.random()*6); const passengers=[];
   const midPlace=intermediatePlace(route);
+  const routePath=shortestPath(world.graph,world.edges,route.from,route.to);
   for(let i=0;i<n;i++){
     const isMid=midPlace&&i%3===2;
     const destId=isMid?midPlace.id:dest.id;
     const paxPlace=PLACES[destId];
     const mesh=makePerson(THREE,1000+i*37+Math.floor(Math.random()*500));
-    const angle=(i/n)*Math.PI*0.9-0.4;
-    mesh.position.set(origin.x+12+Math.sin(angle)*10+ (i%3)*2, worldData?.heightAt?worldData.heightAt(origin.x+12,origin.z+10):0, origin.z+10+Math.cos(angle)*5);
+    const roadside=i%5>=3&&routePath.length>2;
+    if(roadside){
+      let ni=clamp(Math.floor((i+1)/(n+1)*(routePath.length-1)),1,routePath.length-2);
+      const segFree=(idx)=>{ const k=[routePath[idx],routePath[idx+1]].sort().join('|'); return world.meta?.[k]?.freeway; };
+      while(ni<routePath.length-2&&segFree(ni)) ni++;       // never hail from a freeway
+      while(ni>1&&segFree(ni)) ni--;
+      const A=world.graph[routePath[ni]], B=world.graph[routePath[ni+1]];
+      const dx=B.x-A.x,dz=B.z-A.z,dl=Math.hypot(dx,dz)||1,ux=dx/dl,uz=dz/dl,nx=-uz,nz=ux;
+      const ekey=[routePath[ni],routePath[ni+1]].sort().join('|');
+      const off=world.surface[ekey]==='highway'?13:world.surface[ekey]==='gravel'?7:9.5;
+      const side=i%2?1:-1;
+      const px=A.x+nx*off*side, pz=A.z+nz*off*side;
+      mesh.position.set(px,worldData?.heightAt?worldData.heightAt(px,pz):0,pz);
+      mesh.rotation.y=Math.atan2(-nx*side,-nz*side); // face the road, hand up
+    } else {
+      const angle=(i/n)*Math.PI*0.9-0.4;
+      mesh.position.set(origin.x+12+Math.sin(angle)*10+ (i%3)*2, worldData?.heightAt?worldData.heightAt(origin.x+12,origin.z+10):0, origin.z+10+Math.cos(angle)*5);
+      mesh.rotation.y=Math.atan2(origin.x-mesh.position.x,origin.z-mesh.position.z);
+    }
     scene.add(mesh);
+    attachHailSign(mesh,route);
     passengers.push({id:i,name:pickName(),destId,destName:paxPlace.name,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,fareKm:routeKmBetween(route.from,destId),phrase:randomPhrase(),urgent:Math.random()<0.16});
     { const px2=passengers[passengers.length-1]; registerPedInspector(mesh,()=>px2.state==='waiting'?('Waiting → '+px2.destName):px2.state==='onboard'?'On board your taxi':'Delivered'); }
   }
   shift={route,passengers,origin,dest,startedAt:elapsed};
   closeModal('routeModal');
   setGps(dest.id);
-  toast(`Shift started: ${route.name}. Collect ${n} passengers at the rank (stop next to them, press F).`);
+  toast(`Shift started: ${route.name}. Collect ${n} passengers — at the rank and roadside hand-signs (stop next to them, press F).`);
   const ph=passengers[0]?.phrase; if(ph) speech(`${ph.text} (${passengers[0].name})`);
   updateObjective(); saveGame(true);
 }
@@ -255,6 +274,26 @@ function capacity(){ const v=VEHICLES[S.vehicle]; if(v?.seats) return v.seats; c
 function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?shift.passengers.filter(p=>p.state==='onboard').length:0}/${capacity()}`; }
 function onboardCount(){ return shift?shift.passengers.filter(p=>p.state==='onboard'||p.state==='boarding').length:0; }
 function waitingNear(x,z,maxD=14){ if(!shift) return null; let best=null,bd=maxD; for(const p of shift.passengers){ if(p.state!=='waiting') continue; const d=Math.hypot(p.x-x,p.z-z); if(d<bd){bd=d;best=p;} } return best; }
+function attachHailSign(mesh,route){
+  const arm=mesh.userData.armR; if(!arm||!route) return;
+  if(!attachHailSign._cache) attachHailSign._cache=new Map();
+  let tex=attachHailSign._cache.get(route.id);
+  if(!tex){ const c=document.createElement('canvas'); c.width=256; c.height=160; const g=c.getContext('2d');
+    g.fillStyle=route.signColor||'#facc15'; g.fillRect(0,0,256,160);
+    g.strokeStyle='#fff'; g.lineWidth=10; g.strokeRect(10,10,236,140);
+    g.textAlign='center'; g.fillStyle=(route.signColor==='#facc15')?'#111827':'#fff';
+    g.font='700 26px Arial'; g.fillText('TAXI',128,44);
+    const label=route.signLabel||'TAXI'; let fs=46; g.font=`900 ${fs}px Arial`;
+    while(g.measureText(label).width>214&&fs>16){ fs-=4; g.font=`900 ${fs}px Arial`; }
+    g.fillText(label,128,112);
+    tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=4; attachHailSign._cache.set(route.id,tex); }
+  const edgeM=new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.6});
+  const faceM=new THREE.MeshBasicMaterial({map:tex});
+  const board=new THREE.Mesh(new THREE.BoxGeometry(0.74,0.5,0.04),[edgeM,edgeM,edgeM,edgeM,faceM,edgeM]);
+  board.name='HailSign'; board.position.set(0,-0.88,0.06);
+  board.rotation.x=-(route.gesture?.raise||2.9);
+  arm.add(board);
+}
 function doorWorldPos(){
   const side=new THREE.Vector3(VEHICLES[S.vehicle].wid/2+1.1,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),vehicleState.heading);
   return {x:playerVehicle.position.x+side.x,z:playerVehicle.position.z+side.z};
@@ -604,12 +643,12 @@ async function buildGame(){
       const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true,envMap:envTex});
       car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(Math.random()<0.5?0:Math.PI); scene.add(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
   // Pedestrians: walking + rank queues
-  for(let i=0;i<24;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
+  for(let i=0;i<44;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
   // Bicycles on local/gravel roads in townships (never freeways)
   { const townships=Object.values(PLACES).filter(p=>p.district==='township');
     for(let i=0;i<6;i++){ const pl=townships[i%townships.length]; const bk=new Bicycle(THREE,world,scene,pl.x+(Math.random()*30-15),pl.z+(Math.random()*30-15)); bikes.push(bk);
       registerInspectable(bk.mesh,()=>({title:'Cyclist',short:'Bicycle • local roads only',rows:[['Mode','Bicycle'],['Roads','Local / gravel (no freeways)'],['Area',nearestPlace(bk.pos.x,bk.pos.z).name]],note:'Bicycles are prohibited on SA freeways — these riders stick to township streets.',gpsPlaceId:nearestPlace(bk.pos.x,bk.pos.z).id,focusObj:bk.mesh})); } }
-  for(const rank of worldData.ranks){ for(let i=0;i<2;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-6+i*3.5,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
+  for(const rank of worldData.ranks){ for(let i=0;i<3;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-6+i*3.5,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
   // Tavern patrons gathered outside
   for(const tv of worldData.taverns||[]){ const fx=Math.sin(tv.ry),fz=Math.cos(tv.ry),px=Math.cos(tv.ry),pz=-Math.sin(tv.ry);
     for(let i=0;i<5;i++){ const p=makePerson(THREE,Math.floor(Math.random()*99999)); const of=5.8+Math.random()*3.4, ox=Math.random()*10-5;
@@ -655,6 +694,8 @@ async function buildGame(){
       registerInspectable(rs,()=>({title:'Northgate Taxi Interchange',short:'Rank set • Northgate Mall',rows:[['Type','Taxi rank (showpiece)'],['Area','Randburg']],note:'Blender-built rank diorama (BlendRelay MCP) with Poly Haven asphalt — benches, canopy, signage and cones.',gpsPlaceId:'randburg',focusObj:rs}));
       logDispatch('Rank-set diorama loaded at Northgate Mall','good'); }
   }catch(err){ console.error('rank-set glb',err); }
+  // Extra foot traffic around shops, malls, parks and taverns
+  for(const poi of (worldData.pois||[]).slice(0,14)){ const ped=new Pedestrian(THREE,world,scene,poi.x+(Math.random()*24-12),poi.z+(Math.random()*24-12)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking near '+poi.name); }
   // Demand sprites (diegetic floating indicators, shown with the Demand overlay)
   for(const rank of worldData.ranks){ const place=PLACES[rank.placeId]; const cv=document.createElement('canvas'); cv.width=256; cv.height=96;
     const tex=new THREE.CanvasTexture(cv); tex.colorSpace=THREE.SRGBColorSpace;
@@ -1255,7 +1296,9 @@ function loop(now){
   for(const bk of bikes) bk.update(dtSim,simElapsed);
   for(const rp of rankPeds) animatePerson(rp,elapsed,0.12);
   if(shift) for(const p of shift.passengers){
-    if(p.state==='waiting'&&p.mesh) animatePerson(p.mesh,elapsed,0.2);
+    if(p.state==='waiting'&&p.mesh){ animatePerson(p.mesh,elapsed,0.18);
+      const arm=p.mesh.userData.armR; const g=shift.route.gesture||{raise:2.9,wave:true};
+      if(arm){ arm.rotation.x=g.raise+(g.wave?Math.sin(elapsed*5+p.id*1.7)*0.35:0); arm.rotation.z=g.wave?Math.sin(elapsed*5+p.id*1.7)*0.28:0; } }
     if(p.state==='boarding'&&p.mesh){ const dp=doorWorldPos(); const dx=dp.x-p.mesh.position.x,dz=dp.z-p.mesh.position.z,d=Math.hypot(dx,dz);
       if(d>2.3&&elapsed-p.boardT0<1.4){ const step=Math.min(d,7*dtSim); p.mesh.position.x+=dx/d*step; p.mesh.position.z+=dz/d*step; p.mesh.rotation.y=Math.atan2(dx,dz); p.x=p.mesh.position.x; p.z=p.mesh.position.z; animatePerson(p.mesh,elapsed,1); }
       else finalizeBoarding(p); }
