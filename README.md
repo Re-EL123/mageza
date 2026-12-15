@@ -1,0 +1,113 @@
+# MAGEZA 🇿🇦 — South African Taxi Simulator
+
+A playable, browser-based 3D open-world taxi driving game set in a compressed-scale
+**Gauteng** built from real place geography: Katlehong, Germiston, Johannesburg CBD,
+Soweto, Tembisa, Alexandra, Sandton, Pretoria, Benoni, Boksburg, Kempton Park,
+Alberton and Randburg — connected by a real road **graph** (Dijkstra routing, never
+straight lines through buildings). Left-hand traffic, minibus taxis, Metro Police,
+petrol stations, gravel township spurs, weather and a day/night cycle.
+
+> **Honest scope:** "GTA-level graphics" is not achievable in a free browser build.
+> MAGEZA targets the best-looking *stable* browser open world: PBR-ish materials,
+> soft shadows, day/night, rain/fog, instanced city (900+ buildings), traffic AI —
+> at 60 fps on ordinary laptops. The other 8 provinces are architected (place/graph
+> system generalises) but Gauteng is the playable release. Multiplayer is a
+> **documented Durable Object room stub**, not claimed live (see below).
+
+## Play locally (no install, no paid services)
+```bash
+cd mageza
+python3 -m http.server 5173
+# open http://localhost:5173  →  Play → drive to a yellow TAXI RANK → F
+```
+Requires internet once for the Three.js CDN (unpkg, free). All game assets are
+procedural (no downloads). Save progress lives in `localStorage` and works offline
+after first load.
+
+## How to play
+| Key | Action |
+|---|---|
+| W A S D / arrows | Drive / walk |
+| Space | Handbrake |
+| E | Enter / exit vehicle |
+| F | Board passenger • drop off • choose route at rank • refuel at pump |
+| C | Camera: chase → bonnet → dashboard |
+| L / H / Z / X | Headlights / horn / indicators |
+| M / Esc | Big map / pause |
+
+Loop: rank → Start shift → stop next to waiting passengers (F) → follow GPS →
+stop at destination (F) → fares paid by distance × satisfaction (speeding,
+harsh braking and crashes cut your fare, fines and reputation). Spend earnings in
+the **Garage** (Quantum → HiAce/NV350 → Corolla/Polo/Golf → Hilux/Ranger → bus/truck),
+refuel at red petrol stations, repair crash damage, climb
+Employee → … → Transport Company Owner.
+
+Traffic cops: two Metro Police cars patrol and chase speeders; speed cameras on the
+highway; red-light cameras at signalised intersections; fines for speeding, red
+lights, overloading and dangerous driving are deducted from your wallet.
+
+Surfaces: asphalt (full grip), **gravel spurs south/east (loose, dusty, bumpy)**,
+dirt/veld, and rain (grip ↓, visibility ↓). Weather auto-cycles Highveld sun/cloud/
+rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana, Afrikaans.
+
+## Architecture
+```
+index.html          UI shell: menu / HUD / minimap / garage / career / map / pause
+styles.css          SA-themed UI
+src/main.js         Game loop, player physics, taxi shifts, police/fines, weather, day/night, cameras, minimaps
+src/world.js        Gauteng graph (13 places, grid + arterials + gravel), road ribbons,
+                    instanced buildings/trees/lamps, ranks, petrol, traffic lights, cameras, roadblock
+src/vehicles.js     11 original procedural vehicles (Quantum, HiAce, NV350, Corolla, Polo, Golf,
+                    Hilux, Ranger, bus, truck, police) with steering wheels, lamps, indicators
+src/systems.js      TrafficCar (left-lane graph AI), Pedestrian, procedural WebAudio
+                    (engine/horn/siren + original synth radio — no copyrighted music)
+src/logic.js        Pure tested logic: Dijkstra, fares, fuel, fines, satisfaction, careers
+src/save.js         localStorage save (wallet/XP/vehicles/settings/position)
+worker/index.js     Cloudflare Worker: /api/save (D1, server-validated) + MagezaRoom Durable Object (presence stub)
+worker/schema.sql   D1 tables: players, trips, transactions
+tests/logic.test.mjs  Node tests — run `npm test`
+```
+Physics: custom arcade vehicle model (documented trade-off vs Rapier WASM — lighter,
+instant load, deterministic collisions vs building AABBs and traffic) with
+surface-dependent grip, suspension bounce/roll, damage, fuel load effects.
+Rapier integration point: replace `updatePlayer/collideWorld` in `src/main.js`.
+
+## Tests (actually executed)
+```bash
+npm test     # route graph reachability + km, fare scaling, satisfaction, fines, careers
+npm run check
+```
+Browser-tested by serving locally and driving a full shift (see `TESTING` notes in
+the delivery report). Headless hook: `window.__mageza.getState()` in DevTools.
+
+## Deploy (free tiers, ~5 minutes, needs your Cloudflare login)
+1. **Pages (frontend):** Cloudflare dashboard → Workers & Pages → Create → Pages →
+   Connect this Git repo (or `npx wrangler pages deploy . --project-name mageza`).
+   Build output = repo root. You get `https://mageza.pages.dev` (HTTPS, free).
+2. **Worker API (optional):**
+   ```bash
+   npx wrangler d1 create mageza-db   # paste database_id into wrangler.toml, uncomment bindings
+   npx wrangler d1 execute mageza-db --file=worker/schema.sql
+   npx wrangler deploy
+   ```
+3. **GitHub:** `git init && git add . && git commit -m "MAGEZA v1" && git remote add origin <your-repo> && git push`
+   (then connect the repo to Pages for auto-deploys.)
+
+**Exact action needed from the account owner:** run `wrangler login` / create the
+Pages project — deployment credentials can't be invented by the build. Everything
+else (site, worker code, schema) is ready to deploy as-is.
+
+## Multiplayer status (honest)
+`worker/index.js` includes `MagezaRoom` (WebSocket presence/position relay) ready to
+bind. The shipped client is **single-player**; multiplayer is *not* claimed complete
+until multiple real clients are tested against a deployed room. Next steps: bind
+ROOM in wrangler.toml, add `?room=` join + remote vehicle interpolation in `src/main.js`.
+
+## Limitations & roadmap
+- 1 province playable (Gauteng core); 8 more planned via the same PLACES/graph pipeline
+  (add nodes + districts in `src/world.js`, chunk streaming per province).
+- Compressed geography (~12×): Joburg→Pretoria is a 2-minute drive by design for browser play.
+- No paid APIs/assets/DB/hosting anywhere. Three.js via unpkg CDN; map layout derived
+  from OpenStreetMap geography (ODbL attribution in-game).
+- Next: Rapier physics, OSM tile-accurate roads via Overpass→GeoJSON pipeline
+  (documented in world.js), interiors, more ranks, convoy/multiplayer, controller support.

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>MAGEZA — South African Taxi Simulator</title>
+<meta name="description" content="Open-world 3D South African minibus taxi simulator. Drive a Toyota Quantum from Katlehong to Pretoria, pick up passengers, dodge traffic cops.">
+<link rel="stylesheet" href="styles.css">
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<div id="app">
+  <canvas id="gameCanvas"></canvas>
+  <div id="vignette"></div>
+
+  <!-- MAIN MENU -->
+  <section id="menu" class="screen">
+    <div class="menu-bg"></div>
+    <div class="menu-panel">
+      <div class="badge">🇿🇦 GAUTENG • OPEN WORLD</div>
+      <h1>MAGEZA</h1>
+      <p class="tag">South African minibus taxi simulator</p>
+      <p class="sub">Katlehong • Soweto • Germiston • Joburg CBD • Tembisa • Pretoria<br>Pick up passengers. Follow the route. Mind the traffic cops.</p>
+      <div class="menu-buttons">
+        <button id="btnPlay" class="btn primary"><i data-lucide="play"></i> Play — Start Shift</button>
+        <button id="btnContinue" class="btn"><i data-lucide="rotate-ccw"></i> Continue</button>
+        <button id="btnCareerMenu" class="btn"><i data-lucide="briefcase"></i> Career</button>
+        <button id="btnGarageMenu" class="btn"><i data-lucide="car"></i> Garage</button>
+        <button id="btnSettingsMenu" class="btn"><i data-lucide="settings"></i> Settings</button>
+        <button id="btnCredits" class="btn ghost"><i data-lucide="info"></i> Credits &amp; How to Play</button>
+      </div>
+      <div class="save-line" id="menuSaveLine">New driver profile • R2,500 in wallet • Toyota Quantum ready</div>
+      <div class="controls-hint"><b>W A S D</b> drive &nbsp; <b>Space</b> handbrake &nbsp; <b>E</b> enter/exit &nbsp; <b>F</b> interact (board / fuel / rank) &nbsp; <b>C</b> camera &nbsp; <b>M</b> map &nbsp; <b>L</b> lights &nbsp; <b>H</b> horn &nbsp; <b>Esc</b> pause</div>
+      <p class="credit-note">Road data inspired by OpenStreetMap geography (ODbL). Original vehicles &amp; radio. Single-player release — multiplayer architecture documented in README.</p>
+    </div>
+  </section>
+
+  <!-- HUD -->
+  <section id="hud" class="hidden">
+    <div id="topbar">
+      <div class="hud-chip money">💰 <span id="hudMoney">R2,500</span></div>
+      <div class="hud-chip">🕐 <span id="hudTime">08:00</span> Day <span id="hudDay">1</span></div>
+      <div class="hud-chip" id="hudWeather">☀️ Sunny • 24°C</div>
+      <div class="hud-chip">⭐ <span id="hudRep">70</span> rep • <span id="hudLevel">Taxi Employee</span></div>
+      <div class="hud-chip" id="hudRadioChip">📻 <select id="radioSelect"><option value="off">Radio Off</option><option value="kasi">Kasi FM 87.9</option><option value="yfm">Mzansi Youth Radio</option><option value="metro">Joburg Metro FM (fictional)</option></select></div>
+    </div>
+
+    <div id="objective" class="panel">
+      <div class="obj-title"><i data-lucide="navigation"></i> <span id="objTitle">Find a Taxi Rank</span></div>
+      <div id="objText">Drive to the yellow <b>TAXI RANK</b> in Katlehong. Press <b>F</b> at the rank board to choose a route.</div>
+      <div id="objDist" class="obj-dist">—</div>
+      <div id="gpsArrow">🧭</div>
+      <div class="obj-bar"><div id="routeProgress"></div></div>
+      <div id="passengerLine"></div>
+    </div>
+
+    <div id="minimapWrap" class="panel"><canvas id="minimap" width="230" height="230"></canvas>
+      <div class="mm-legend"><span class="k">Q</span> rank &nbsp;<span class="p">⛽</span> petrol &nbsp;<span class="c">🚔</span> cop</div>
+    </div>
+
+    <div id="speedo" class="panel">
+      <div class="speed-num"><span id="speedVal">0</span><small> km/h</small></div>
+      <div class="speed-sub"><span id="gearVal">N</span> • <span id="surfaceVal">Asphalt</span> • <span id="limitVal">limit 80</span></div>
+      <div class="gauges">
+        <div>Fuel <div class="bar"><div id="fuelBar"></div></div><span id="fuelVal">72%</span></div>
+        <div>Condition <div class="bar"><div id="dmgBar"></div></div><span id="dmgVal">100%</span></div>
+      </div>
+      <div id="indicators">⬅ ➡ &nbsp; <span id="passCount">👥 0/14</span></div>
+    </div>
+
+    <div id="prompt" class="hidden"></div>
+    <div id="toast"></div>
+    <div id="speechBubble" class="hidden"></div>
+    <div id="fineBanner" class="hidden"></div>
+    <div id="dispatch"></div>
+
+    <div id="touchControls">
+      <div class="tc-left"><button data-k="left">◀</button><button data-k="right">▶</button></div>
+      <div class="tc-right"><button data-k="brake">▼</button><button data-k="gas">▲</button><button data-k="interact">F</button></div>
+    </div>
+    <button id="btnMapHud" class="hud-btn">🗺️ Map (M)</button>
+    <button id="btnPauseHud" class="hud-btn">⏸ Pause</button>
+  </section>
+
+  <!-- ROUTE BOARD -->
+  <div id="routeModal" class="modal hidden"><div class="modal-card wide">
+    <h2>🚕 Taxi Rank — Choose Your Route</h2><p id="routeFrom"></p>
+    <div id="routeList"></div>
+    <div class="row"><button id="btnCloseRoute" class="btn ghost">Close (Esc)</button><button id="btnFillRoute" class="btn">Load full taxi &amp; go</button></div>
+  </div></div>
+
+  <!-- GARAGE -->
+  <div id="garageModal" class="modal hidden"><div class="modal-card wide">
+    <h2>🔧 Garage — Vehicles, Repairs &amp; Fuel</h2>
+    <p>Wallet: <b id="garageMoney">R2,500</b> • Repairs restore condition. Buy with earned fares — no fake money.</p>
+    <div id="garageList"></div>
+    <div class="row"><button id="btnRepair" class="btn">Repair vehicle</button><button id="btnGarageRefuel" class="btn">Refuel (full)</button><button id="btnCloseGarage" class="btn ghost">Close</button></div>
+  </div></div>
+
+  <!-- CAREER -->
+  <div id="careerModal" class="modal hidden"><div class="modal-card">
+    <h2>💼 Driver Career</h2><div id="careerBody"></div>
+    <button id="btnCloseCareer" class="btn">Close</button>
+  </div></div>
+
+  <!-- MAP -->
+  <div id="mapModal" class="modal hidden"><div class="modal-card wide">
+    <h2>🗺️ Gauteng — Mageza World Map</h2>
+    <canvas id="bigMap" width="820" height="560"></canvas>
+    <div id="mapLegend">Yellow Q = taxi rank • Red ⛽ = petrol • Green = destination • Blue/red = police • You are the white arrow. Nine provinces planned — Gauteng is playable now.</div>
+    <div id="mapPlaces"></div>
+    <button id="btnCloseMap" class="btn">Close (M)</button>
+  </div></div>
+
+  <!-- SETTINGS -->
+  <div id="settingsModal" class="modal hidden"><div class="modal-card">
+    <h2>⚙️ Settings</h2>
+    <label>Graphics <select id="setGraphics"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+    <label>Traffic density <input id="setTraffic" type="range" min="2" max="30" value="14"><span id="trafficVal">14</span> vehicles</label>
+    <label>Weather <select id="setWeather"><option value="auto">Auto (SA weather)</option><option value="sunny">Sunny</option><option value="cloudy">Cloudy</option><option value="rain">Rain</option><option value="fog">Fog / mist</option></select></label>
+    <label><input id="setMute" type="checkbox"> Mute audio</label>
+    <label>Camera mode <select id="setCamera"><option value="0">Third person</option><option value="1">Bonnet</option><option value="2">Dashboard</option></select></label>
+    <div class="row"><button id="btnSaveSettings" class="btn primary">Save</button><button id="btnCloseSettings" class="btn ghost">Close</button></div>
+    <hr><button id="btnResetSave" class="btn danger">Reset save progress</button>
+  </div></div>
+
+  <!-- CREDITS / HELP -->
+  <div id="creditsModal" class="modal hidden"><div class="modal-card">
+    <h2>🇿🇦 MAGEZA Credits &amp; How to Play</h2>
+    <p><b>Goal:</b> Work routes between real Gauteng places. Stop at ranks, let passengers board (F when stopped), drop them at their destination, earn fares, buy better vehicles, keep your licence clean.</p>
+    <ul>
+      <li><b>W/S/A/D/arrows</b> — drive (left-hand traffic!) • <b>Space</b> handbrake • <b>E</b> enter/exit Quantum</li>
+      <li><b>F</b> — board passengers / choose route at rank / refuel at pump</li>
+      <li><b>C</b> camera, <b>L</b> headlights, <b>H</b> horn, <b>Z/X</b> indicators (V cancels), <b>M</b> map, <b>Esc</b> pause</li>
+      <li>Speeding past cameras or a Metro Police car = fine. Running reds = fine. Overloading = fine.</li>
+      <li>Gravel roads (township spurs) = less grip, more dust. Rain = slippery.</li>
+      <li>Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana, Afrikaans.</li>
+    </ul>
+    <p>Built with Three.js (WebGL), open geography, procedural vehicles &amp; audio. No paid assets, no copyrighted music/models. Map compressed from real Gauteng layout for browser play.</p>
+    <button id="btnCloseCredits" class="btn">Close</button>
+  </div></div>
+
+  <!-- PAUSE -->
+  <div id="pauseModal" class="modal hidden"><div class="modal-card">
+    <h2>⏸ Paused — Mageza</h2>
+    <div class="col"><button id="btnResume" class="btn primary">Resume</button><button id="btnPauseSave" class="btn">Save progress</button><button id="btnPauseGarage" class="btn">Garage</button><button id="btnPauseSettings" class="btn">Settings</button><button id="btnQuitMenu" class="btn ghost">Save &amp; Main Menu</button></div>
+  </div></div>
+
+  <div id="loading" class="hidden"><div class="load-card"><div class="spinner"></div><h2>Building Gauteng…</h2><p id="loadText">Laying roads from Katlehong to Pretoria</p></div></div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body></html>
