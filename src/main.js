@@ -25,7 +25,7 @@ let inVehicle=true, vehicleState={speed:0,steering:0,heading:0,throttle:0,brakeL
 let keys={}, touch={};
 let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=false,lastMouse={x:0,y:0};
 let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[], parkedMeshes=[], hailers=[];
-let farePasses=[], chatterAt=0, marshalSayAt=0;
+let farePasses=[], chatterAt=0, marshalSayAt=0, autoBoardAt=0;
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 S.settings.weather='auto'; // weather is always automatic (migrates any old manual save)
 let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
@@ -448,7 +448,7 @@ function updateObjective(){
       text=`${onboard.length} on board. Stop at the destination rank and press <b>F</b> to drop off. Drive on the left, watch speed cameras!`;
     } else if(waiting){
       title=`Collect at ${shift.origin.name} rank`;
-      text=`${waiting} passenger(s) in the marshal's queue. Stop next to a person and press <b>F</b> to board. Taxis leave when full — full-load departure earns a bonus XP, but roadside passengers can still fill empty seats en route.`;
+      text=`${waiting} passenger(s) in the marshal's queue. Pull up beside them and stop — passengers board automatically, one by one. Taxis leave when full — full-load departure earns a bonus XP, but roadside passengers can still fill empty seats en route.`;
       destId=shift.origin.id;
     }
     $('passengerLine').textContent=shift.passengers.map(p=>`${p.name}→${p.destName.split(' ')[0]}:${p.state==='onboard'||p.state==='boarding'?'on board':p.state==='waiting'?'waiting':''}${p.urgent?' (hurry)':''}`).join(' · ');
@@ -1428,7 +1428,7 @@ function updatePrompt(){
   if(!built){ return; }
   const px=inVehicle?playerVehicle.position.x:onFootPerson.position.x, pz=inVehicle?playerVehicle.position.z:onFootPerson.position.z;
   let txt='';
-  if(inVehicle&&shift){ const wp=waitingNear(px,pz,16); if(wp&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — ${wp.name} boards → ${wp.destName}`;
+  if(inVehicle&&shift){ const wp=waitingNear(px,pz,16); if(wp&&Math.abs(vehicleState.speed)<1.5) txt=`${wp.name} is boarding automatically — hold still… (F to hurry them)`;
     else { for(const p of shift.passengers.filter(p=>p.state==='onboard')){ if(dist({x:px,z:pz},PLACES[p.destId])<32&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — drop passengers at ${PLACES[p.destId].name}`; } } }
   if(!txt){ for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16&&inVehicle&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — refuel (${fmtR(refuelCostFull().cost)} to full)`; } }
   if(!txt){ const np=nearestPlace(px,pz); const rank=worldData.ranks.find(r=>r.placeId===np.id); if(rank&&Math.hypot(rank.x-px,rank.z-pz)<24) txt=`Press F — ${np.name} Taxi Rank (choose route)`; }
@@ -1506,6 +1506,10 @@ function loop(now){
     // aware of an approaching taxi: turn to face it and step to the kerb
     { const dx=playerVehicle.position.x-h.position.x, dz=playerVehicle.position.z-h.position.z, dd=Math.hypot(dx,dz);
       if(dd<70){ const want=Math.atan2(dx,dz); h.rotation.y+=normAngle(want-h.rotation.y)*Math.min(1,dtSim*3); } } }
+  if(shift&&inVehicle&&Math.abs(vehicleState.speed)<1.5&&simElapsed>=autoBoardAt&&!shift.passengers.some(p=>p.state==='boarding')&&onboardCount()<capacity()){
+    const dpA=doorWorldPos(); let bestP=null,bdA=13;
+    for(const p of shift.passengers){ if(p.state!=='waiting') continue; const ddA=Math.hypot(p.x-dpA.x,p.z-dpA.z); if(ddA<bdA){bdA=ddA;bestP=p;} }
+    if(bestP){ autoBoardAt=simElapsed+0.9; boardPassenger(bestP,true); } }
   if(shift) for(const p of shift.passengers){
     if(p.state==='waiting'&&p.mesh){ animatePerson(p.mesh,elapsed,0.18);
       const arm=p.mesh.userData.armR; const g=shift.route.gesture||{raise:2.9,wave:true};
