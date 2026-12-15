@@ -39,6 +39,16 @@ let simElapsed=0, overlayMode=S.settings.overlay||'off', pipOn=!!S.settings.pip;
 let logExpanded=false, inspectables=[], inspectorTarget=null, focusTarget=null, hoverInfo=null;
 let mouseNDC={x:0,y:0}, mouseClient={x:0,y:0}, mouseMovedAt=0, downInfo=null;
 let demandSprites=[], destBeacon=null, ghostPin=null, pipCam=null;
+let hitStop=0, shakeAmp=0, prevWallet=S.wallet, refuelChannel=null, leavingPax=[], hornEvent={x:0,z:0,at:-99}, lastHonkBack=0;
+let smokePoints=null, smokeData=null, smokeAcc=0;
+let padInput={up:false,down:false,left:false,right:false,hand:false}, padPrev={};
+const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+function floatText(txt,cls='good'){ if(reducedMotion) return; const el=document.createElement('div'); el.className='float-item '+cls; el.textContent=txt; $('floatLayer')?.appendChild(el); setTimeout(()=>el.remove(),1550); }
+function pulseMoney(deny=false){ const chip=document.querySelector('.hud-chip.money'); if(!chip) return; chip.classList.remove('pulse','deny'); void chip.offsetWidth; chip.classList.add(deny?'deny':'pulse'); setTimeout(()=>chip.classList.remove('pulse','deny'),400); }
+function flashHit(){ if(reducedMotion) return; const f=$('hitFlash'); if(!f) return; f.classList.add('show'); setTimeout(()=>f.classList.remove('show'),130); }
+function spawnConfetti(){ if(reducedMotion) return; const layer=$('confettiLayer'); if(!layer) return; const cols=['#facc15','#22c55e','#38bdf8','#f472b6','#fb923c','#fff'];
+  for(let i=0;i<46;i++){ const s=document.createElement('span'); s.className='confetti'; s.style.left=(Math.random()*90-45)+'px'; s.style.top='0px'; s.style.background=cols[i%cols.length]; s.style.setProperty('--drift',(Math.random()*320-160)+'px'); s.style.animationDelay=(Math.random()*0.25)+'s'; layer.appendChild(s); setTimeout(()=>s.remove(),2400); } }
+function showLevelUp(lvl){ $('levelUpTitle').textContent='Level '+lvl.level+' — '+lvl.title+'!'; $('levelUpSub').textContent='Career XP '+S.xp.toLocaleString()+(lvl.next?` • ${lvl.next.xp-S.xp} XP to ${lvl.next.title}`:' • top rank reached'); const el=$('levelUp'); el.classList.remove('hidden'); spawnConfetti(); audio.cash(); setTimeout(()=>audio.beep(1318,0.3,'sine',0.16),180); clearTimeout(el._h); el._h=setTimeout(()=>el.classList.add('hidden'),3200); logDispatch('Level up: '+lvl.title,'good'); }
 const OVERLAYS=['off','traffic','demand','police','weather'];
 function toast(msg,ms=3800){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),ms); logDispatch(msg); }
 function logDispatch(m,sev='info'){ dispatchLog.unshift({t:new Date().toLocaleTimeString('en-ZA',{hour:'2-digit',minute:'2-digit'}),msg:m,sev}); dispatchLog=dispatchLog.slice(0,40); renderLog(); }
@@ -155,16 +165,24 @@ function routeKmBetween(fromId,toId){ const path=shortestPath(world.graph,world.
 function clearShiftMeshes(){ if(shift) for(const p of shift.passengers) if(p.mesh) scene.remove(p.mesh); }
 function capacity(){ const v=VEHICLES[S.vehicle]; if(v?.seats) return v.seats; const k=v?.kind; return k==='minibus'?15: k==='bus'?40: k==='truck'?2: k==='bakkie'?5:5; }
 function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?shift.passengers.filter(p=>p.state==='onboard').length:0}/${capacity()}`; }
-function onboardCount(){ return shift?shift.passengers.filter(p=>p.state==='onboard').length:0; }
+function onboardCount(){ return shift?shift.passengers.filter(p=>p.state==='onboard'||p.state==='boarding').length:0; }
 function waitingNear(x,z,maxD=14){ if(!shift) return null; let best=null,bd=maxD; for(const p of shift.passengers){ if(p.state!=='waiting') continue; const d=Math.hypot(p.x-x,p.z-z); if(d<bd){bd=d;best=p;} } return best; }
-function boardPassenger(p){
-  if(onboardCount()>=capacity()){ if(!stats.overloadFined){ stats.overloadFined=true; applyFine('overload','Overloading the taxi — Metro Police fine!'); } else toast('Taxi is full ('+capacity()+' seats).'); return; }
-  p.state='onboard'; if(p.mesh) p.mesh.visible=false; audio.beep(760,0.12,'sine',0.15);
+function doorWorldPos(){
+  const side=new THREE.Vector3(VEHICLES[S.vehicle].wid/2+1.1,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),vehicleState.heading);
+  return {x:playerVehicle.position.x+side.x,z:playerVehicle.position.z+side.z};
+}
+function boardPassenger(p,quiet=false){
+  if(onboardCount()>=capacity()){ pulseMoney(true); if(!stats.overloadFined){ stats.overloadFined=true; applyFine('overload','Overloading the taxi — Metro Police fine!'); } else toast('Taxi is full ('+capacity()+' seats).'); return; }
+  p.state='boarding'; p.boardT0=elapsed; audio.beep(760,0.12,'sine',0.15);
+  if(!quiet){ updateObjective(); updateCapacityLabel(); }
+}
+function finalizeBoarding(p){
+  p.state='onboard'; if(p.mesh) p.mesh.visible=false;
   speech(p.phrase.text); toast(`${p.name} boarded → ${p.destName} (${p.phrase.lang})`);
-  if(onboardCount()===capacity()) toast('Full taxi! Head to the destination — follow GPS ');
+  if(onboardCount()===capacity()) toast('Full taxi! Head to the destination — follow GPS');
   updateObjective(); updateCapacityLabel();
 }
-function boardAllWaiting(){ if(!shift) return; let c=0; for(const p of shift.passengers){ if(p.state==='waiting'&&onboardCount()<capacity()){ boardPassengerNoToast(p); c++; } } if(c) toast(`Loaded ${c} passengers. Follow GPS to destination.`); updateObjective(); updateCapacityLabel(); }
+function boardAllWaiting(){ if(!shift) return; let c=0; for(const p of shift.passengers){ if(p.state==='waiting'&&onboardCount()<capacity()){ p.state='boarding'; p.boardT0=elapsed; c++; } } if(c) toast(`Loaded ${c} passengers. Follow GPS to destination.`); updateObjective(); updateCapacityLabel(); }
 function boardPassengerNoToast(p){ p.state='onboard'; if(p.mesh)p.mesh.visible=false; }
 function dropAllAt(destId){
   const alighting=shift.passengers.filter(p=>p.state==='onboard'&&p.destId===destId);
@@ -172,20 +190,31 @@ function dropAllAt(destId){
   const expectedMins=Math.max(5, alighting[0].fareKm/28*60);
   const durMins=(elapsed-stats.shiftStart)/60;
   const sat=satisfactionScore({collisions:stats.collisions,harshBrakes:stats.harshBrakes,speedingSecs:Math.round(stats.speedingSecs),durationMins:durMins,expectedMins});
+  const lvlBefore=careerForXp(S.xp);
   let total=0,xp=0;
-  for(const p of alighting){ const f=fareForDistanceKm(p.fareKm,1,sat); total+=f; xp+=Math.round(18+sat/4); p.state='done'; if(p.mesh) scene.remove(p.mesh); }
+  const doorPos=doorWorldPos();
+  for(const p of alighting){ const f=fareForDistanceKm(p.fareKm,1,sat); total+=f; xp+=Math.round(18+sat/4); p.state='leaving';
+    if(p.mesh){ p.mesh.visible=true; p.mesh.position.set(doorPos.x+(Math.random()*2-1),worldData?.heightAt?worldData.heightAt(doorPos.x,doorPos.z):0,doorPos.z+(Math.random()*2-1));
+      leavingPax.push({mesh:p.mesh,t0:elapsed,dir:Math.random()*Math.PI*2,speed:2+Math.random()*1.4,name:p.name}); } }
+  // Variable rewards: gratitude tip on great trips + hot-streak bonus (Peak-End summary below)
+  let tip=0; if(sat>=88&&Math.random()<0.75) tip=Math.round(total*(0.1+Math.random()*0.12));
+  S.streak=sat>=85?(S.streak||0)+1:0;
+  const streakBonus=S.streak>=3?Math.round(total*0.1):0;
+  total+=tip+streakBonus;
   S.wallet+=total; S.xp+=xp; S.earnings+=total; S.trips+=alighting.length;
   S.reputation=clamp(S.reputation + (sat>=70?3: sat>=45?0:-6) + alighting.length,0,100);
-  audio.cash();
+  audio.cash(); pulseMoney(false);
   const lvl=careerForXp(S.xp);
-  toast(`Fares paid: ${fmtR(total)} from ${alighting.length} passenger(s) • Satisfaction ${sat}% • +${xp} XP`,5200);
+  const extras=[tip?`tip ${fmtR(tip)}`:'',streakBonus?`hot-streak bonus ${fmtR(streakBonus)} (x${S.streak})`:''].filter(Boolean).join(' + ');
+  toast(`Trip complete: fares ${fmtR(total-tip-streakBonus)}${extras?` + ${extras}`:''} • Satisfaction ${sat}% • +${xp} XP`,5600);
   speech(alighting[0].phrase.lang==='English'?'Ngiyabonga! Sharp.': randomPhrase().text);
   logDispatch(`Trip complete ${fmtR(total)} • ${sat}% satisfaction • ${lvl.title}`,'good');
-  // remove done waiting meshes for that dest? keep waiting others
-  shift.passengers=shift.passengers.filter(p=>p.state!=='done');
-  if(!shift.passengers.some(p=>p.state==='onboard') && !shift.passengers.some(p=>p.state==='waiting')){
-    clearShiftMeshes(); shift=null; customDest=null; setObjectiveDefault();
-  } else if(!shift.passengers.some(p=>p.state==='onboard')){
+  if(lvl.level>lvlBefore.level) setTimeout(()=>showLevelUp(lvl),450);
+  shift.passengers=shift.passengers.filter(p=>p.state!=='leaving'&&p.state!=='done');
+  if(!shift.passengers.some(p=>p.state==='onboard'||p.state==='boarding') && !shift.passengers.some(p=>p.state==='waiting')){
+    for(const p of shift.passengers) if(p.mesh) scene.remove(p.mesh);
+    shift=null; customDest=null; setObjectiveDefault();
+  } else if(!shift.passengers.some(p=>p.state==='onboard'||p.state==='boarding')){
     // all delivered but some waiting at origin — tell player
     toast('Drop-off done. Remaining passengers are still waiting at the origin rank.');
     setGps(shift.origin.id);
@@ -253,7 +282,7 @@ function speedLimitKmh(x,z){
 }
 function applyFine(kind,reason){
   const amt=fineForOffence(kind); S.wallet=Math.max(0,S.wallet-amt); S.fines+=amt; S.fineCount=(S.fineCount||0)+1; S.reputation=clamp(S.reputation-4,0,100);
-  audio.fine(); const b=$('fineBanner'); b.innerHTML=`<i data-lucide="siren"></i> TRAFFIC FINE<br>${reason}<br><span style="font-size:22px">-${fmtR(amt)}</span><br><small>Wallet: ${fmtR(S.wallet)}</small>`; window.lucide?.createIcons?.(); b.classList.remove('hidden'); setTimeout(()=>b.classList.add('hidden'),4500);
+  audio.fine(); pulseMoney(true); shakeAmp=Math.max(shakeAmp,0.3); const b=$('fineBanner'); b.innerHTML=`<i data-lucide="siren"></i> TRAFFIC FINE<br>${reason}<br><span style="font-size:22px">-${fmtR(amt)}</span><br><small>Wallet: ${fmtR(S.wallet)}</small>`; window.lucide?.createIcons?.(); b.classList.remove('hidden'); setTimeout(()=>b.classList.add('hidden'),4500);
   toast(`Fine: ${reason} — ${fmtR(amt)} deducted`); logDispatch('Fine '+kind+' '+fmtR(amt),'alert'); saveGame(true);
 }
 function checkOffences(dt){
@@ -424,7 +453,11 @@ async function buildGame(){
     const dustCanvas=document.createElement('canvas'); dustCanvas.width=dustCanvas.height=64; { const g2=dustCanvas.getContext('2d'); const rg=g2.createRadialGradient(32,32,2,32,32,30); rg.addColorStop(0,'rgba(255,255,255,0.85)'); rg.addColorStop(1,'rgba(255,255,255,0)'); g2.fillStyle=rg; g2.fillRect(0,0,64,64); }
     const dustTex=new THREE.CanvasTexture(dustCanvas);
     dustPoints=new THREE.Points(dg,new THREE.PointsMaterial({color:0xc2a878,size:3.2,map:dustTex,transparent:true,opacity:0.3,depthWrite:false}));
-    dustPoints.visible=false; dustPoints.frustumCulled=false; scene.add(dustPoints); }
+    dustPoints.visible=false; dustPoints.frustumCulled=false; scene.add(dustPoints);
+    const sg=new THREE.BufferGeometry(); const sp2=new Float32Array(120*3); sg.setAttribute('position',new THREE.BufferAttribute(sp2,3));
+    smokeData=[]; for(let i=0;i<120;i++) smokeData.push({life:0,vx:0,vy:0,vz:0});
+    smokePoints=new THREE.Points(sg,new THREE.PointsMaterial({color:0x9aa0a6,size:2.0,map:dustTex,transparent:true,opacity:0.4,depthWrite:false}));
+    smokePoints.visible=false; smokePoints.frustumCulled=false; scene.add(smokePoints); }
 
   $('loadText').textContent='Building townships, CBD towers & taxi ranks…';
   await new Promise(r=>setTimeout(r,30));
@@ -529,7 +562,10 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF'&&!e.repeat) interact();
   if(e.code==='KeyC'&&!e.repeat) cycleCamera();
   if(e.code==='KeyL'&&!e.repeat&&inVehicle){ setHeadlights(!playerVehicle.userData._lightsOn); toast(playerVehicle.userData._lightsOn?' Headlights on':'Headlights off'); }
-  if(e.code==='KeyH'&&!e.repeat){ audio.init(); audio.horn(); }
+  if(e.code==='KeyH'&&!e.repeat){ audio.init(); audio.horn();
+    if(playerVehicle){ hornEvent={x:playerVehicle.position.x,z:playerVehicle.position.z,at:simElapsed};
+      for(const ped of peds){ const d=Math.hypot(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); if(d<26){ ped.startle=1; ped.startleDir=Math.atan2(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); } }
+      for(const rp of rankPeds){ const d=Math.hypot(rp.position.x-hornEvent.x,rp.position.z-hornEvent.z); if(d<16) rp.rotation.y=Math.atan2(rp.position.x-hornEvent.x,rp.position.z-hornEvent.z); } } }
   if(e.code==='KeyM'&&!e.repeat) toggleMap();
   if(e.code==='KeyZ') vehicleState.indicator=-1;
   if(e.code==='KeyX') vehicleState.indicator=1;
@@ -564,7 +600,8 @@ function bindMouse(){
     b.addEventListener('touchstart',on,{passive:false}); b.addEventListener('touchend',off); b.addEventListener('mousedown',on); b.addEventListener('mouseup',off); b.addEventListener('mouseleave',off);
   });
 }
-function keyDown(...codes){ return codes.some(c=>keys[c])|| (codes.includes('KeyW')&&touch.up)||(codes.includes('KeyS')&&touch.down)||(codes.includes('KeyA')&&touch.left)||(codes.includes('KeyD')&&touch.right); }
+function keyDown(...codes){ return codes.some(c=>keys[c])|| (codes.includes('KeyW')&&touch.up)||(codes.includes('KeyS')&&touch.down)||(codes.includes('KeyA')&&touch.left)||(codes.includes('KeyD')&&touch.right)
+  || (codes.includes('KeyW')&&padInput.up)||(codes.includes('KeyS')&&padInput.down)||(codes.includes('KeyA')&&padInput.left)||(codes.includes('KeyD')&&padInput.right)||(codes.includes('Space')&&padInput.hand); }
 function cycleCamera(){ camMode=(camMode+1)%4; S.settings.camera=camMode; toast([' Third-person chase',' Bonnet camera',' Dashboard camera',' God view — aerial (drag to orbit, wheel to zoom)'][camMode]); }
 function togglePause(on){ paused=on; $('pauseModal').classList.toggle('hidden',!on); if(on) renderCareer(); }
 function toggleMap(){ const m=$('mapModal'); const open=m.classList.contains('hidden'); m.classList.toggle('hidden',!open); if(open){ drawBigMap(); renderMapPlaces(); } }
@@ -596,7 +633,7 @@ function interact(){
   const wp=waitingNear(px,pz,16);
   if(wp&&inVehicle){ if(speed<1.5){ boardPassenger(wp); return; } toast('Stop next to the passenger to board (F).'); return; }
   // petrol
-  for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16){ if(!inVehicle){ toast('Get in your vehicle to refuel at the pump.'); return; } if(speed>1.5){ toast('Stop at the pump to refuel.'); return; } doRefuel(); return; } }
+  for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16){ if(!inVehicle){ toast('Get in your vehicle to refuel at the pump.'); return; } if(speed>1.5){ toast('Stop at the pump to refuel.'); return; } startRefuelChannel(); return; } }
   // rank routes
   const np=nearestPlace(px,pz); const rank=worldData.ranks.find(r=>r.placeId===np.id);
   if(rank&&Math.hypot(rank.x-px,rank.z-pz)<24){ renderRoutes(np); openModal('routeModal'); paused=true; return; }
@@ -652,6 +689,7 @@ function updatePlayer(dt){
     vehicleState.surface=surf;
     // gravel bounce + body roll/pitch + terrain height
     const bump=sp.bump&&Math.abs(vehicleState.speed)>2? Math.sin(elapsed*26+playerVehicle.position.x*0.3)*sp.bump:0;
+    if((surf==='gravel'||surf==='offroad')&&Math.abs(vehicleState.speed)>6) shakeAmp=Math.max(shakeAmp,0.05);
     playerVehicle.position.y=(hAt?hAt(playerVehicle.position.x,playerVehicle.position.z):0)+bump;
     playerVehicle.rotation.y=vehicleState.heading;
     playerVehicle.rotation.x=pitchT*0.85+(fwdIn?-0.012: backIn&&vehicleState.speed>2?0.014:0)+bump*0.4;
@@ -705,13 +743,49 @@ function collideWorld(dt){
   if(hit&&Math.abs(vehicleState.speed)>3&&elapsed>(collideWorld._cd||0)){ collideWorld._cd=elapsed+0.5;
     const impact=Math.abs(vehicleState.speed); S.damage=clamp((S.damage||0)+impact*0.55,0,100);
     stats.collisions++; vehicleState.speed*=-0.22; audio.beep(90,0.25,'sawtooth',0.25);
+    hitStop=0.09; shakeAmp=Math.min(1.1,0.35+impact*0.02); flashHit(); vibrateGamepad(0.8,200);
     toast(`Collision! Damage ${Math.round(S.damage)}% — passengers are rattled. Repair at Garage/petrol.`);
     if(shift) speech('Haibo! Slow down, driver!');
   } else if(hit){ vehicleState.speed*=0.4; }
 }
 
+function pollGamepad(){
+  padInput={up:false,down:false,left:false,right:false,hand:false};
+  if(!navigator.getGamepads) return;
+  for(const gp of navigator.getGamepads()){ if(!gp) continue;
+    const ax=gp.axes[0]||0, ay=gp.axes[1]||0;
+    padInput.left=ax<-0.25||!!gp.buttons[14]?.pressed; padInput.right=ax>0.25||!!gp.buttons[15]?.pressed;
+    padInput.up=ay<-0.4||(gp.buttons[7]?.value||0)>0.15; padInput.down=ay>0.4||(gp.buttons[6]?.value||0)>0.15;
+    padInput.hand=!!gp.buttons[1]?.pressed;
+    const edge=(i)=>gp.buttons[i]?.pressed&&!padPrev[i];
+    if(edge(0)) toggleEnterExit();
+    if(edge(2)&&inVehicle) interact();
+    if(edge(3)) cycleCamera();
+    if(edge(9)) togglePause(!paused);
+    gp.buttons.forEach((b,i)=>padPrev[i]=!!b.pressed);
+    break; }
+}
+function vibrateGamepad(strength=0.7,dur=180){ try{ const gp=[...(navigator.getGamepads?.()||[])].find(g=>g&&g.vibrationActuator); gp?.vibrationActuator?.playEffect('dual-rumble',{duration:dur,strongMagnitude:strength,weakMagnitude:strength*0.6}); }catch(e){} }
+function startRefuelChannel(){
+  if(refuelChannel) return;
+  const {cost,litres}=refuelCostFull();
+  if(S.fuel>97){ toast('Tank is already full.'); return; }
+  if(S.wallet<cost){ pulseMoney(true); toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; }
+  refuelChannel={t:0,dur:1.5,from:S.fuel,to:100,cost};
+  $('channelBar').classList.remove('hidden'); $('channelLabel').textContent='Refuelling '+litres.toFixed(0)+'L — stay stopped…';
+  audio.beep(520,0.12,'sine',0.12);
+}
+function updateRefuelChannel(dtSim){
+  if(!refuelChannel) return;
+  const ch=refuelChannel;
+  if(!inVehicle||Math.abs(vehicleState.speed)>2){ const paid=Math.round(ch.cost*(ch.t/ch.dur)); S.wallet-=paid; if(paid>0) toast(`Refuel stopped — paid ${fmtR(paid)} for partial fill.`); refuelChannel=null; $('channelBar').classList.add('hidden'); return; }
+  ch.t+=dtSim; const pr=clamp(ch.t/ch.dur,0,1);
+  S.fuel=ch.from+(ch.to-ch.from)*pr;
+  $('channelFill').style.width=(pr*100)+'%'; $('channelLabel').textContent=`Refuelling… ${Math.round(pr*100)}%`;
+  if(pr>=1){ S.wallet-=ch.cost; refuelChannel=null; $('channelBar').classList.add('hidden'); toast(`Filled to full for ${fmtR(ch.cost)} @ R24.50/L`); audio.cash(); saveGame(true); }
+}
 function updateDust(dt){
-  if(!dustPoints||!inVehicle||!playerVehicle) { if(dustPoints) dustPoints.visible=false; return; }
+  if(!dustPoints||!inVehicle||!playerVehicle) { if(dustPoints) dustPoints.visible=false; if(smokePoints) smokePoints.visible=false; return; }
   const surf=vehicleState.surface; const dusty=(surf==='gravel'||surf==='offroad')&&Math.abs(vehicleState.speed)>4;
   dustPoints.visible=dusty||dustData.some(d=>d.life>0);
   const arr=dustPoints.geometry.attributes.position;
@@ -728,6 +802,19 @@ function updateDust(dt){
   for(let i=0;i<dustData.length;i++){ const d=dustData[i]; if(d.life<=0){ arr.setY(i,-50); continue; } d.life-=dt;
     arr.setX(i,arr.getX(i)+d.vx*dt); arr.setY(i,arr.getY(i)+d.vy*dt); arr.setZ(i,arr.getZ(i)+d.vz*dt); d.vy-=dt*0.6; }
   arr.needsUpdate=true;
+  // Engine smoke when damaged (condition < 65)
+  if(smokePoints){ const cond=condition(); const smoking=cond<65&&vehicleState.engineOn!==false;
+    smokePoints.visible=smoking||smokeData.some(d=>d.life>0);
+    const sarr=smokePoints.geometry.attributes.position;
+    if(smoking){ smokeAcc+=dt*(65-cond)*0.9+dt*4;
+      const fx=-Math.sin(vehicleState.heading), fz=-Math.cos(vehicleState.heading); let spawned=0;
+      for(let i=0;i<smokeData.length&&spawned<smokeAcc;i++){ const d=smokeData[i]; if(d.life>0) continue; d.life=0.8+Math.random()*0.8;
+        sarr.setXYZ(i,playerVehicle.position.x+fx*VEHICLES[S.vehicle].len*0.3+(Math.random()-0.5),playerVehicle.position.y+1.15,playerVehicle.position.z+fz*VEHICLES[S.vehicle].len*0.3+(Math.random()-0.5));
+        d.vx=(Math.random()-0.5)*0.8-fx*vehicleState.speed*0.12; d.vy=1.4+Math.random()*1.4; d.vz=(Math.random()-0.5)*0.8-fz*vehicleState.speed*0.12; spawned++; }
+      smokeAcc-=spawned; if(smokeAcc>30)smokeAcc=30; }
+    for(let i=0;i<smokeData.length;i++){ const d=smokeData[i]; if(d.life<=0){ sarr.setY(i,-50); continue; } d.life-=dt;
+      sarr.setX(i,sarr.getX(i)+d.vx*dt); sarr.setY(i,sarr.getY(i)+d.vy*dt); sarr.setZ(i,sarr.getZ(i)+d.vz*dt); }
+    sarr.needsUpdate=true; }
 }
 
 // ---------- Environment ----------
@@ -788,13 +875,13 @@ function updateCamera(dt){
   const hAt=worldData?.heightAt;
   if(inVehicle&&camMode===1){ // bonnet
     tmpV.set(0,1.85,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
-    tmpV.set(0,1.4,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=66; camera.updateProjectionMatrix(); return;
+    tmpV.set(0,1.4,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=66+clamp((Math.abs(vehicleState.speed)*3-85)*0.05,0,5); camera.updateProjectionMatrix(); return;
   }
   if(inVehicle&&camMode===2){ // dashboard interior (right-hand drive, SA spec)
     tmpV.set(VEHICLES[S.vehicle].wid*0.23,1.62,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
     tmpV.set(VEHICLES[S.vehicle].wid*0.23,1.35,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=68; camera.updateProjectionMatrix(); return;
   }
-  camera.fov=62; camera.updateProjectionMatrix();
+  camera.fov=62+(inVehicle?clamp((Math.abs(vehicleState.speed)*3-85)*0.055,0,4.5):0); camera.updateProjectionMatrix();
   if(camMode===3){ // God view: elevated orbit rig around the player (pan via drag-orbit, zoom via wheel)
     const dist=clamp(camOrbit.dist*5.5,26,130), pitch=clamp(camOrbit.pitch+0.55,0.65,1.25);
     const yaw=vehicleState.heading+camOrbit.yaw;
@@ -876,6 +963,10 @@ function updatePrompt(){
 
 // ---------- HUD ----------
 function updateHUD(){
+  // Wallet feedback: count-up animation + floating delta on earn/spend (losses pulse red via deny class already applied at source)
+  const dw=S.wallet-prevWallet;
+  if(Math.abs(dw)>=1){ floatText((dw>0?'+':'−')+fmtR(Math.abs(dw)),dw>0?'good':'bad'); if(dw>0) pulseMoney(false); prevWallet=S.wallet; }
+  prevWallet=S.wallet;
   $('hudMoney').textContent=fmtR(S.wallet);
   const hh=Math.floor(clock), mm=Math.floor((clock-hh)*60);
   $('hudTime').textContent=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`; $('hudDay').textContent=day;
@@ -888,6 +979,9 @@ function updateHUD(){
   $('fuelBar').style.width=S.fuel+'%'; $('fuelBar').style.background=S.fuel<18?'#ef4444':'#f97316';
   $('fuelVal').textContent=Math.round(S.fuel)+'%';
   const cond=condition(); $('dmgBar').style.width=cond+'%'; $('dmgBar').style.background=cond<35?'#ef4444':cond<65?'#facc15':'#22c55e'; $('dmgVal').textContent=Math.round(cond)+'%';
+  $('dmgWarn')?.classList.toggle('hidden',cond>=35);
+  $('fuelVal').classList.toggle('low',S.fuel<18);
+  const sl=$('speedLines'); if(sl) sl.style.opacity=inVehicle&&kmh>105?String(clamp((kmh-105)/70,0,0.85)):'0';
   const ind=vehicleState.indicator||0;
   $('indL')?.classList.toggle('on',ind<0); $('indR')?.classList.toggle('on',ind>0);
   $('passCount').textContent=`${onboardCount()}/${capacity()}`;
@@ -902,9 +996,11 @@ function loop(now){
   const dt=Math.min(0.05,(now-lastT)/1000); lastT=now;
   if(!built||paused){ if(renderer&&scene&&camera&&!paused) renderer.render(scene,camera); return; }
   elapsed+=dt;
-  const dtSim=dt*gameSpeed; simElapsed+=dtSim;
+  let frameScale=1; if(hitStop>0){ hitStop-=dt; frameScale=0.18; } // micro hit-stop on impacts (juice)
+  const dtSim=dt*frameScale*gameSpeed; simElapsed+=dtSim;
   if(gameSpeed===0){ updateCamera(dt); renderer.render(scene,camera); return; } // world frozen at speed 0, camera still orbits
-  updatePlayer(dt);
+  pollGamepad();
+  updatePlayer(dt*frameScale);
   // traffic AI
   const others=traffic;
   for(const t of traffic){ // police chase logic overrides cruise occasionally
@@ -913,15 +1009,26 @@ function loop(now){
       if(dP<170&&Math.abs(vehicleState.speed)*3>speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z)+15){ t.cruise=34; if(Math.random()<dt*0.5){ const nn=nearestNodeFor(world,playerVehicle.position.x,playerVehicle.position.z); t.path=shortestPath(world.graph,world.edges,nearestNodeFor(world,t.pos.x,t.pos.z),nn); t.pathIdx=1; } }
       else t.cruise=20;
     }
-    t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,others:traffic,time:simElapsed,night:(clock<6||clock>18.2)});
+    t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,others:traffic,time:simElapsed,night:(clock<6||clock>18.2),horn:hornEvent,onHonkBack:()=>{ if(simElapsed-lastHonkBack>2){ lastHonkBack=simElapsed; audio.beep(410,0.16,'square',0.07); } }});
   }
   for(const ped of peds) ped.update(dtSim,simElapsed);
   for(const rp of rankPeds) animatePerson(rp,elapsed,0.12);
-  if(shift) for(const p of shift.passengers){ if(p.state==='waiting'&&p.mesh) animatePerson(p.mesh,elapsed,0.2); }
+  if(shift) for(const p of shift.passengers){
+    if(p.state==='waiting'&&p.mesh) animatePerson(p.mesh,elapsed,0.2);
+    if(p.state==='boarding'&&p.mesh){ const dp=doorWorldPos(); const dx=dp.x-p.mesh.position.x,dz=dp.z-p.mesh.position.z,d=Math.hypot(dx,dz);
+      if(d>2.3&&elapsed-p.boardT0<1.4){ const step=Math.min(d,7*dtSim); p.mesh.position.x+=dx/d*step; p.mesh.position.z+=dz/d*step; p.mesh.rotation.y=Math.atan2(dx,dz); p.x=p.mesh.position.x; p.z=p.mesh.position.z; animatePerson(p.mesh,elapsed,1); }
+      else finalizeBoarding(p); }
+  }
+  // Leaving passengers walk away from the taxi, then despawn
+  for(let i=leavingPax.length-1;i>=0;i--){ const lp=leavingPax[i]; lp.mesh.position.x+=Math.sin(lp.dir)*lp.speed*dtSim; lp.mesh.position.z+=Math.cos(lp.dir)*lp.speed*dtSim;
+    lp.mesh.position.y=worldData?.heightAt?worldData.heightAt(lp.mesh.position.x,lp.mesh.position.z):0; lp.mesh.rotation.y=lp.dir; animatePerson(lp.mesh,elapsed,1);
+    if(elapsed-lp.t0>3.6){ scene.remove(lp.mesh); leavingPax.splice(i,1); } }
+  updateRefuelChannel(dtSim);
   checkOffences(dt);
   updateDust(dt);
   try{ updateEnvironment(dtSim); }catch(err){ console.error('environment',err); }
   updateCamera(dt);
+  if(shakeAmp>0.004&&!reducedMotion){ camera.position.x+=(Math.random()-0.5)*shakeAmp; camera.position.y+=(Math.random()-0.5)*shakeAmp*0.7; shakeAmp*=Math.pow(0.0015,dt); }
   hudTimer-=dt; if(hudTimer<=0){ hudTimer=0.12; updateHUD(); drawMinimap($('minimap'),false); updatePrompt(); }
   objTimer-=dt; if(objTimer<=0){ objTimer=0.4; updateObjective(); updateBeacon(); refreshInspector(); }
   demandTimer-=dt; if(demandTimer<=0){ demandTimer=2.5; if(overlayMode==='demand') updateDemandSprites(); }

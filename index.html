@@ -92,11 +92,17 @@
       <div class="speed-sub"><span id="gearVal">N</span> • <span id="surfaceVal">Asphalt</span> • <span id="limitVal">limit 80</span></div>
       <div class="gauges">
         <div>Fuel <div class="bar"><div id="fuelBar"></div></div><span id="fuelVal">72%</span></div>
-        <div>Condition <div class="bar"><div id="dmgBar"></div></div><span id="dmgVal">100%</span></div>
+        <div>Condition <div class="bar"><div id="dmgBar"></div></div><span id="dmgVal">100%</span> <span id="dmgWarn" class="hidden blink" title="Vehicle damaged — repair soon"><i data-lucide="triangle-alert"></i></span></div>
       </div>
       <div id="indicators"><span id="indL"><i data-lucide="arrow-left"></i></span><span id="indR"><i data-lucide="arrow-right"></i></span> <i data-lucide="users"></i> <span id="passCount">0/15</span></div>
     </div>
 
+    <div id="hitFlash"></div>
+    <div id="speedLines"></div>
+    <div id="floatLayer"></div>
+    <div id="confettiLayer"></div>
+    <div id="levelUp" class="hidden"><i data-lucide="trophy"></i><div id="levelUpTitle">Level Up!</div><div id="levelUpSub"></div></div>
+    <div id="channelBar" class="hidden"><span id="channelLabel">Refuelling…</span><div class="chan-track"><div id="channelFill"></div></div></div>
     <div id="prompt" class="hidden"></div>
     <div id="toast"></div>
     <div id="speechBubble" class="hidden"></div>

@@ -120,4 +120,38 @@ h1::after{content:"";display:block;height:8px;width:280px;background:linear-grad
 #touchControls button svg{width:26px;height:26px}
 #pipFrame span svg{width:13px;height:13px;vertical-align:-2px}
 .insp-head button svg{width:14px;height:14px;vertical-align:-2px}
+/* --- Feedback & game-feel layer --- */
+button{transition:transform .08s ease,background .15s ease}
+button:active{transform:scale(.94)}
+.dock-btn{min-height:54px}
+.dock-btn:active{transform:scale(.9)}
+:focus-visible{outline:2px solid #facc15;outline-offset:2px}
+.modal-card{animation:popIn .18s ease-out}
+@keyframes popIn{from{transform:scale(.96);opacity:0}to{transform:scale(1);opacity:1}}
+#hitFlash{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 140px 40px rgba(239,68,68,.75);opacity:0;transition:opacity .35s;z-index:15}
+#hitFlash.show{opacity:1;transition:opacity .04s}
+#speedLines{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 52%,rgba(255,255,255,.16) 100%);opacity:0;z-index:4;transition:opacity .25s}
+#floatLayer{position:absolute;left:50%;bottom:38%;transform:translateX(-50%);pointer-events:none;z-index:25;text-align:center}
+.float-item{display:block;font-size:30px;font-weight:950;text-shadow:0 3px 14px rgba(0,0,0,.8);animation:floatUp 1.5s ease-out forwards}
+.float-item.good{color:#4ade80}.float-item.bad{color:#f87171}
+@keyframes floatUp{0%{transform:translateY(8px) scale(.8);opacity:0}18%{opacity:1;transform:translateY(0) scale(1.12)}100%{transform:translateY(-64px) scale(1);opacity:0}}
+#confettiLayer{position:absolute;left:50%;top:34%;pointer-events:none;z-index:26}
+.confetti{position:absolute;width:8px;height:13px;border-radius:2px;animation:confettiFall 1.9s ease-in forwards}
+@keyframes confettiFall{to{transform:translate(var(--drift),46vh) rotate(680deg);opacity:0}}
+#levelUp{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);text-align:center;background:rgba(3,7,18,.88);border:2px solid #facc15;border-radius:22px;padding:20px 34px;z-index:27;animation:popIn .22s ease-out;pointer-events:none}
+#levelUp svg{width:38px;height:38px;color:#facc15}
+#levelUpTitle{font-size:30px;font-weight:950;color:#fde68a}
+#levelUpSub{color:#e2e8f0;font-weight:700}
+#channelBar{position:absolute;left:50%;bottom:210px;transform:translateX(-50%);background:rgba(3,7,18,.85);border:1px solid #f97316;border-radius:14px;padding:9px 16px;z-index:14;text-align:center;font-weight:900;font-size:13px;color:#ffedd5}
+.chan-track{width:230px;height:10px;background:#1f2937;border-radius:99px;overflow:hidden;margin-top:6px}
+#channelFill{height:100%;width:0%;background:linear-gradient(90deg,#f97316,#facc15)}
+.hud-chip.money.pulse{animation:moneyPulse .35s ease}
+@keyframes moneyPulse{40%{transform:scale(1.14)}}
+.hud-chip.deny{animation:denyShake .3s ease}
+@keyframes denyShake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+#fuelVal.low{color:#f87171;animation:blink .55s infinite alternate}
+.blink{animation:blink .55s infinite alternate;color:#f87171}
+.blink svg{width:15px;height:15px;vertical-align:-3px}
+@keyframes blink{from{opacity:1}to{opacity:.3}}
+@media (prefers-reduced-motion: reduce){#prompt{animation:none}.modal-card{animation:none}.float-item,.confetti{animation-duration:.01s}}
 @media(max-width:760px){h1{font-size:64px}.menu-panel{margin:0 14px;padding:18px}#objective{top:110px;width:250px}#speedo{width:220px;bottom:150px}#dockBar{flex-wrap:wrap;justify-content:center;max-width:96vw}#inspector{top:auto;bottom:190px}#pipFrame{display:none}}

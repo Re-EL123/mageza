@@ -65,6 +65,23 @@ rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana,
 - **Weather:** storm clouds lower/darken in rain, wet-road sheen, lightning + thunder
   (procedural audio), bigger rain streaks, dust plumes on gravel/dirt.
 
+## Feedback patterns & UX laws (v1.5)
+Game-feel/feedback layer, aligned to applicable UX laws: **Doherty** — instant press
+states, wallet count-up with floating +R/−R deltas, staged loading; **Fitts** — 54px+
+dock targets, full-width inspector actions; **Hick** — grouped dock categories, one
+primary action per prompt; **Peak-End** — rich trip-summary toast (fares + tip +
+hot-streak bonus) and a **Level-Up banner with confetti** on career promotion;
+**Goal-gradient/Zeigarnik** — route progress bar, persistent shift objective, XP-to-next
+shown in HUD/banner; **loss salience** — fines/crashes get deny-shake, red hit-flash,
+screen shake and wallet floaters. Juice: micro **hit-stop** + camera shake on impacts,
+speed FOV kick and speed-lines, gravel rumble, engine **smoke** when damaged, fuel/
+damage warnings. Social feedback: **passengers walk to the door to board** and walk away
+after drop-off; **pedestrians startle at your horn**; traffic brakes and honks back.
+**Hold-to-refuel channel** with progress bar (drive off = pay-per-litre partial fill).
+**Gamepad support** with rumble on collisions (`navigator.getGamepads`). Reduced-motion
+preferences are honoured. Variable rewards: gratitude tips at ≥88% satisfaction and a
+hot-streak bonus from 3 great trips in a row (persisted).
+
 ## Vehicle realism rebuild (v1.4)
 Bodies are now **extruded side-profile shells with bevelled edges** (sedan/hatch/bakkie-with-bed/
 van/coach/truck-cab profiles), clearcoat paint + PMREM environment reflections, tinted glasshouses,

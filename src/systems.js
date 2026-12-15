@@ -64,6 +64,9 @@ export class TrafficCar{
     let diff=normAngle(desired - this.heading);
     // Red light stop: if approaching a signalised node within 16u and red for this phase
     let targetSpeed=this.cruise;
+    // React to the player's horn: brake, and occasionally honk back
+    if(ctx.horn&&ctx.time-ctx.horn.at<0.7){ const hd=Math.hypot(ctx.horn.x-this.pos.x,ctx.horn.z-this.pos.z);
+      if(hd<17){ targetSpeed=0; if(this._honkBackAt!==ctx.horn.at){ this._honkBackAt=ctx.horn.at; ctx.onHonkBack?.(); } } }
     const tl=ctx.trafficLights?.find(t=>t.nodeId===this.path[this.pathIdx]);
     if(tl && d<20){ const st=lightState(tl,ctx.time); if(st==='red') targetSpeed=0; else if(st==='amber') targetSpeed=Math.min(targetSpeed,8); }
     // Collision avoidance: vehicle ahead
@@ -104,13 +107,16 @@ export class Pedestrian{
   constructor(THREE,world,scene,x,z){
     this.mesh=makePerson(THREE,Math.floor(Math.random()*9999)+1); this.mesh.position.set(x,0,z); scene.add(this.mesh);
     this.world=world; this.pos=this.mesh.position; this.heading=Math.random()*Math.PI*2; this.speed=2.4+Math.random()*1.8;
-    this.target=null; this.waitTime=0; this.state='walk';
+    this.target=null; this.waitTime=0; this.state='walk'; this.startle=0; this.startleDir=0;
   }
   pickTarget(){ const near=Object.values(this.world.graph).filter(n=>Math.hypot(n.x-this.pos.x,n.z-this.pos.z)<380);
     const pool=near.length?near:Object.values(this.world.graph); const n=pool[Math.floor(Math.random()*pool.length)];
     // pavements/shoulders at the roadside rather than across the veld
     this.target={x:n.x+(Math.random()*16-8),z:n.z+(Math.random()*16-8)}; }
   update(dt,t){
+    if(this.startle>0){ this.startle=Math.max(0,this.startle-dt*1.5); this.heading=this.startleDir; this.mesh.rotation.y=this.heading;
+      const hop=Math.sin((1-this.startle)*Math.PI)*0.22; this.pos.y=(this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0)+hop;
+      animatePerson(this.mesh,t,0.25); this.waitTime=Math.max(this.waitTime,0.3); return; }
     if(this.waitTime>0){ this.waitTime-=dt; animatePerson(this.mesh,t,0.15); return; }
     if(!this.target) this.pickTarget();
     const dx=this.target.x-this.pos.x, dz=this.target.z-this.pos.z, d=Math.hypot(dx,dz);
