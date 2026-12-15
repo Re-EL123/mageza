@@ -96,7 +96,7 @@ refreshMenuSaveLine();
 
 // ---------- Modals ----------
 function openModal(id){ $(id).classList.remove('hidden'); }
-function closeModal(id){ $(id).classList.add('hidden'); if(id==='pauseModal') paused=false; }
+function closeModal(id){ $(id).classList.add('hidden'); if(id==='pauseModal'||id==='routeModal') paused=false; }
 function closeAllModals(){ ['routeModal','garageModal','careerModal','bizModal','mapModal','settingsModal','creditsModal','pauseModal','introModal'].forEach(id=>$(id).classList.add('hidden')); paused=false; }
 const INTRO_PANELS=[
   {title:'The Keys', text:`Last month, your friend Thabo's uncle — <b>Sipho "Mkhulu" Mavuso</b> — retired after twenty-three years on the Joburg–Tembisa road. The rank still calls him Mkhulu. Your whole childhood, you helped him load parcels at the rank and dreamed about it from the back seat.`},
@@ -266,7 +266,7 @@ function startShift(route){
     { const px2=passengers[passengers.length-1]; registerPedInspector(mesh,()=>px2.state==='waiting'?('Waiting → '+px2.destName):px2.state==='onboard'?'On board your taxi':'Delivered'); }
   }
   shift={route,passengers,origin,dest,startedAt:elapsed};
-  closeModal('routeModal');
+  closeModal('routeModal'); paused=false; // opening the rank board paused the sim; starting the shift must resume it
   setGps(dest.id);
   toast(`Shift started: ${route.name}. Collect ${n} passengers — at the rank and roadside hand-signs (stop next to them, press F).`);
   const ph=passengers[0]?.phrase; if(ph) speech(`${ph.text} (${passengers[0].name})`);
