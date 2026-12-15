@@ -897,6 +897,9 @@ function updatePlayer(dt){
     const bump=sp.bump&&Math.abs(vehicleState.speed)>2? Math.sin(elapsed*26+playerVehicle.position.x*0.3)*sp.bump:0;
     if((surf==='gravel'||surf==='offroad')&&Math.abs(vehicleState.speed)>6) shakeAmp=Math.max(shakeAmp,0.05);
     playerVehicle.position.y=(hAt?hAt(playerVehicle.position.x,playerVehicle.position.z):0)+bump;
+    // Potholes: suspension thump + shake when you drop into one
+    if(worldData.potholes&&Math.abs(vehicleState.speed)>3){ for(const ph of worldData.potholes){ if(Math.hypot(ph.x-playerVehicle.position.x,ph.z-playerVehicle.position.z)<ph.r){
+      if(elapsed>(updatePlayer._potCd||0)){ updatePlayer._potCd=elapsed+0.9; shakeAmp=Math.max(shakeAmp,0.45); audio.beep(105,0.14,'sine',0.16); vehicleState.speed*=0.94; logDispatch('Pothole!','alert'); } break; } } }
     playerVehicle.rotation.y=vehicleState.heading;
     playerVehicle.rotation.x=pitchT*0.85+(fwdIn?-0.012: backIn&&vehicleState.speed>2?0.014:0)+bump*0.4;
     playerVehicle.rotation.z=-vehicleState.steering*clamp(Math.abs(vehicleState.speed)/40,0,1)*0.05;

@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB } from '../src/logic.js';
-import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight } from '../src/world.js';
+import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints } from '../src/world.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges}=buildGraph();
@@ -25,6 +25,12 @@ assert.strictEqual(Object.keys(PLACES).length,17); // 13 Gauteng + 4 KwaZulu-Nat
 assert(Math.abs(flattenedHeight(100,0,graph,edges))<0.6,'terrain flat on road corridor');
 assert(Math.abs(rawTerrainHeight(430,-1180))>6,'Magaliesberg ridge raises terrain north of Pretoria');
 assert(Number.isFinite(flattenedHeight(-720,620,graph,edges)),'gravel spur height finite');
+// Curved alignments: long roads meander, terrain flattens onto curves
+{ const {curves}=buildGraph(); const w={graph,edges,curves};
+  const jp=curvePoints(w,'joburg','pretoria'); assert(jp.length>2,'Joburg->Pretoria is curved');
+  const cp=w.curves[['joburg','pretoria'].sort().join('|')]; assert(cp&&cp.pts.length>2,'freeway curve exists');
+  const mid=cp.pts[Math.floor(cp.pts.length/2)];
+  assert(Math.abs(flattenedHeight(mid.x,mid.z,graph,edges,curves))<0.8,'terrain flat on curved road corridor'); }
 // Collision maths (SAT OBB / circle / point resolution)
 { const a={x:0,z:0,hw:2,hd:2,rot:0};
   const hit=satOBB(a,{x:3,z:0,hw:2,hd:2,rot:0}); assert(hit&&Math.abs(hit.depth-1)<1e-9&&hit.nx>0.99,'SAT axis overlap depth/normal');

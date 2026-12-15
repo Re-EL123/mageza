@@ -1,6 +1,6 @@
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
 import { shortestPath, seededRandom, dist, resolvePointOBB } from './logic.js';
-import { nearestRoadInfo } from './world.js';
+import { nearestRoadInfo, curvePoints } from './world.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 export const PHRASES = [
@@ -77,10 +77,15 @@ export class TrafficCar{
     // ctx: {trafficLights, playerPos, others:[{x,z}], time}
     if(this.pathIdx>=this.path.length){ this.pickRoute(nearestNodeFor(this.world,this.pos.x,this.pos.z)); }
     const targetNode=this.world.graph[this.path[this.pathIdx]]; if(!targetNode) return;
+    // Follow the road's curved alignment waypoint-by-waypoint
+    if(this._wpFor!==this.pathIdx){ this.wp=curvePoints(this.world,this.path[this.pathIdx-1],this.path[this.pathIdx]).slice(1); this._wpFor=this.pathIdx; }
+    if(!this.wp||!this.wp.length) this.wp=[targetNode];
+    const wp0=this.wp[0];
+    const dNode=Math.hypot(targetNode.x-this.pos.x,targetNode.z-this.pos.z);
     // Left-lane offset (South Africa drives on the left)
-    const dx=targetNode.x-this.pos.x, dz=targetNode.z-this.pos.z, d=Math.hypot(dx,dz)||1;
+    const dx=wp0.x-this.pos.x, dz=wp0.z-this.pos.z, d=Math.hypot(dx,dz)||1;
     const ux=dx/d, uz=dz/d; const lx=-uz, lz=ux; // left of travel direction in XZ (y-up, forward -Z convention handled below)
-    const tx=targetNode.x+lx*3.2, tz=targetNode.z+lz*3.2;
+    const tx=wp0.x+lx*3.2, tz=wp0.z+lz*3.2;
     const desired=Math.atan2(tx-this.pos.x, tz-this.pos.z); // heading where forward = -Z when rotation 0: we use rotation.y = atan2(dx,dz)+PI offset in mesh placement
     let diff=normAngle(desired - this.heading);
     // Cruise by road class: freeways faster (N-routes fastest), gravel slower
@@ -94,7 +99,7 @@ export class TrafficCar{
     if(ctx.horn&&ctx.time-ctx.horn.at<0.7){ const hd=Math.hypot(ctx.horn.x-this.pos.x,ctx.horn.z-this.pos.z);
       if(hd<17){ targetSpeed=0; if(this._honkBackAt!==ctx.horn.at){ this._honkBackAt=ctx.horn.at; ctx.onHonkBack?.(); } } }
     const tl=ctx.trafficLights?.find(t=>t.nodeId===this.path[this.pathIdx]);
-    if(tl && d<20){ const st=lightState(tl,ctx.time); if(st==='red') targetSpeed=0; else if(st==='amber') targetSpeed=Math.min(targetSpeed,8); }
+    if(tl && dNode<20){ const st=lightState(tl,ctx.time); if(st==='red') targetSpeed=0; else if(st==='amber') targetSpeed=Math.min(targetSpeed,8); }
     // Collision avoidance: vehicle ahead
     for(const o of ctx.others||[]){ if(o===this) continue; const ox=o.pos?o.pos.x:o.x, oz=o.pos?o.pos.z:o.z; const ahead=(ox-this.pos.x)*ux+(oz-this.pos.z)*uz; const side=Math.abs((ox-this.pos.x)*lx+(oz-this.pos.z)*lz);
       if(ahead>0&&ahead<11&&side<4){ targetSpeed=Math.min(targetSpeed,0); break; } }
@@ -123,7 +128,8 @@ export class TrafficCar{
         ind.FR.material.emissiveIntensity=turning&&diff<0&&blink?2.4:0.1; ind.RR.material.emissiveIntensity=ind.FR.material.emissiveIntensity; } }
     // wheels
     const spin=this.speed*dt/0.38; for(const w of this.mesh.userData.wheels){ w.mesh.rotation.x+=spin; if(w.front) w.pivot.rotation.y=-diff*0.35; }
-    if(d<7) this.pathIdx++;
+    if(Math.hypot(wp0.x-this.pos.x,wp0.z-this.pos.z)<6) this.wp.shift();
+    if((!this.wp||this.wp.length===0)&&dNode<8){ this.pathIdx++; this._wpFor=-1; }
   }
 }
 export function lightState(tl,time){
@@ -204,9 +210,13 @@ export class Bicycle{
   update(dt,t){
     if(this.pathIdx>=this.path.length) this.pickPath(nearestNodeFor(this.world,this.pos.x,this.pos.z));
     const node=this.world.graph[this.path[this.pathIdx]]; if(!node) return;
-    const dx=node.x-this.pos.x, dz=node.z-this.pos.z, d=Math.hypot(dx,dz)||1;
+    if(this._wpFor!==this.pathIdx){ this.wp=curvePoints(this.world,this.path[this.pathIdx-1],this.path[this.pathIdx]).slice(1); this._wpFor=this.pathIdx; }
+    if(!this.wp||!this.wp.length) this.wp=[node];
+    const wp0=this.wp[0];
+    const dx=wp0.x-this.pos.x, dz=wp0.z-this.pos.z, d=Math.hypot(dx,dz)||1;
+    const dNode=Math.hypot(node.x-this.pos.x,node.z-this.pos.z);
     const ux=dx/d, uz=dz/d, lx=-uz, lz=ux; // keep left (SA side of the road, near the edge)
-    const tx=node.x+lx*3.8, tz=node.z+lz*3.8;
+    const tx=wp0.x+lx*3.8, tz=wp0.z+lz*3.8;
     this.heading=Math.atan2(tx-this.pos.x,tz-this.pos.z);
     this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt;
     this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
@@ -215,7 +225,8 @@ export class Bicycle{
     for(const w of this.mesh.userData.wheels) w.rotation.x+=this.speed*dt/0.34;
     const r=this.mesh.userData.rider;
     if(r?.userData?.legL){ const p=Math.sin(t*7+this.speed); r.userData.legL.rotation.x=0.8+p*0.45; r.userData.legR.rotation.x=0.8-p*0.45; r.position.y=0.5+Math.abs(Math.sin(t*7))*0.035; }
-    if(d<7) this.pathIdx++;
+    if(Math.hypot(wp0.x-this.pos.x,wp0.z-this.pos.z)<5) this.wp.shift();
+    if((!this.wp||this.wp.length===0)&&dNode<7){ this.pathIdx++; this._wpFor=-1; }
   }
 }
 
