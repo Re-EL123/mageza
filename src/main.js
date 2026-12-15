@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment } from './world.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB } from './logic.js';
@@ -28,6 +29,7 @@ S.settings.weather='auto'; // weather is always automatic (migrates any old manu
 let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
 let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null, dustAcc=0, lightningTimer=0, lightningFlash=0;
 let envTex=null, skyDome=null, skyUniforms=null;
+let composer=null, postfxWanted=false;
 let shift=null, customDest=null;
 let gpsPath=null,gpsIdx=0,gpsDestId=null;
 let finesCooldown={}, cameraCooldown={};
@@ -295,7 +297,7 @@ function attachHailSign(mesh,route){
   arm.add(board);
 }
 function doorWorldPos(){
-  const side=new THREE.Vector3(VEHICLES[S.vehicle].wid/2+1.1,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),vehicleState.heading);
+  const side=new THREE.Vector3(-(VEHICLES[S.vehicle].wid/2+1.1),0,0).applyAxisAngle(new THREE.Vector3(0,1,0),vehicleState.heading); // local -X = vehicle's LEFT (kerb side in SA)
   return {x:playerVehicle.position.x+side.x,z:playerVehicle.position.z+side.z};
 }
 function boardPassenger(p,quiet=false){
@@ -537,6 +539,55 @@ function updateBeacon(){
 }
 
 // ---------- Three setup ----------
+// Procedural 32^3 grade LUT (same trick as fire-sim): cool shadows, warm highlights, baked once.
+function makeGradeLut(size = 32) {
+  const data = new Float32Array(size * size * size * 4);
+  const curve = v => Math.max(0, Math.min(1, 0.5 + (v - 0.5) * 1.09 + (1 - v) * 0.014));
+  let p = 0;
+  for (let ig = 0; ig < size; ig++) for (let ib = 0; ib < size; ib++) for (let ir = 0; ir < size; ir++) {
+    const r = curve(ir / (size - 1)), g = curve(ig / (size - 1)), b = curve(ib / (size - 1));
+    const lum = Math.max(0, Math.min(1, 0.2126 * r + 0.7152 * g + 0.0722 * b));
+    const shadow = (1 - Math.min(1, lum * 1.7)) * 0.16, high = lum * lum;
+    data[p++] = Math.max(0, Math.min(1, r + 0.13 * shadow + 0.030 * high));
+    data[p++] = Math.max(0, Math.min(1, g + 0.05 * shadow + 0.010 * high));
+    data[p++] = Math.max(0, Math.min(1, b + 0.22 * shadow - 0.010 * high));
+    data[p++] = 1;
+  }
+  const tex = new THREE.DataTexture(data, size * size, size, THREE.RGBAFormat, THREE.FloatType);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+// Post-processing (pmndrs stack, as in fire-sim) — High/Ultra only, loaded dynamically so a CDN
+// failure falls back to the direct renderer instead of a black screen. No depth-of-field: fire-sim
+// is a 26 m room, Mageza is kilometres — DoF/focus hunting would hurt here, SSAO/bloom/grade scale.
+async function initPostFX(){
+  if(composer||!renderer||!scene||!camera) return;
+  try{
+    const pp = await import('postprocessing');
+    if(!postfxWanted) return; // user dropped to Medium/Low while the CDN loaded
+    composer = new pp.EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 4 });
+    composer.setSize(innerWidth, innerHeight); // pmndrs sizes in CSS px x renderer pixelRatio internally
+    composer.addPass(new pp.RenderPass(scene, camera));
+    const normalPass = new pp.NormalPass(scene, camera);
+    composer.addPass(normalPass);
+    composer.addPass(new pp.EffectPass(camera, new pp.SSAOEffect(camera, normalPass.texture, {
+      blendFunction: pp.BlendFunction.MULTIPLY, samples: 17, rings: 7, radius: 0.4, intensity: 1.05,
+      luminanceInfluence: 0.55, worldDistanceThreshold: 240, worldDistanceFalloff: 110, bias: 0.02
+    })));
+    const grain = new pp.NoiseEffect({ blendFunction: pp.BlendFunction.OVERLAY, premultiply: true });
+    grain.blendMode.opacity.value = 0.04;
+    composer.addPass(new pp.EffectPass(camera,
+      new pp.BloomEffect({ intensity: 0.32, luminanceThreshold: 0.85, luminanceSmoothing: 0.4, mipmapBlur: true, radius: 0.6, levels: 6 }),
+      new pp.LUT3DEffect(makeGradeLut(), { blendFunction: pp.BlendFunction.SRC }),
+      grain,
+      new pp.VignetteEffect({ offset: 0.26, darkness: 0.5 }),
+      new pp.ToneMappingEffect({ mode: pp.ToneMappingMode.ACES_FILMIC })
+    ));
+    composer.addPass(new pp.EffectPass(camera, new pp.SMAAEffect({ preset: pp.SMAAPreset.HIGH })));
+  }catch(err){ composer=null; console.warn('PostFX unavailable - direct render fallback', err); }
+}
 function applyGraphicsSetting(){
   const g=S.settings.graphics||'high';
   if(!renderer) return;
@@ -544,7 +595,9 @@ function applyGraphicsSetting(){
   renderer.setPixelRatio(g==='low'?1: g==='medium'?Math.min(dpr,1.25): g==='high'?Math.min(dpr,1.75): dpr);
   renderer.shadowMap.enabled=g!=='low';
   if(sun){ sun.castShadow=g!=='low'; const sz=g==='medium'?1024:2048; if(sun.shadow.mapSize.x!==sz){ sun.shadow.mapSize.set(sz,sz); if(sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;} } }
-  scene.traverse(o=>{ if(o.isMesh) o.castShadow=o.castShadow&&g!=='low'; });
+  scene.traverse(o=>{ if(o.isMesh){ if(o.userData._cast0===undefined) o.userData._cast0=o.castShadow; o.castShadow=g==='low'?false:o.userData._cast0; } });
+  postfxWanted=(g==='high'||g==='ultra');
+  if(postfxWanted) initPostFX(); else composer=null;
 }
 function setupHeadlights(){
   // remove old
@@ -567,10 +620,19 @@ async function buildGame(){
   renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
   renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05; renderer.outputColorSpace=THREE.SRGBColorSpace;
-  scene=new THREE.Scene(); scene.background=new THREE.Color(0x87b5d9); scene.fog=new THREE.Fog(0xcfe8f5,180,1400);
+  scene=new THREE.Scene(); scene.background=new THREE.Color(0x87b5d9); scene.fog=new THREE.Fog(0xcfe8f5,300,2600); // sunny Highveld: see across the metro, rain/mist still closes in
   camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,0.1,5000); camera.position.set(-90,20,80);
   // Image-based lighting for paint/glass/chrome reflections
-  try{ const pmrem=new THREE.PMREMGenerator(renderer); envTex=pmrem.fromScene(new RoomEnvironment(),0.04).texture; scene.environment=envTex; }catch(err){ console.error('env',err); }
+  try{ const pmrem=new THREE.PMREMGenerator(renderer); envTex=pmrem.fromScene(new RoomEnvironment(),0.04).texture; scene.environment=envTex; scene.environmentIntensity=0.5; }catch(err){ console.error('env',err); }
+  // Outdoor HDRI image-based lighting (same CC0 three.js sample HDR fire-sim streams). The dynamic
+  // sky dome stays the visible sky (day/night + weather); the HDR only lights paint/glass/chrome.
+  // Loaded async: RoomEnvironment is the instant fallback, swapped for the HDR when it arrives.
+  try{ new RGBELoader().load('https://cdn.jsdelivr.net/gh/mrdoob/three.js@r165/examples/textures/equirectangular/royal_esplanade_1k.hdr', hdr=>{
+      hdr.mapping=THREE.EquirectangularReflectionMapping;
+      const pm2=new THREE.PMREMGenerator(renderer); const hdrEnv=pm2.fromEquirectangular(hdr).texture; pm2.dispose(); hdr.dispose();
+      envTex=hdrEnv; scene.environment=hdrEnv; if(world) world.envMap=hdrEnv;
+      scene.traverse(o=>{ if(o.isMesh){ const mats=Array.isArray(o.material)?o.material:[o.material]; for(const m of mats){ if(m&&m.isMeshStandardMaterial&&m.envMap){ m.envMap=hdrEnv; m.needsUpdate=true; } } } });
+    }, undefined, err=>console.warn('HDRI failed - RoomEnvironment fallback kept', err)); }catch(err){ console.warn('HDRI loader',err); }
   // Gradient sky dome (horizon haze → zenith), colours driven by time of day
   skyUniforms={top:{value:new THREE.Color(0x3a6ea8)},horizon:{value:new THREE.Color(0xcfe8f5)}};
   skyDome=new THREE.Mesh(new THREE.SphereGeometry(2600,24,14),new THREE.ShaderMaterial({uniforms:skyUniforms,side:THREE.BackSide,depthWrite:false,fog:false,
@@ -579,7 +641,7 @@ async function buildGame(){
   skyDome.renderOrder=-1; scene.add(skyDome);
   hemi=new THREE.HemisphereLight(0xbfe3ff,0x8a7a5a,0.9); scene.add(hemi);
   sun=new THREE.DirectionalLight(0xffffff,2.2); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
-  sun.shadow.camera.left=-220;sun.shadow.camera.right=220;sun.shadow.camera.top=220;sun.shadow.camera.bottom=-220;sun.shadow.camera.far=900; sun.shadow.bias=-0.0005; sun.shadow.normalBias=2.2;
+  sun.shadow.camera.left=-135;sun.shadow.camera.right=135;sun.shadow.camera.top=135;sun.shadow.camera.bottom=-135;sun.shadow.camera.near=80;sun.shadow.camera.far=1100; sun.shadow.bias=-0.0003; sun.shadow.normalBias=0.45; // tight player-following cascade (fire-sim style), widened in god view
   scene.add(sun); scene.add(sun.target); scene.add(new THREE.AmbientLight(0xffffff,0.42));
   // smog/mist particles far hills? clouds
   const cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1,transparent:true,opacity:0.85,flatShading:true});
@@ -636,12 +698,15 @@ async function buildGame(){
   { const carTypes=['corolla','polo','golf','hilux','ranger','quantum']; const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0x16a34a,0xfacc15,0x7c3aed];
     let parked=0;
     for(const [a,b] of world.edges){ if(parked>=12) break; const A=world.graph[a],B=world.graph[b]; if(!A||!B) continue;
-      const mx=(A.x+B.x)/2,mz=(A.z+B.z)/2; const near=Object.values(PLACES).some(p=>Math.hypot(p.x-mx,p.z-mz)<230); if(!near) continue;
+      const cpts=curvePoints(world,a,b); let cTotal=0; for(let ci=1;ci<cpts.length;ci++) cTotal+=Math.hypot(cpts[ci].x-cpts[ci-1].x,cpts[ci].z-cpts[ci-1].z);
+      let mx=A.x,mz=A.z,ux=1,uz=0,rem=cTotal/2; // midpoint + direction ON the curve, not the chord
+      for(let ci=0;ci<cpts.length-1;ci++){ const dl=Math.hypot(cpts[ci+1].x-cpts[ci].x,cpts[ci+1].z-cpts[ci].z); if(rem<=dl){ const tt=dl?rem/dl:0; mx=cpts[ci].x+(cpts[ci+1].x-cpts[ci].x)*tt; mz=cpts[ci].z+(cpts[ci+1].z-cpts[ci].z)*tt; ux=(cpts[ci+1].x-cpts[ci].x)/(dl||1); uz=(cpts[ci+1].z-cpts[ci].z)/(dl||1); break; } rem-=dl; }
+      const near=Object.values(PLACES).some(p=>Math.hypot(p.x-mx,p.z-mz)<230); if(!near) continue;
       if(Math.random()<0.55) continue;
-      const dx=B.x-A.x,dz=B.z-A.z,len=Math.hypot(dx,dz)||1,ux=dx/len,uz=dz/len,nx=-uz,nz=ux; const off=11+(Math.random()*3);
+      const nx=-uz,nz=ux; const off=11+(Math.random()*3);
       const sgn=Math.random()<0.5?-1:1; const px=mx+nx*off*sgn,pz=mz+nz*off*sgn;
       const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true,envMap:envTex});
-      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(Math.random()<0.5?0:Math.PI); scene.add(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
+      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(sgn>0?Math.PI:0); /* left side faces A->B, right side faces B->A */ scene.add(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
   // Pedestrians: walking + rank queues
   for(let i=0;i<44;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
   // Bicycles on local/gravel roads in townships (never freeways)
@@ -774,7 +839,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyV') vehicleState.indicator=0;
 });
 addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='KeyZ'||e.code==='KeyX') vehicleState.indicator=0; });
-addEventListener('resize',()=>{ if(renderer){ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); } updatePipRect(); });
+addEventListener('resize',()=>{ if(renderer){ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); if(composer) composer.setSize(innerWidth,innerHeight); } updatePipRect(); });
 function bindMouse(){
   const c=$('gameCanvas');
   c.addEventListener('mousedown',e=>{ dragging=true; lastMouse={x:e.clientX,y:e.clientY}; downInfo={x:e.clientX,y:e.clientY,t:performance.now()}; });
@@ -814,7 +879,7 @@ function toggleEnterExit(){
   if(!built) return;
   if(inVehicle){
     if(Math.abs(vehicleState.speed)>1.2){ toast('Stop the vehicle before getting out.'); return; }
-    inVehicle=false; const side=new THREE.Vector3(2.2,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),vehicleState.heading);
+    inVehicle=false; const side=new THREE.Vector3(-2.2,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),vehicleState.heading); // step out on the LEFT (kerb side)
     onFootPerson.position.copy(playerVehicle.position).add(side); onFootPerson.visible=true; playerVehicle.visible=true;
     audio.setEngine(0,false,0); toast('On foot — WASD to walk, E to get back in the '+VEHICLES[S.vehicle].short);
   } else {
@@ -1107,12 +1172,14 @@ function updateEnvironment(dt){
   scene.fog.color.copy(sky.fog);
   if(amtFog>0.01) scene.fog.color.lerp(new THREE.Color(0xd8dee6),amtFog*0.6);
   if(amtRain>0.01) scene.fog.color.lerp(new THREE.Color(0x6b7c8c),amtRain*0.5);
-  scene.fog.near=Math.max(16,180-amtRain*140-amtFog*162-amtCloud*50);
-  scene.fog.far=Math.max(240,1500-amtRain*980-amtFog*1240-amtCloud*450);
+  scene.fog.near=Math.max(24,300-amtRain*220-amtFog*260-amtCloud*120);
+  scene.fog.far=Math.max(320,2600-amtRain*1500-amtFog*2050-amtCloud*1200);
   const sunAngle=((clock-6)/12)*Math.PI; const elev=Math.sin(sunAngle);
   const px=playerVehicle.position.x,pz=playerVehicle.position.z;
-  sun.position.set(px+Math.cos(sunAngle)*420, Math.max(18,elev*420), pz-260);
+  sun.position.set(px+Math.cos(sunAngle)*420, Math.max(70,elev*420), pz-260);
   sun.target.position.set(px,0,pz);
+  { const ext=camMode===3?240:135; const sc=sun.shadow.camera; if(Math.abs(sc.right-ext)>2){ sc.left=-ext; sc.right=ext; sc.top=ext; sc.bottom=-ext; sc.updateProjectionMatrix(); } }
+  scene.environmentIntensity=0.62*Math.max(0.12,sky.bSi/2.2)*(1-amtRain*0.35-amtFog*0.3); // HDRI dimmed by night/rain
   if(skyDome&&skyUniforms){ skyDome.position.set(px,0,pz); skyUniforms.top.value.copy(scene.background).multiplyScalar(0.62); skyUniforms.horizon.value.copy(scene.fog.color); }
   sun.intensity=sky.bSi*Math.max(0.3,1-amtRain*0.65-amtCloud*0.25-amtFog*0.5);
   hemi.intensity=sky.hi*Math.max(0.55,1-amtRain*0.2-amtCloud*0.1);
@@ -1332,15 +1399,18 @@ function loop(now){
   autosaveTimer-=dt; if(autosaveTimer<=0){ autosaveTimer=20; saveGame(true); }
   const speedNow=vehicleState.speed; if(Math.abs(speedNow-lastSpeed)>Math.abs(speedNow)*0.5&&speedNow>8&&elapsed-lastHarshCheck>2){ /* harsh tracked in braking */ }
   lastSpeed=speedNow;
-  renderer.render(scene,camera);
-  // Picture-in-picture dash cam (secondary viewport, same canvas)
-  if(pipOn&&pipCam&&inVehicle&&innerWidth>760){ const r=window.__pipRect;
-    if(r&&r.w>10){ tmpV.set(0,1.85,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); pipCam.position.copy(tmpV);
-      tmpV.set(0,1.15,-30); playerVehicle.localToWorld(tmpV); pipCam.lookAt(tmpV);
-      renderer.clearDepth(); renderer.setScissorTest(true);
-      renderer.setViewport(r.x,innerHeight-r.y-r.h,r.w,r.h); renderer.setScissor(r.x,innerHeight-r.y-r.h,r.w,r.h);
-      renderer.render(scene,pipCam);
-      renderer.setScissorTest(false); renderer.setViewport(0,0,innerWidth,innerHeight); } }
+  const pipR=(pipOn&&pipCam&&inVehicle&&innerWidth>760)?window.__pipRect:null;
+  if(pipR&&pipR.w>10){ // PiP dash-cam: direct renders (the composer would fight the scissored 2nd viewport)
+    renderer.render(scene,camera);
+    tmpV.set(0,1.85,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); pipCam.position.copy(tmpV);
+    tmpV.set(0,1.15,-30); playerVehicle.localToWorld(tmpV); pipCam.lookAt(tmpV);
+    renderer.clearDepth(); renderer.setScissorTest(true);
+    renderer.setViewport(pipR.x,innerHeight-pipR.y-pipR.h,pipR.w,pipR.h); renderer.setScissor(pipR.x,innerHeight-pipR.y-pipR.h,pipR.w,pipR.h);
+    renderer.render(scene,pipCam);
+    renderer.setScissorTest(false); renderer.setViewport(0,0,innerWidth,innerHeight);
+  }
+  else if(composer){ try{ composer.render(); }catch(err){ composer=null; console.warn('composer failed - direct render',err); renderer.render(scene,camera); } }
+  else renderer.render(scene,camera);
 }
 function updateHoverTooltip(){
   const tip=$('entityTooltip');

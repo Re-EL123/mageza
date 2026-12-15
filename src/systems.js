@@ -84,7 +84,7 @@ export class TrafficCar{
     const dNode=Math.hypot(targetNode.x-this.pos.x,targetNode.z-this.pos.z);
     // Left-lane offset (South Africa drives on the left)
     const dx=wp0.x-this.pos.x, dz=wp0.z-this.pos.z, d=Math.hypot(dx,dz)||1;
-    const ux=dx/d, uz=dz/d; const lx=-uz, lz=ux; // left of travel direction in XZ (y-up, forward -Z convention handled below)
+    const ux=dx/d, uz=dz/d; const lft=leftOf(ux,uz), lx=lft.x, lz=lft.z; // LEFT lane (South Africa drives on the left)
     const tx=wp0.x+lx*3.2, tz=wp0.z+lz*3.2;
     const desired=Math.atan2(tx-this.pos.x, tz-this.pos.z); // heading where forward = -Z when rotation 0: we use rotation.y = atan2(dx,dz)+PI offset in mesh placement
     let diff=normAngle(desired - this.heading);
@@ -138,6 +138,8 @@ export function lightState(tl,time){
 }
 export function nearestNodeFor(world,x,z){ let best=null,bd=1e18; for(const n of Object.values(world.graph)){ const d=(n.x-x)**2+(n.z-z)**2; if(d<bd){bd=d;best=n.id;} } return best; }
 export function normAngle(a){ while(a>Math.PI)a-=Math.PI*2; while(a<-Math.PI)a+=Math.PI*2; return a; }
+// Left of travel direction (ux,uz) in Three.js right-handed XZ (y-up). Heading north f=(0,-1) -> left=west=(-1,0); heading east f=(1,0) -> left=north=(0,-1). The old (-uz,ux) was the RIGHT side.
+export function leftOf(ux,uz){ return {x:uz,z:-ux}; }
 
 export class Pedestrian{
   constructor(THREE,world,scene,x,z){
@@ -215,7 +217,7 @@ export class Bicycle{
     const wp0=this.wp[0];
     const dx=wp0.x-this.pos.x, dz=wp0.z-this.pos.z, d=Math.hypot(dx,dz)||1;
     const dNode=Math.hypot(node.x-this.pos.x,node.z-this.pos.z);
-    const ux=dx/d, uz=dz/d, lx=-uz, lz=ux; // keep left (SA side of the road, near the edge)
+    const ux=dx/d, uz=dz/d; const lft=leftOf(ux,uz), lx=lft.x, lz=lft.z; // keep LEFT (SA side of the road, near the edge)
     const tx=wp0.x+lx*3.8, tz=wp0.z+lz*3.8;
     this.heading=Math.atan2(tx-this.pos.x,tz-this.pos.z);
     this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt;

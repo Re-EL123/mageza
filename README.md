@@ -82,6 +82,23 @@ rank with an oriented collider and inspector entry. OpenCode MCP config is in
 `blendrelay` → `uvx blendrelay-mcp mcp`; keep Blender open with the BlendRelay add-on
 connected (`blendrelay.refresh`) for the agent tools to reach the scene.
 
+## Left-hand traffic, render integrity & fire-sim pipeline (v2.2)
+Traffic lane offset was mirrored (it used the **right** side in Three.js right-handed XZ);
+cars, bicycles and police now keep **left** via `leftOf(ux,uz)=(uz,-ux)` (`src/systems.js`,
+unit-tested for all four headings), the taxi sliding door / player exit moved to the left
+(kerb) side, and parked cars face their side's direction of travel. Render glitches fixed:
+terrain heights were sampled 450 m off the ground mesh's world position (roads floated/buried
+on slopes); all world-spanning instanced layers are `frustumCulled=false` with exact instance
+counts (no disappearing buildings/trees/lamps, no identity instances stacked at the origin);
+street lamps and parked cars now follow the **curved** alignments instead of straight chords;
+sunny fog widened to 300–2600 m so the metro renders across the map. From the fire-sim repo:
+outdoor **HDRI image-based lighting** (CC0 three.js sample HDR via PMREM, RoomEnvironment
+fallback, intensity driven by time-of-day/weather; the animated sky dome stays the visible sky),
+a tight **player-following shadow cascade** (135 m, 240 m in god view), 8× **anisotropic**
+texture filtering, and — on High/Ultra — the pmndrs **post stack** (SSAO, subtle bloom,
+procedural LUT grade, grain, vignette, ACES, SMAA; dynamic import with direct-render fallback,
+direct path retained for the PiP dash-cam). Three.js upgraded 0.160 → 0.165.
+
 ## Road geometry pass (v2.1)
 Roads are now **spline alignments**: long routes meander on smooth curves (terrain-flattened
 along the curve), traffic/bicycles/GPS follow the same curves, and centreline heights are

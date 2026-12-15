@@ -199,18 +199,18 @@ export function buildWorld(THREE, scene){
     for(let i=0;i<260;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a','#5f7440'][i%5]; g.globalAlpha=0.16; g.beginPath(); g.ellipse(rnd()*w,rnd()*h,6+rnd()*26,4+rnd()*14,rnd()*3,0,7); g.fill(); }
     g.globalAlpha=1;
     for(let i=0;i<9000;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a'][i%4]; g.fillRect(rnd()*w,rnd()*h,2+rnd()*4,2+rnd()*3);} });
-  groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(85,85);
+  groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(85,85); groundTex.anisotropy=8;
   const groundGeo=new THREE.PlaneGeometry(5600,5600,120,120); groundGeo.rotateX(-Math.PI/2);
   { const pa=groundGeo.attributes.position; const cols=[]; const cDip=new THREE.Color(0x9fc184),cMid=new THREE.Color(0xffffff),cDry=new THREE.Color(0xe6d29a),cRock=new THREE.Color(0x9b938a),tmp=new THREE.Color();
-    for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)-150; const h=heightAt(wx,wz); pa.setY(i,h);
+    for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)+300; const h=heightAt(wx,wz); pa.setY(i,h); // mesh offset is z+300: sample at WORLD coords so ground matches roads/objects
       if(h<0.5) tmp.copy(cDip); else if(h<4) tmp.copy(cMid).lerp(cDry,(h-0.5)/3.5); else tmp.copy(cDry).lerp(cRock,Math.min(1,(h-4)/7));
       cols.push(tmp.r,tmp.g,tmp.b); }
     groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3)); groundGeo.computeVertexNormals(); }
   const ground=new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({map:groundTex,vertexColors:true,roughness:1}));
-  ground.position.set(0,0,300); ground.receiveShadow=true; scene.add(ground);
+  ground.position.set(0,0,300); ground.receiveShadow=true; ground.frustumCulled=false; scene.add(ground);
   // Indian Ocean off the KZN coast (east of Durban/Richards Bay)
   { const sea=new THREE.Mesh(new THREE.PlaneGeometry(1500,2100),new THREE.MeshStandardMaterial({color:0x1d6fb8,roughness:0.14,metalness:0.05}));
-    sea.rotation.x=-Math.PI/2; sea.position.set(1850,-0.6,1350); scene.add(sea); }
+    sea.rotation.x=-Math.PI/2; sea.position.set(1850,-0.6,1350); sea.frustumCulled=false; scene.add(sea); }
 
   // --- Roads as merged ribbons with vertex colours ---
   const pos=[],col=[],idx=[]; let vi=0;
@@ -231,10 +231,10 @@ export function buildWorld(THREE, scene){
     g.globalAlpha=0.4; g.strokeStyle='#4c4f53'; g.lineWidth=1.4;
     for(let i=0;i<7;i++){ g.beginPath(); let x=rnd()*w,y=rnd()*h; g.moveTo(x,y); for(let k=0;k<5;k++){ x+=(rnd()-0.5)*46; y+=(rnd()-0.5)*46; g.lineTo(x,y);} g.stroke(); }
     g.globalAlpha=1; });
-  asphaltTex.wrapS=asphaltTex.wrapT=THREE.RepeatWrapping;
+  asphaltTex.wrapS=asphaltTex.wrapT=THREE.RepeatWrapping; asphaltTex.anisotropy=8;
   const uv=[];
   const roadWidthFor=(em,type)=> em.freeway?(em.cls[0]==='N'?22:19) : (em.cls||'').startsWith('R')?15 : (em.cls||'').startsWith('M')?14 : type==='gravel'?9:12;
-  const cConcrete=new THREE.Color(0xb9bdc0), cSkirt=new THREE.Color(0x4c4f53), cShoulder=new THREE.Color(0x97906f);
+  const cConcrete=new THREE.Color(0x84898e), cSkirt=new THREE.Color(0x4c4f53), cShoulder=new THREE.Color(0x97906f);
   for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue;
     const ekey=[a,b].sort().join('|'); const type=surface[ekey]; const em=meta[ekey]||{}; const cls=em.cls||'local';
     let hsh=0; for(const ch of ekey){ hsh^=ch.charCodeAt(0); hsh=Math.imul(hsh,16777619)>>>0; }
@@ -307,10 +307,10 @@ export function buildWorld(THREE, scene){
     }
   }
   const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(col,3)); roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); roadGeo.setIndex(idx); roadGeo.computeVertexNormals();
-  worldBits.roadMaterial=new THREE.MeshStandardMaterial({map:asphaltTex,vertexColors:true,roughness:0.95,side:THREE.DoubleSide});
-  const roads=new THREE.Mesh(roadGeo,worldBits.roadMaterial); roads.receiveShadow=true; scene.add(roads);
+  worldBits.roadMaterial=new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,bumpScale:0.35,vertexColors:true,roughness:0.95,side:THREE.DoubleSide});
+  const roads=new THREE.Mesh(roadGeo,worldBits.roadMaterial); roads.receiveShadow=true; roads.frustumCulled=false; scene.add(roads);
   const lineGeo=new THREE.BufferGeometry(); lineGeo.setAttribute('position',new THREE.Float32BufferAttribute(linePos,3)); lineGeo.setAttribute('color',new THREE.Float32BufferAttribute(lineCol,3)); lineGeo.setIndex(lineIdx);
-  scene.add(new THREE.Mesh(lineGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})));
+  const lineMesh=new THREE.Mesh(lineGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})); lineMesh.frustumCulled=false; scene.add(lineMesh);
 
   // Junction aprons (rounded asphalt discs filling intersections), cat's-eye studs, potholes
   const dummyI=new THREE.Object3D();
@@ -329,7 +329,7 @@ export function buildWorld(THREE, scene){
           studPts.push({x:cx+nx*1.35,z:cz+nz*1.35}); studPts.push({x:cx-nx*1.35,z:cz-nz*1.35}); }
         cum+=dl; } }
     const studMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(0.09,6,5),new THREE.MeshBasicMaterial({color:0xdfe9f5}),Math.max(1,studPts.length));
-    studPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.31,pt.z); dummyI.scale.set(1,0.6,1); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); studMesh.setMatrixAt(i,dummyI.matrix); });
+    studMesh.count=studPts.length; studPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.31,pt.z); dummyI.scale.set(1,0.6,1); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); studMesh.setMatrixAt(i,dummyI.matrix); });
     scene.add(studMesh); }
   worldBits.potholes=[];
   { const potPts=[];
@@ -344,7 +344,7 @@ export function buildWorld(THREE, scene){
         potPts.push({x:wx,z:wz,r:wr}); worldBits.potholes.push({x:wx,z:wz,r:wr}); } }
     const potGeo=new THREE.CircleGeometry(1,14); potGeo.rotateX(-Math.PI/2);
     const potMesh=new THREE.InstancedMesh(potGeo,new THREE.MeshBasicMaterial({color:0x101215}),Math.max(1,potPts.length));
-    potPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.175,pt.z); dummyI.scale.set(pt.r,1,pt.r); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); potMesh.setMatrixAt(i,dummyI.matrix); });
+    potMesh.count=potPts.length; potPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.175,pt.z); dummyI.scale.set(pt.r,1,pt.r); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); potMesh.setMatrixAt(i,dummyI.matrix); });
     scene.add(potMesh); }
 
   // River + N2 bridge (spline road crosses water on a parapet deck with pillars)
@@ -360,7 +360,7 @@ export function buildWorld(THREE, scene){
         rIdx.push(rvi,rvi+2,rvi+1, rvi+2,rvi+3,rvi+1); rvi+=4; } }
     const rGeo=new THREE.BufferGeometry(); rGeo.setAttribute('position',new THREE.Float32BufferAttribute(rPos,3)); rGeo.setIndex(rIdx); rGeo.computeVertexNormals();
     const river=new THREE.Mesh(rGeo,new THREE.MeshStandardMaterial({color:0x2b6cb0,roughness:0.14,metalness:0.05,side:THREE.DoubleSide}));
-    river.receiveShadow=true; scene.add(river);
+    river.receiveShadow=true; river.frustumCulled=false; scene.add(river);
     // Bridge parapets + pillars where the N2 (durban->empangeni) crosses the river
     const ekB=['durban','empangeni'].sort().join('|'); const bpts=curves[ekB].pts;
     const concMat=new THREE.MeshStandardMaterial({color:0xa8adb0,roughness:0.85});
@@ -442,7 +442,7 @@ export function buildWorld(THREE, scene){
       g.fillStyle='#000'; g.fillRect(0,0,w,h); const cw=w/cols,chh=h/rows;
       for(const wn of wins){ if(!wn.lit) continue; const x=wn.c*cw+cw*0.18,y=wn.r*chh+chh*0.2; g.fillStyle=wn.shade<0.3?'#ffe9b8':'#ffc86b'; g.fillRect(x,y,cw*0.64,chh*0.58); }
     });
-    map.wrapS=map.wrapT=THREE.RepeatWrapping; emissiveMap.wrapS=emissiveMap.wrapT=THREE.RepeatWrapping;
+    map.wrapS=map.wrapT=THREE.RepeatWrapping; emissiveMap.wrapS=emissiveMap.wrapT=THREE.RepeatWrapping; map.anisotropy=8;
     return {map,emissiveMap};
   }
   const tallTex=facadeTextures(true), lowTex=facadeTextures(false);
@@ -454,7 +454,7 @@ export function buildWorld(THREE, scene){
   const mkInst=(list,mat)=>{ const m=new THREE.InstancedMesh(boxGeo,mat,list.length); m.castShadow=true; m.receiveShadow=false; return m; };
   const tallMesh=mkInst(tallB,tallMat), lowMesh=mkInst(lowB,lowMat);
   const roofBox=new THREE.BoxGeometry(1,1,1); roofBox.translate(0,0.5,0);
-  const roofMesh=new THREE.InstancedMesh(roofBox,new THREE.MeshStandardMaterial({roughness:0.9}),buildings.length);
+  const roofMesh=new THREE.InstancedMesh(roofBox,new THREE.MeshStandardMaterial({roughness:0.9}),tallB.length);
   const roofMeshLow=new THREE.InstancedMesh(new THREE.ConeGeometry(0.74,0.4,4),new THREE.MeshStandardMaterial({roughness:0.85}),lowB.length);
   const palettes={
     cbd:[0xbdd0e2,0xd6dee6,0xaec2d4,0xe2d2b2,0x9db0c4],
@@ -514,20 +514,24 @@ export function buildWorld(THREE, scene){
 
   // Streetlights along roads (instanced poles + lamp heads emissive at night)
   const lampPts=[];
-  for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue; const len=dist(A,B); const n=Math.floor(len/85);
+  for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue;
     const type=surface[[a,b].sort().join('|')]; const hw=(type==='highway'?20:type==='gravel'?8:13)/2;
-    const ux=(B.x-A.x)/len,uz=(B.z-A.z)/len,nx=-uz,nz=ux;
-    for(let i=1;i<n;i++){ const t=i/n, side=i%2?1:-1; const bx=A.x+(B.x-A.x)*t, bz=A.z+(B.z-A.z)*t;
-      lampPts.push({x:bx+nx*side*(hw+1.4),z:bz+nz*side*(hw+1.4),dx:-nx*side,dz:-nz*side}); } }
+    const pts=curvePoints(world,a,b); // lamps follow the curved alignment, never the straight chord
+    let acc=0, nextAt=85, lampSide=1;
+    for(let si=0;si<pts.length-1;si++){ const P0=pts[si],P1=pts[si+1]; const dl=Math.hypot(P1.x-P0.x,P1.z-P0.z)||1, ux=(P1.x-P0.x)/dl,uz=(P1.z-P0.z)/dl,nx=-uz,nz=ux;
+      let d=nextAt-acc;
+      while(d<dl){ const tt=d/dl, bx=P0.x+(P1.x-P0.x)*tt, bz=P0.z+(P1.z-P0.z)*tt, side=lampSide;
+        lampPts.push({x:bx+nx*side*(hw+1.6),z:bz+nz*side*(hw+1.6),dx:-nx*side,dz:-nz*side}); lampSide*=-1; nextAt+=85; d=nextAt-acc; }
+      acc+=dl; } }
   const poleMesh=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12,0.18,6,5),new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5}),lampPts.length);
   const armGeo=new THREE.BoxGeometry(3.4,0.12,0.12); armGeo.translate(1.7,0,0);
   const armMesh=new THREE.InstancedMesh(armGeo,new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5}),lampPts.length);
   const lampMat=new THREE.MeshStandardMaterial({color:0xffd98a,emissive:0x000000});
   const lampMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(0.42,8,6),lampMat,lampPts.length);
-  lampPts.slice(0,4000).forEach((p,i)=>{ addCircleCollider(p.x,p.z,0.35); const gy=heightAt(p.x,p.z); const ry=Math.atan2(-p.dz,p.dx);
-    dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.position.set(p.x,gy+3,p.z); dummy.updateMatrix(); poleMesh.setMatrixAt(i%poleMesh.count,dummy.matrix);
-    dummy.rotation.set(0,ry,0); dummy.position.set(p.x,gy+5.95,p.z); dummy.updateMatrix(); armMesh.setMatrixAt(i%armMesh.count,dummy.matrix);
-    dummy.position.set(p.x+p.dx*3.3,gy+5.9,p.z+p.dz*3.3); dummy.updateMatrix(); lampMesh.setMatrixAt(i%lampMesh.count,dummy.matrix); });
+  lampPts.forEach((p,i)=>{ addCircleCollider(p.x,p.z,0.35); const gy=heightAt(p.x,p.z); const ry=Math.atan2(-p.dz,p.dx);
+    dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.position.set(p.x,gy+3,p.z); dummy.updateMatrix(); poleMesh.setMatrixAt(i,dummy.matrix);
+    dummy.rotation.set(0,ry,0); dummy.position.set(p.x,gy+5.95,p.z); dummy.updateMatrix(); armMesh.setMatrixAt(i,dummy.matrix);
+    dummy.position.set(p.x+p.dx*3.3,gy+5.9,p.z+p.dz*3.3); dummy.updateMatrix(); lampMesh.setMatrixAt(i,dummy.matrix); });
   scene.add(poleMesh,armMesh,lampMesh); worldBits.lampMaterial=lampMat;
 
   // Sign placement: keep signs OFF the carriageway, on physical posts with colliders.
@@ -751,7 +755,7 @@ export function buildWorld(THREE, scene){
       } }
     const markMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,0.03,1),new THREE.MeshBasicMaterial({color:0xe8eaec}),Math.max(1,marks.length));
     const dummyM=new THREE.Object3D();
-    marks.forEach((mk,i)=>{ dummyM.position.set(mk.x,heightAt(mk.x,mk.z)+0.18,mk.z); dummyM.rotation.set(0,mk.yaw,0); dummyM.scale.set(mk.w,1,mk.len); dummyM.updateMatrix(); markMesh.setMatrixAt(i,dummyM.matrix); });
+    markMesh.count=marks.length; marks.forEach((mk,i)=>{ dummyM.position.set(mk.x,heightAt(mk.x,mk.z)+0.18,mk.z); dummyM.rotation.set(0,mk.yaw,0); dummyM.scale.set(mk.w,1,mk.len); dummyM.updateMatrix(); markMesh.setMatrixAt(i,dummyM.matrix); });
     scene.add(markMesh); }
   // Speed camera poles on highway
   worldBits.cameras=[{x:-180,z:-260,limitKmh:100},{x:180,z:-760,limitKmh:100},{x:-470,z:120,limitKmh:80}];
@@ -761,6 +765,7 @@ export function buildWorld(THREE, scene){
   // Roadblock cones on Joburg→Pretoria highway
   worldBits.roadblock={x:-30,z:-300};
   for(let i=0;i<8;i++){ const cone=new THREE.Mesh(new THREE.ConeGeometry(0.55,1.3,8),new THREE.MeshStandardMaterial({color:0xf97316})); cone.position.set(worldBits.roadblock.x-7+i*2,heightAt(worldBits.roadblock.x-7+i*2,worldBits.roadblock.z)+0.65,worldBits.roadblock.z); scene.add(cone); }
+  scene.traverse(o=>{ if(o.isInstancedMesh) o.frustumCulled=false; }); // instanced world layers span the whole map: always draw
   world.colliders=colliders;
   return {world,...worldBits};
 }

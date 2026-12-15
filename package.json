@@ -10,6 +10,6 @@
     "check": "for f in src/*.js worker/*.js; do node --check $f || exit 1; done && node tests/logic.test.mjs"
   },
   "devDependencies": {
-    "three": "^0.160.0"
+    "three": "^0.165.0"
   }
 }

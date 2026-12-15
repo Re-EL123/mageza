@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints } from '../src/world.js';
+import { leftOf } from '../src/systems.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges}=buildGraph();
@@ -40,4 +41,12 @@ assert(Number.isFinite(flattenedHeight(-720,620,graph,edges)),'gravel spur heigh
   assert.strictEqual(circleOBB(a,6,0,1),null,'circle clear of OBB');
   const rp=resolvePointOBB(0.5,0,a,0.4); assert(rp&&Math.abs(rp.x-2.4)<1e-9,'point pushed out of OBB');
   assert.strictEqual(resolvePointOBB(9,9,a),null,'point clear of OBB'); }
+// Left-hand traffic: leftOf(f) must be 90deg CCW from f in world XZ (y-up, -Z=north)
+// eastbound f=(1,0) -> left=north=(0,-1); northbound f=(0,-1) -> left=west=(-1,0)
+const laneEq=(ux,uz,ex,ez,m)=>{ const l=leftOf(ux,uz); assert(l.x==ex&&l.z==ez,m+` got (${l.x},${l.z})`); };
+laneEq(1,0,0,-1,'eastbound keeps LEFT (north side)');
+laneEq(0,-1,-1,0,'northbound keeps LEFT (west side)');
+laneEq(0,1,1,0,'southbound keeps LEFT (east side)');
+laneEq(-1,0,0,1,'westbound keeps LEFT (south side)');
+for(const [ux,uz] of [[1,0],[0,-1],[0.6,0.8],[-0.8,0.6]]){ const l=leftOf(ux,uz); assert(Math.abs(l.x*ux+l.z*uz)<1e-12,'lane offset perpendicular'); assert(Math.abs(Math.hypot(l.x,l.z)-1)<1e-12,'lane offset unit'); }
 console.log('ALL LOGIC TESTS PASSED');
