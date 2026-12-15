@@ -82,6 +82,16 @@ rank with an oriented collider and inspector entry. OpenCode MCP config is in
 `blendrelay` → `uvx blendrelay-mcp mcp`; keep Blender open with the BlendRelay add-on
 connected (`blendrelay.refresh`) for the agent tools to reach the scene.
 
+## Hero fleet (v1.9)
+More Blender/BlendRelay modelling (`assets-src/build_fleet.py` → `assets-src/fleet.blend`):
+a hero **sedan**, hero **bakkie** (bullbar, bed liner, tailgate lettering) and hero
+**Sprinter 22** (5-window long-haul van), plus the rank diorama re-exported as
+`rank-set.glb` with a **Poly Haven asphalt material** (searched/imported via the MCP asset
+policy; camera-ready CC0 maps embedded in the GLB). In-game placements: sedan in Sandton,
+bakkie on the Katlehong gravel spur, Sprinter at the Soweto rank, rank-set at the Northgate
+Mall taxi interchange — each with oriented colliders and inspector entries. A fleet lineup
+render (`assets/fleet-lineup.png`) doubles as reference art.
+
 ## Career core loop & KwaZulu-Natal (v1.7)
 You now **start with very little**: no taxi of your own — you drive a rented Quantum at
 **R180/shift** (deducted at shift start) until you buy your first minibus, which triggers a

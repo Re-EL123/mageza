@@ -618,6 +618,33 @@ async function buildGame(){
       note:'Detailed hero taxi modelled in Blender via BlendRelay MCP; its render is the menu artwork. Your drivable fleet is the procedural one in the Garage.',gpsPlaceId:'joburg',focusObj:hero}));
     logDispatch('Hero Quantum loaded at Joburg rank','good');
   }catch(err){ console.error('hero glb',err); }
+  // BlendRelay hero fleet + textured rank set (Blender-built GLBs with colliders + inspectors)
+  async function loadHeroGLB(file,x,z,rotY,title,note,placeId){
+    try{ const gltf=await new GLTFLoader().loadAsync(file); const m=gltf.scene;
+      m.position.set(x,worldData.heightAt(x,z),z); m.rotation.y=rotY;
+      m.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
+      scene.add(m);
+      const bb=new THREE.Box3().setFromObject(m); const sz=new THREE.Vector3(); bb.getSize(sz);
+      worldData.colliders.push({x,z,hw:sz.z/2,hd:sz.x/2,rot:rotY+Math.PI/2});
+      registerInspectable(m,()=>({title,short:note.split('.')[0],rows:[['Model',title],['Length',sz.x.toFixed(1)+' m'],['Width',sz.z.toFixed(1)+' m']],note,gpsPlaceId:placeId,focusObj:m}));
+      return true;
+    }catch(err){ console.error('hero glb',file,err); return false; }
+  }
+  await loadHeroGLB('assets/hero-sedan.glb',24,-438,0.15,'Toyota Corolla — Hero Sedan','Blender-modelled sedan (BlendRelay MCP) parked in Sandton. Your drivable Corollas are in the Garage.','sandton');
+  await loadHeroGLB('assets/hero-bakkie.glb',-518,638,-0.4,'Toyota Hilux — Hero Bakkie','Blender-modelled double-cab bakkie on the gravel spur. Bullbar, bed liner and all.','katlehong');
+  await loadHeroGLB('assets/hero-sprinter.glb',-524,-34,Math.PI/2+0.3,'Mercedes-Benz Sprinter 22 — Hero','Blender-modelled 22-seater at the Soweto rank. Long-distance workhorse.','soweto');
+  try{ const mall=(worldData.pois||[]).find(p=>p.name==='Northgate Mall');
+    if(mall){ const rs=await new GLTFLoader().loadAsync('assets/rank-set.glb').then(g=>g.scene);
+      const rx=mall.x+30, rz2=mall.z+30, rrot=2.2;
+      rs.position.set(rx,worldData.heightAt(rx,rz2),rz2); rs.rotation.y=rrot;
+      rs.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
+      scene.add(rs);
+      for(const [lx,lz] of [[3.6,2.7],[3.6,-2.7],[-3.6,2.7],[-3.6,-2.7]]){
+        const wx=rx+lx*Math.cos(rrot)+lz*Math.sin(rrot), wz=rz2-lx*Math.sin(rrot)+lz*Math.cos(rrot);
+        worldData.colliders.push({circle:true,x:wx,z:wz,r:0.45}); }
+      registerInspectable(rs,()=>({title:'Northgate Taxi Interchange',short:'Rank set • Northgate Mall',rows:[['Type','Taxi rank (showpiece)'],['Area','Randburg']],note:'Blender-built rank diorama (BlendRelay MCP) with Poly Haven asphalt — benches, canopy, signage and cones.',gpsPlaceId:'randburg',focusObj:rs}));
+      logDispatch('Rank-set diorama loaded at Northgate Mall','good'); }
+  }catch(err){ console.error('rank-set glb',err); }
   // Demand sprites (diegetic floating indicators, shown with the Demand overlay)
   for(const rank of worldData.ranks){ const place=PLACES[rank.placeId]; const cv=document.createElement('canvas'); cv.width=256; cv.height=96;
     const tex=new THREE.CanvasTexture(cv); tex.colorSpace=THREE.SRGBColorSpace;
