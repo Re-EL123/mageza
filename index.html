@@ -15,7 +15,7 @@
   <section id="menu" class="screen">
     <div class="menu-bg"></div>
     <div class="menu-panel">
-      <div class="badge">🇿🇦 GAUTENG • OPEN WORLD</div>
+      <div class="badge"><i data-lucide="flag"></i> GAUTENG • OPEN WORLD</div>
       <h1>MAGEZA</h1>
       <p class="tag">South African minibus taxi simulator</p>
       <p class="sub">Katlehong • Soweto • Germiston • Joburg CBD • Tembisa • Pretoria<br>Pick up passengers. Follow the route. Mind the traffic cops.</p>
@@ -36,38 +36,38 @@
   <!-- HUD -->
   <section id="hud" class="hidden">
     <div id="topbar">
-      <div class="hud-chip money">💰 <span id="hudMoney">R2,500</span></div>
-      <div class="hud-chip">🕐 <span id="hudTime">08:00</span> Day <span id="hudDay">1</span>
-        <span id="timeControls" title="Simulation speed (T)"><button class="tc-btn" data-tc="0" title="Pause world (1)">⏸</button><button class="tc-btn active" data-tc="1" title="Normal speed (2)">▶</button><button class="tc-btn" data-tc="2" title="Fast (3)">⏩</button><button class="tc-btn" data-tc="4" title="Very fast (4)">⏭</button></span></div>
-      <div class="hud-chip" id="hudWeather">☀️ Sunny • 24°C</div>
-      <div class="hud-chip">⭐ <span id="hudRep">70</span> rep • <span id="hudLevel">Taxi Employee</span></div>
-      <div class="hud-chip" id="hudRadioChip">📻 <select id="radioSelect"><option value="off">Radio Off</option><option value="kasi">Kasi FM 87.9</option><option value="yfm">Mzansi Youth Radio</option><option value="metro">Joburg Metro FM (fictional)</option></select></div>
+      <div class="hud-chip money"><i data-lucide="banknote"></i> <span id="hudMoney">R2,500</span></div>
+      <div class="hud-chip"><i data-lucide="clock"></i> <span id="hudTime">08:00</span> Day <span id="hudDay">1</span>
+        <span id="timeControls" title="Simulation speed (T)"><button class="tc-btn" data-tc="0" title="Pause world (1)"><i data-lucide="pause"></i></button><button class="tc-btn active" data-tc="1" title="Normal speed (2)"><i data-lucide="play"></i></button><button class="tc-btn" data-tc="2" title="Fast (3)"><i data-lucide="fast-forward"></i></button><button class="tc-btn" data-tc="4" title="Very fast (4)"><i data-lucide="skip-forward"></i></button></span></div>
+      <div class="hud-chip"><span id="weatherIcons"><i data-lucide="sun" class="wx-icon"></i><i data-lucide="cloud" class="wx-icon hidden"></i><i data-lucide="cloud-rain" class="wx-icon hidden"></i><i data-lucide="cloud-fog" class="wx-icon hidden"></i></span> <span id="hudWeather">Sunny • 24°C</span></div>
+      <div class="hud-chip"><i data-lucide="star"></i> <span id="hudRep">70</span> rep • <span id="hudLevel">Taxi Employee</span></div>
+      <div class="hud-chip" id="hudRadioChip"><i data-lucide="radio"></i> <select id="radioSelect"><option value="off">Radio Off</option><option value="kasi">Kasi FM 87.9</option><option value="yfm">Mzansi Youth Radio</option><option value="metro">Joburg Metro FM (fictional)</option></select></div>
     </div>
 
     <div id="objective" class="panel">
       <div class="obj-title"><i data-lucide="navigation"></i> <span id="objTitle">Find a Taxi Rank</span></div>
       <div id="objText">Drive to the yellow <b>TAXI RANK</b> in Katlehong. Press <b>F</b> at the rank board to choose a route.</div>
       <div id="objDist" class="obj-dist">—</div>
-      <div id="gpsArrow">🧭</div>
+      <div id="gpsArrow"><i data-lucide="compass"></i></div>
       <div class="obj-bar"><div id="routeProgress"></div></div>
       <div id="passengerLine"></div>
     </div>
 
     <div id="minimapWrap" class="panel"><canvas id="minimap" width="230" height="230"></canvas>
-      <div class="mm-legend"><span class="k">Q</span> rank &nbsp;<span class="p">⛽</span> petrol &nbsp;<span class="c">🚔</span> cop</div>
-      <button id="btnOverlayMm" class="mm-overlay-btn" title="Cycle map data layer">🔥 Overlay: Off</button>
+      <div class="mm-legend"><span class="k">Q</span> rank &nbsp;<span class="p"><i data-lucide="fuel" class="mm-ic"></i></span> petrol &nbsp;<span class="c"><i data-lucide="siren" class="mm-ic"></i></span> cop</div>
+      <button id="btnOverlayMm" class="mm-overlay-btn" title="Cycle map data layer">Overlay: Off</button>
     </div>
 
     <div id="inspector" class="panel hidden">
-      <div class="insp-head"><span id="inspTitle">Inspector</span><button id="btnCloseInsp" title="Close (Esc)">✕</button></div>
+      <div class="insp-head"><span id="inspTitle">Inspector</span><button id="btnCloseInsp" title="Close (Esc)"><i data-lucide="x"></i></button></div>
       <div id="inspBody"></div>
-      <div class="insp-actions"><button id="btnInspGps" class="mini-btn">🧭 GPS here</button><button id="btnInspFocus" class="mini-btn">🎯 Focus</button></div>
+      <div class="insp-actions"><button id="btnInspGps" class="mini-btn"><i data-lucide="compass"></i> GPS here</button><button id="btnInspFocus" class="mini-btn"><i data-lucide="crosshair"></i> Focus</button></div>
     </div>
     <div id="entityTooltip" class="hidden"></div>
-    <div id="pipFrame" class="hidden"><span>🎥 DASH PiP</span></div>
+    <div id="pipFrame" class="hidden"><span><i data-lucide="video"></i> DASH PiP</span></div>
 
     <div id="dock">
-      <button id="dockToggle" title="Collapse toolbar">⌄</button>
+      <button id="dockToggle" title="Collapse toolbar"><i data-lucide="chevron-down"></i></button>
       <div id="dockBar">
         <button class="dock-btn" data-act="camera"><i data-lucide="video"></i><label>Camera</label><kbd>C</kbd></button>
         <button class="dock-btn" data-act="lights"><i data-lucide="lightbulb"></i><label>Lights</label><kbd>L</kbd></button>
@@ -94,7 +94,7 @@
         <div>Fuel <div class="bar"><div id="fuelBar"></div></div><span id="fuelVal">72%</span></div>
         <div>Condition <div class="bar"><div id="dmgBar"></div></div><span id="dmgVal">100%</span></div>
       </div>
-      <div id="indicators">⬅ ➡ &nbsp; <span id="passCount">👥 0/14</span></div>
+      <div id="indicators"><span id="indL"><i data-lucide="arrow-left"></i></span><span id="indR"><i data-lucide="arrow-right"></i></span> <i data-lucide="users"></i> <span id="passCount">0/15</span></div>
     </div>
 
     <div id="prompt" class="hidden"></div>
@@ -102,28 +102,28 @@
     <div id="speechBubble" class="hidden"></div>
     <div id="fineBanner" class="hidden"></div>
     <div id="dispatch">
-      <div class="log-head"><span>📋 Radio log</span><span><button id="btnLogToggle" title="Expand log">▴</button> <button id="btnLogClear" title="Clear log">✕</button></span></div>
+      <div class="log-head"><span><i data-lucide="clipboard-list"></i> Radio log</span><span><button id="btnLogToggle" title="Expand log"><i data-lucide="chevron-up"></i></button> <button id="btnLogClear" title="Clear log"><i data-lucide="x"></i></button></span></div>
       <div id="dispatchList"></div>
     </div>
 
     <div id="touchControls">
-      <div class="tc-left"><button data-k="left">◀</button><button data-k="right">▶</button></div>
-      <div class="tc-right"><button data-k="brake">▼</button><button data-k="gas">▲</button><button data-k="interact">F</button></div>
+      <div class="tc-left"><button data-k="left"><i data-lucide="chevron-left"></i></button><button data-k="right"><i data-lucide="chevron-right"></i></button></div>
+      <div class="tc-right"><button data-k="brake"><i data-lucide="chevron-down"></i></button><button data-k="gas"><i data-lucide="chevron-up"></i></button><button data-k="interact">F</button></div>
     </div>
-    <button id="btnMapHud" class="hud-btn">🗺️ Map (M)</button>
-    <button id="btnPauseHud" class="hud-btn">⏸ Pause</button>
+    <button id="btnMapHud" class="hud-btn"><i data-lucide="map"></i> Map (M)</button>
+    <button id="btnPauseHud" class="hud-btn"><i data-lucide="pause"></i> Pause</button>
   </section>
 
   <!-- ROUTE BOARD -->
   <div id="routeModal" class="modal hidden"><div class="modal-card wide">
-    <h2>🚕 Taxi Rank — Choose Your Route</h2><p id="routeFrom"></p>
+    <h2><i data-lucide="car-taxi-front"></i> Taxi Rank — Choose Your Route</h2><p id="routeFrom"></p>
     <div id="routeList"></div>
     <div class="row"><button id="btnCloseRoute" class="btn ghost">Close (Esc)</button><button id="btnFillRoute" class="btn">Load full taxi &amp; go</button></div>
   </div></div>
 
   <!-- GARAGE -->
   <div id="garageModal" class="modal hidden"><div class="modal-card wide">
-    <h2>🔧 Garage — Vehicles, Repairs &amp; Fuel</h2>
+    <h2><i data-lucide="wrench"></i> Garage — Vehicles, Repairs &amp; Fuel</h2>
     <p>Wallet: <b id="garageMoney">R2,500</b> • Repairs restore condition. Buy with earned fares — no fake money.</p>
     <div id="garageList"></div>
     <div class="row"><button id="btnRepair" class="btn">Repair vehicle</button><button id="btnGarageRefuel" class="btn">Refuel (full)</button><button id="btnCloseGarage" class="btn ghost">Close</button></div>
@@ -131,25 +131,25 @@
 
   <!-- CAREER -->
   <div id="careerModal" class="modal hidden"><div class="modal-card">
-    <h2>💼 Driver Career</h2><div id="careerBody"></div>
+    <h2><i data-lucide="briefcase"></i> Driver Career</h2><div id="careerBody"></div>
     <button id="btnCloseCareer" class="btn">Close</button>
   </div></div>
 
   <!-- MAP -->
   <div id="mapModal" class="modal hidden"><div class="modal-card wide">
-    <h2>🗺️ Gauteng — Mageza World Map</h2>
+    <h2><i data-lucide="map"></i> Gauteng — Mageza World Map</h2>
     <canvas id="bigMap" width="820" height="560"></canvas>
     <div class="overlay-row">Data layer:
-      <button class="ov-btn" data-ov="off">Off</button><button class="ov-btn" data-ov="traffic">🚗 Traffic heat</button><button class="ov-btn" data-ov="demand">🚕 Passenger demand</button><button class="ov-btn" data-ov="police">🚔 Police cover</button><button class="ov-btn" data-ov="weather">🌦 Weather</button>
+      <button class="ov-btn" data-ov="off">Off</button><button class="ov-btn" data-ov="traffic"><i data-lucide="car"></i> Traffic heat</button><button class="ov-btn" data-ov="demand"><i data-lucide="users"></i> Passenger demand</button><button class="ov-btn" data-ov="police"><i data-lucide="siren"></i> Police cover</button><button class="ov-btn" data-ov="weather"><i data-lucide="cloud-sun"></i> Weather</button>
       <span class="ov-hint">Click the map to snap GPS to the nearest rank (ghost ring).</span></div>
-    <div id="mapLegend">Yellow Q = taxi rank • Red ⛽ = petrol • Green = destination • Blue/red = police • You are the white arrow. Nine provinces planned — Gauteng is playable now.</div>
+    <div id="mapLegend">Yellow Q = taxi rank • P = petrol • Green = destination • Blue/red = police • You are the white arrow. Nine provinces planned — Gauteng is playable now.</div>
     <div id="mapPlaces"></div>
     <button id="btnCloseMap" class="btn">Close (M)</button>
   </div></div>
 
   <!-- SETTINGS -->
   <div id="settingsModal" class="modal hidden"><div class="modal-card">
-    <h2>⚙️ Settings</h2>
+    <h2><i data-lucide="settings"></i> Settings</h2>
     <label>Graphics <select id="setGraphics"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
     <label>Traffic density <input id="setTraffic" type="range" min="2" max="30" value="14"><span id="trafficVal">14</span> vehicles</label>
     <label>Weather <select id="setWeather"><option value="auto">Auto (SA weather)</option><option value="sunny">Sunny</option><option value="cloudy">Cloudy</option><option value="rain">Rain</option><option value="fog">Fog / mist</option></select></label>
@@ -161,7 +161,7 @@
 
   <!-- CREDITS / HELP -->
   <div id="creditsModal" class="modal hidden"><div class="modal-card">
-    <h2>🇿🇦 MAGEZA Credits &amp; How to Play</h2>
+    <h2><i data-lucide="flag"></i> MAGEZA Credits &amp; How to Play</h2>
     <p><b>Goal:</b> Work routes between real Gauteng places. Stop at ranks, let passengers board (F when stopped), drop them at their destination, earn fares, buy better vehicles, keep your licence clean.</p>
     <ul>
       <li><b>W/S/A/D/arrows</b> — drive (left-hand traffic!) • <b>Space</b> handbrake • <b>E</b> enter/exit Quantum</li>
@@ -177,7 +177,7 @@
 
   <!-- PAUSE -->
   <div id="pauseModal" class="modal hidden"><div class="modal-card">
-    <h2>⏸ Paused — Mageza</h2>
+    <h2><i data-lucide="pause-circle"></i> Paused — Mageza</h2>
     <div class="col"><button id="btnResume" class="btn primary">Resume</button><button id="btnPauseSave" class="btn">Save progress</button><button id="btnPauseGarage" class="btn">Garage</button><button id="btnPauseSettings" class="btn">Settings</button><button id="btnQuitMenu" class="btn ghost">Save &amp; Main Menu</button></div>
   </div></div>
 

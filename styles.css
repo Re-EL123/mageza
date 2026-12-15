@@ -99,4 +99,25 @@ h1::after{content:"";display:block;height:8px;width:280px;background:linear-grad
 .ov-btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:999px;padding:6px 11px;cursor:pointer;font-weight:800}
 .ov-btn.active{background:#b45309;border-color:#facc15;color:#fff}
 .ov-hint{color:#94a3b8;font-weight:600}
+/* Lucide icon sizing inside HUD text */
+.hud-chip svg,.badge svg{width:15px;height:15px;vertical-align:-3px}
+.badge svg{width:13px;height:13px}
+.tc-btn svg{width:13px;height:13px;vertical-align:-2px}
+.wx-icon{width:16px;height:16px;vertical-align:-3px}
+.mm-ic{width:13px;height:13px;vertical-align:-2px}
+#gpsArrow svg{width:26px;height:26px}
+#indicators svg{width:16px;height:16px;vertical-align:-3px;color:#64748b}
+#indicators #indL.on svg,#indicators #indR.on svg{color:#facc15}
+#indicators .on{color:#facc15}
+.mini-btn svg,.ov-btn svg,.hud-btn svg{width:14px;height:14px;vertical-align:-2px}
+#dockToggle svg{width:16px;height:16px;vertical-align:-3px;transition:transform .2s}
+#dockToggle.rot svg{transform:rotate(180deg)}
+.log-head svg{width:14px;height:14px;vertical-align:-2px}
+#btnLogToggle svg{transition:transform .2s}
+#btnLogToggle.rot svg{transform:rotate(180deg)}
+.modal-card h2 svg{width:23px;height:23px;vertical-align:-5px}
+#fineBanner svg{width:18px;height:18px;vertical-align:-3px}
+#touchControls button svg{width:26px;height:26px}
+#pipFrame span svg{width:13px;height:13px;vertical-align:-2px}
+.insp-head button svg{width:14px;height:14px;vertical-align:-2px}
 @media(max-width:760px){h1{font-size:64px}.menu-panel{margin:0 14px;padding:18px}#objective{top:110px;width:250px}#speedo{width:220px;bottom:150px}#dockBar{flex-wrap:wrap;justify-content:center;max-width:96vw}#inspector{top:auto;bottom:190px}#pipFrame{display:none}}

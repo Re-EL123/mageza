@@ -245,11 +245,13 @@ export function buildWorld(THREE, scene){
       if(kind==='joburg'){ for(let i=0;i<16;i++){ const bw=22+rnd()*20,bh=60+rnd()*140; g.fillStyle=['#38bdf8','#facc15','#f8fafc','#fb923c'][i%4]; g.fillRect(18+i*30,h-bh,bw,bh);} g.beginPath(); g.arc(w*0.8,56,34,0,7); g.fillStyle='#facc15'; g.fill(); }
       else if(kind==='taxi'){ g.fillStyle='#f8fafc'; g.fillRect(70,110,340,110); g.fillStyle='#2563eb'; g.fillRect(70,150,340,26); g.fillStyle='#111827'; for(let i=0;i<5;i++) g.fillRect(92+i*62,122,44,30); g.beginPath(); g.arc(140,222,26,0,7); g.arc(340,222,26,0,7); g.fill(); }
       else if(kind==='protea'){ for(let p=0;p<12;p++){ const a=p/12*Math.PI*2; g.save(); g.translate(w/2,120); g.rotate(a); g.fillStyle=p%2?'#ec4899':'#fb7185'; g.beginPath(); g.ellipse(0,-62,20,52,0,0,7); g.fill(); g.restore(); } g.beginPath(); g.arc(w/2,120,34,0,7); g.fillStyle='#facc15'; g.fill(); }
-      else if(kind==='amapiano'){ g.fillStyle='#fff'; for(let i=0;i<14;i++){ g.fillRect(40+i*32,h-70,i%2?14:20,44);} g.fillStyle='#111827'; for(let i=0;i<9;i++) g.fillRect(62+i*46,h-70,12,28); g.font='70px Arial'; g.fillStyle='#facc15'; g.fillText('♪ ♫ ♪',60,90); }
-      else if(kind==='heritage'){ g.beginPath(); g.arc(w*0.78,66,40,0,7); g.fillStyle='#f97316'; g.fill(); g.fillStyle='#14532d'; g.beginPath(); g.moveTo(0,h); g.lineTo(w*0.35,h*0.45); g.lineTo(w*0.62,h*0.72); g.lineTo(w,h*0.4); g.lineTo(w,h); g.fill(); }
+      else if(kind==='amapiano'){ g.fillStyle='#fff'; for(let i=0;i<14;i++){ g.fillRect(40+i*32,h-70,i%2?14:20,44);} g.fillStyle='#111827'; for(let i=0;i<9;i++) g.fillRect(62+i*46,h-70,12,28);
+        g.fillStyle='#facc15'; for(const [nx,ny] of [[70,58],[112,84],[150,50]]){ g.beginPath(); g.ellipse(nx,ny+26,11,8,-0.4,0,7); g.fill(); g.fillRect(nx+9,ny-22,4,50); g.beginPath(); g.moveTo(nx+9,ny-22); g.quadraticCurveTo(nx+30,ny-14,nx+24,ny+4); g.quadraticCurveTo(nx+16,ny-6,nx+13,ny-10); g.fill(); } }
+      else if(kind==='heritage'){ g.beginPath(); g.arc(w*0.78,66,40,0,7); g.fillStyle='#f97316'; g.fill(); g.fillStyle='#14532d'; g.beginPath(); g.moveTo(0,h); g.lineTo(w*0.35,h*0.45); g.lineTo(w*0.62,h*0.72); g.lineTo(w,h*0.4); g.lineTo(w,h); g.fill();
+        g.fillStyle='#007749'; g.fillRect(0,h-58,w,13); g.fillStyle='#facc15'; g.fillRect(0,h-45,w,10); g.fillStyle='#de3831'; g.fillRect(0,h-35,w,13); }
       else { for(let i=0;i<90;i++){ g.fillStyle=['#22d3ee','#a3e635','#facc15','#f472b6','#fff'][i%5]; g.beginPath(); g.arc(rnd()*w,rnd()*h*0.7,3+rnd()*9,0,7); g.fill(); } }
       g.fillStyle='rgba(255,255,255,0.95)'; g.strokeStyle='rgba(0,0,0,0.55)'; g.lineWidth=8; g.font='900 44px Arial'; g.textAlign='center';
-      const label={'protea':'MZANSI BLOOMS','taxi':'KASI TAXI','amapiano':'AMAPIANO FRIDAYS','heritage':'PROUDLY SA 🇿🇦','joburg':'JOZI — JHB','graffiti':'SOWETO!!'}[kind];
+      const label={'protea':'MZANSI BLOOMS','taxi':'KASI TAXI','amapiano':'AMAPIANO FRIDAYS','heritage':'PROUDLY SA','joburg':'JOZI — JHB','graffiti':'SOWETO!!'}[kind];
       g.strokeText(label,w/2,h-26); g.fillText(label,w/2,h-26);
       for(let i=0;i<26;i++){ g.fillStyle='rgba(255,255,255,0.5)'; g.fillRect(rnd()*w,0,2,10+rnd()*30); } // drips
     });
@@ -326,7 +328,7 @@ export function buildWorld(THREE, scene){
   const petrolDefs=[['joburg',-40],['germiston',30],['soweto',20],['pretoria',-30],['tembisa',10],['sandton',15],['katlehong',-15]];
   for(const [pid,off] of petrolDefs){ const p=PLACES[pid]; const x=p.x+off,z=p.z-30; const gy=heightAt(x,z);
     const can=new THREE.Mesh(new THREE.BoxGeometry(20,0.6,12),new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.6})); can.position.set(x,gy+5,z); can.castShadow=true; scene.add(can);
-    const ps=signPlane('MAGEZA FUEL ⛽','PETROL • DIESEL • LPG • 24H',18,4,'#dc2626'); ps.position.set(x,gy+6.8,z-6.2); scene.add(ps);
+    const ps=signPlane('MAGEZA FUEL','PETROL • DIESEL • LPG • 24H',18,4,'#dc2626'); ps.position.set(x,gy+6.8,z-6.2); scene.add(ps);
     for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.6,1.2); }
     for(const [dx,dz] of [[-9,-5],[9,-5],[-9,5],[9,5]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,6),new THREE.MeshStandardMaterial({color:0x374151})); pole.position.set(x+dx,gy+2.5,z+dz); scene.add(pole); }
     worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z,y:gy}); }

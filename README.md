@@ -1,4 +1,4 @@
-# MAGEZA 🇿🇦 — South African Taxi Simulator
+# MAGEZA  — South African Taxi Simulator
 
 A playable, browser-based 3D open-world taxi driving game set in a compressed-scale
 **Gauteng** built from real place geography: Katlehong, Germiston, Johannesburg CBD,
@@ -65,16 +65,25 @@ rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana,
 - **Weather:** storm clouds lower/darken in rain, wet-road sheen, lightning + thunder
   (procedural audio), bigger rain streaks, dust plumes on gravel/dirt.
 
+## Taxi lineup (v1.3)
+17 vehicles, all icon-based UI (Lucide, no emojis anywhere in-game):
+Quantum 15, **HiAce Ses'fikile** 16, **NV350 Impendulo** 16, **Foton Asambe** 16 (budget diesel),
+**Mercedes-Benz Sprinter** 22 and **Iveco Daily** 22 (long-distance), plus the heritage lineage —
+**Zola Budd (1979, 9 seats, two-tone cream/red, round headlamps)**, **Super T "Mbokodo" (chrome
+bumpers, Excalibur-style alloy hubs)**, **Siyaya Super 16 (stripped plain white)** — each with its
+own side lettering, LED destination board, grille/wipers/sliding-door detailing and real seat
+capacity in the taxi sim. New models also appear as NPC traffic and parked rank taxis.
+
 ## HUD & camera patterns (v1.2)
 Peripheral anchoring (money/clock/weather top, speedo bottom-right, objective top-left),
-**time controls by the clock** (⏸/▶/⏩/⏭ = ×0/1/2/4, keys `1–4`/`T` — scales traffic,
+**time controls by the clock** (pause/play/x2/x4 = 0/1/2/4, keys `1–4`/`T` — scales traffic,
 pedestrians, signals and clock; your driving stays real-time), a **collapsible bottom-center
 dock** with icon buttons + shortcut badges (`C L H F M P O W R Esc`), **click-to-inspect**
 panels for vehicles, buildings, ranks, petrol, signals, cameras and pedestrians (GPS +
 camera-focus actions), **hover tooltips**, a **dismissible radio-log ticker** (expand/clear,
 severity colours; only fines use interruptive banners), **map data overlays**
 (traffic heat, passenger demand by time-of-day, police coverage, weather wash) on both
-minimap and big map, **diegetic indicators** (floating "🚕 N waiting" sprites at ranks,
+minimap and big map, **diegetic indicators** (floating " N waiting" sprites at ranks,
 a pulsing GPS beacon pillar at your destination), and **big-map click-to-snap GPS** with a
 ghost ring. Cameras: chase/bonnet/dashboard plus **god-view aerial orbit** (`C` cycles) —
 all chase rigs are terrain-clamped so they never clip hills — and a toggleable **PiP
