@@ -82,6 +82,17 @@ rank with an oriented collider and inspector entry. OpenCode MCP config is in
 `blendrelay` → `uvx blendrelay-mcp mcp`; keep Blender open with the BlendRelay add-on
 connected (`blendrelay.refresh`) for the agent tools to reach the scene.
 
+## Road geometry pass (v2.1)
+Roads are now **spline alignments**: long routes meander on smooth curves (terrain-flattened
+along the curve), traffic/bicycles/GPS follow the same curves, and centreline heights are
+**spline-smoothed** (no lumpiness on slopes). Cross-sections are **crowned** with **skirts**
+(edge thickness) and **blended shoulders** falling to terrain height; surfaces use a
+procedural asphalt texture (UVs along the spline), concrete freeway sections, and per-road
+width variation. Junctions get asphalt **aprons**, signalised junctions get **stop lines +
+zebra crossings**, freeways get **cat's-eye studs**, and gravel/local roads get **potholes**
+that thump the suspension. The N2 crosses a river on a **bridge** (parapets with colliders,
+pillars, water ribbon). Collision stays analytic (OBB/circle SAT) — no heavy meshes.
+
 ## Quantum accuracy pass (v2.0)
 The hero Quantum was rebuilt in Blender (via BlendRelay MCP) from photographic references
 (CC0/Wikimedia HiAce imagery; the linked Meshy/Sketchfab/3dmodels pages were bot-walled, so
