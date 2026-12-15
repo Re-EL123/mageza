@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestNode, distToSegment } from './world.js';
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
@@ -22,6 +23,7 @@ let traffic=[], policeCars=[], peds=[], rankPeds=[];
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 let weather={mode:S.settings.weather||'auto',current:'sunny',timer:60,wet:false};
 let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null, dustAcc=0, lightningTimer=0, lightningFlash=0;
+let envTex=null, skyDome=null, skyUniforms=null;
 let shift=null, customDest=null;
 let gpsPath=null,gpsIdx=0,gpsDestId=null;
 let finesCooldown={}, cameraCooldown={};
@@ -94,7 +96,7 @@ function renderGarage(){
 function buyVehicle(id){ const v=VEHICLES[id]; if(S.wallet<v.price){ toast(`Not enough money for ${v.short}. You need ${fmtR(v.price-S.wallet)} more — finish trips first.`); audio.beep(220,0.2); return; }
   S.wallet-=v.price; S.owned.push(id); audio.cash(); toast(`Purchased ${v.name} for ${fmtR(v.price)}!`); selectVehicle(id,true); }
 function selectVehicle(id,announce=true){ S.vehicle=id; if(playerVehicle&&built){ const p=playerVehicle.position.clone(), h=vehicleState.heading, sp=vehicleState.speed;
-    scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,id,{}); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); }
+    scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,id,{envMap:envTex}); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); }
   renderGarage(); saveGame(true); if(announce) toast('Vehicle ready: '+VEHICLES[id].name); updateCapacityLabel(); }
 function repairCost(){ return Math.round((100-Math.max(0,100-S.damage)) * 22 / 10)*10; } // damage field is 0..100 accumulated; condition=100-damage
 function condition(){ return clamp(100-(S.damage||0),0,100); }
@@ -392,7 +394,15 @@ async function buildGame(){
   renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05; renderer.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene(); scene.background=new THREE.Color(0x87b5d9); scene.fog=new THREE.Fog(0xcfe8f5,180,1400);
-  camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,0.1,4000); camera.position.set(-90,20,80);
+  camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,0.1,5000); camera.position.set(-90,20,80);
+  // Image-based lighting for paint/glass/chrome reflections
+  try{ const pmrem=new THREE.PMREMGenerator(renderer); envTex=pmrem.fromScene(new RoomEnvironment(),0.04).texture; scene.environment=envTex; }catch(err){ console.error('env',err); }
+  // Gradient sky dome (horizon haze → zenith), colours driven by time of day
+  skyUniforms={top:{value:new THREE.Color(0x3a6ea8)},horizon:{value:new THREE.Color(0xcfe8f5)}};
+  skyDome=new THREE.Mesh(new THREE.SphereGeometry(2600,24,14),new THREE.ShaderMaterial({uniforms:skyUniforms,side:THREE.BackSide,depthWrite:false,fog:false,
+    vertexShader:'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader:'uniform vec3 top; uniform vec3 horizon; varying vec3 vP; void main(){ float h=clamp(normalize(vP).y*1.55+0.1,0.0,1.0); gl_FragColor=vec4(mix(horizon,top,pow(h,0.7)),1.0); }'}));
+  skyDome.renderOrder=-1; scene.add(skyDome);
   hemi=new THREE.HemisphereLight(0xbfe3ff,0x8a7a5a,0.9); scene.add(hemi);
   sun=new THREE.DirectionalLight(0xffffff,2.2); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
   sun.shadow.camera.left=-220;sun.shadow.camera.right=220;sun.shadow.camera.top=220;sun.shadow.camera.bottom=-220;sun.shadow.camera.far=900; sun.shadow.bias=-0.0005; sun.shadow.normalBias=2.2;
@@ -419,11 +429,12 @@ async function buildGame(){
   $('loadText').textContent='Building townships, CBD towers & taxi ranks…';
   await new Promise(r=>setTimeout(r,30));
   worldData=buildWorld(THREE,scene); world=worldData.world;
+  if(envTex){ world.envMap=envTex; scene.traverse(o=>{ if(o.isMesh&&o.material&&o.material.isMeshStandardMaterial) o.material.envMapIntensity=0.12; }); }
   $('loadText').textContent='Spawning traffic, pedestrians & Metro Police…';
   await new Promise(r=>setTimeout(r,30));
   // Player vehicle at saved pos or Joburg rank
   const start=S.pos&&S.pos.x?S.pos:{x:-90,z:20,heading:0};
-  playerVehicle=buildVehicleMesh(THREE,S.vehicle||'quantum',{});
+  playerVehicle=buildVehicleMesh(THREE,S.vehicle||'quantum',{envMap:envTex});
   playerVehicle.position.set(start.x,0,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();
   registerVehicleInspector(playerVehicle,{player:true});
@@ -441,7 +452,7 @@ async function buildGame(){
   // Parked NPC taxis at ranks (varied liveries)
   const taxiPalette=[0xffffff,0xf5f5f4,0xe7e5e4,0xfacc15,0xd6d3d1];
   const rankTypes=['quantum','quantum','hiace','nv350','foton','siyaya','supert','zolabudd','sprinter'];
-  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,rankTypes[Math.floor(Math.random()*rankTypes.length)],{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); registerVehicleInspector(t,{parked:true}); }
+  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,rankTypes[Math.floor(Math.random()*rankTypes.length)],{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true,envMap:envTex}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); registerVehicleInspector(t,{parked:true}); }
   // Parked street cars in suburbs / near places (off the carriageway)
   { const carTypes=['corolla','polo','golf','hilux','ranger','quantum']; const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0x16a34a,0xfacc15,0x7c3aed];
     let parked=0;
@@ -450,7 +461,7 @@ async function buildGame(){
       if(Math.random()<0.55) continue;
       const dx=B.x-A.x,dz=B.z-A.z,len=Math.hypot(dx,dz)||1,ux=dx/len,uz=dz/len,nx=-uz,nz=ux; const off=11+(Math.random()*3);
       const sgn=Math.random()<0.5?-1:1; const px=mx+nx*off*sgn,pz=mz+nz*off*sgn;
-      const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true});
+      const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true,envMap:envTex});
       car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(Math.random()<0.5?0:Math.PI); scene.add(car); registerVehicleInspector(car,{parked:true}); parked++; } }
   // Pedestrians: walking + rank queues
   for(let i=0;i<38;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
@@ -739,6 +750,7 @@ function updateEnvironment(dt){
   const px=playerVehicle.position.x,pz=playerVehicle.position.z;
   sun.position.set(px+Math.cos(sunAngle)*420, Math.max(18,elev*420), pz-260);
   sun.target.position.set(px,0,pz);
+  if(skyDome&&skyUniforms){ skyDome.position.set(px,0,pz); skyUniforms.top.value.copy(scene.background).multiplyScalar(0.62); skyUniforms.horizon.value.copy(scene.fog.color); }
   sun.intensity=sky.bSi*(isRain?0.35:isCloud?0.75:isFog?0.5:1);
   hemi.intensity=sky.hi*(isRain?0.8:isCloud?0.9:1);
   const night=clock<6||clock>18.2;
@@ -778,9 +790,9 @@ function updateCamera(dt){
     tmpV.set(0,1.85,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
     tmpV.set(0,1.4,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=66; camera.updateProjectionMatrix(); return;
   }
-  if(inVehicle&&camMode===2){ // dashboard interior
-    tmpV.set(-VEHICLES[S.vehicle].wid*0.22,1.62,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
-    tmpV.set(-VEHICLES[S.vehicle].wid*0.22,1.35,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=68; camera.updateProjectionMatrix(); return;
+  if(inVehicle&&camMode===2){ // dashboard interior (right-hand drive, SA spec)
+    tmpV.set(VEHICLES[S.vehicle].wid*0.23,1.62,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
+    tmpV.set(VEHICLES[S.vehicle].wid*0.23,1.35,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=68; camera.updateProjectionMatrix(); return;
   }
   camera.fov=62; camera.updateProjectionMatrix();
   if(camMode===3){ // God view: elevated orbit rig around the player (pan via drag-orbit, zoom via wheel)

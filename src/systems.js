@@ -42,7 +42,7 @@ export function animatePerson(g,t,speedFactor=1){
 
 export class TrafficCar{
   constructor(THREE,world,scene,typeId,color){
-    this.mesh=buildVehicleMesh(THREE,typeId,{color,plain:true}); scene.add(this.mesh);
+    this.mesh=buildVehicleMesh(THREE,typeId,{color,plain:true,envMap:world.envMap||null}); scene.add(this.mesh);
     this.world=world; this.speed=0; this.heading=0; this.pos=this.mesh.position;
     this.path=[]; this.pathIdx=0; this.cruise=11+Math.random()*10; this.wait=0;
     this.key=Math.random();

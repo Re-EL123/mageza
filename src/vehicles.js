@@ -1,6 +1,8 @@
-// Original low-poly vehicles modelled from boxes/cylinders (no copied commercial assets).
+// Original procedural vehicles: extruded side-profile bodies with bevels (no copied assets).
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
 export const VEHICLES = {
-  quantum:{id:'quantum',name:'Toyota Quantum — Mageza Edition',short:'Quantum',price:0,topKmh:150,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.6,wid:2.0,h:2.5,kind:'minibus',seats:15,sideLabel:"MAGEZA TAXI • 15 SEATER",destLabel:'MAGEZA'},
+  quantum:{id:'quantum',name:'Toyota Quantum — Mageza Edition',short:'Quantum',price:0,topKmh:150,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.6,wid:2.0,h:2.5,kind:'minibus',seats:15,sideLabel:'MAGEZA TAXI • 15 SEATER',destLabel:'MAGEZA'},
   hiace:{id:'hiace',name:"Toyota HiAce Ses'fikile",short:"HiAce Ses'fikile",price:380000,topKmh:145,accel:13,brake:25,grip:1.0,color:0xe7e5e4,len:5.2,wid:1.9,h:2.4,kind:'minibus',seats:16,sideLabel:"HIACE SES'FIKILE • 16 SEATER",destLabel:"SES'FIKILE"},
   nv350:{id:'nv350',name:'Nissan NV350 Impendulo',short:'NV350 Impendulo',price:410000,topKmh:142,accel:12.5,brake:25,grip:1.0,color:0xd6d3d1,len:5.3,wid:1.9,h:2.45,kind:'minibus',seats:16,sideLabel:'NV350 IMPENDULO • 16 SEATER',destLabel:'IMPENDULO'},
   foton:{id:'foton',name:'Foton Asambe 16 (2.8 Diesel)',short:'Foton Asambe',price:265000,topKmh:138,accel:11.5,brake:24,grip:0.98,color:0xffffff,len:5.4,wid:1.95,h:2.45,kind:'minibus',seats:16,note:'Budget 16-seater challenger • diesel torque',sideLabel:'FOTON ASAMBE • 16 SEATER',destLabel:'ASAMBE'},
@@ -8,135 +10,290 @@ export const VEHICLES = {
   daily:{id:'daily',name:'Iveco Daily 22',short:'Daily 22',price:685000,topKmh:138,accel:10.5,brake:24,grip:0.95,color:0xffffff,len:6.7,wid:2.1,h:2.8,kind:'minibus',seats:22,note:'22-seater • interprovincial workhorse',sideLabel:'IVECO DAILY • 22 SEATER',destLabel:'DAILY 22'},
   zolabudd:{id:'zolabudd',name:"Toyota HiAce 'Zola Budd' (1979)",short:'Zola Budd',price:150000,topKmh:112,accel:10,brake:22,grip:0.92,color:0xf3e9d2,len:4.7,wid:1.8,h:1.95,kind:'minibus',seats:9,retro:'zola',accent:0xdc2626,note:'The original game-changer • 9-seater, endless runner',sideLabel:'ZOLA BUDD • EST. 1979',destLabel:'ZOLA BUDD'},
   supert:{id:'supert',name:"Toyota HiAce Super T 'Mbokodo' (1992)",short:'Super T Mbokodo',price:215000,topKmh:128,accel:12,brake:24,grip:0.95,color:0xffffff,len:5.0,wid:1.9,h:2.2,kind:'minibus',seats:15,retro:'supert',note:'Chrome bumpers • Excalibur alloys • 4Y muscle',sideLabel:'SUPER T • MBOKODO',destLabel:'MBOKODO'},
-  siyaya:{id:'siyaya',name:'Toyota HiAce Siyaya Super 16 (2003)',short:'Siyaya',price:185000,topKmh:122,accel:11,brake:23,grip:0.94,color:0xf8fafc,len:5.1,wid:1.9,h:2.25,kind:'minibus',seats:16,retro:'siyaya',note:'Stripped, affordable, everywhere • the people\'s taxi',sideLabel:'SIYAYA SUPER 16',destLabel:'SIYAYA'},
-  corolla:{id:'corolla',name:'Toyota Corolla',short:'Corolla',price:320000,topKmh:190,accel:17,brake:30,grip:1.12,color:0x1d4ed8,len:4.6,wid:1.8,h:1.45,kind:'car',seats:5},
-  polo:{id:'polo',name:'Volkswagen Polo',short:'Polo',price:280000,topKmh:185,accel:16,brake:29,grip:1.15,color:0xdc2626,len:4.1,wid:1.75,h:1.45,kind:'car',seats:5},
-  golf:{id:'golf',name:'Volkswagen Golf',short:'Golf',price:340000,topKmh:200,accel:18,brake:30,grip:1.15,color:0x2563eb,len:4.3,wid:1.8,h:1.5,kind:'car',seats:5},
+  siyaya:{id:'siyaya',name:'Toyota HiAce Siyaya Super 16 (2003)',short:'Siyaya',price:185000,topKmh:122,accel:11,brake:23,grip:0.94,color:0xf8fafc,len:5.1,wid:1.9,h:2.25,kind:'minibus',seats:16,retro:'siyaya',note:"Stripped, affordable, everywhere • the people's taxi",sideLabel:'SIYAYA SUPER 16',destLabel:'SIYAYA'},
+  corolla:{id:'corolla',name:'Toyota Corolla',short:'Corolla',price:320000,topKmh:190,accel:17,brake:30,grip:1.12,color:0x1d4ed8,len:4.6,wid:1.8,h:1.45,kind:'car',seats:5,bodyStyle:'sedan'},
+  polo:{id:'polo',name:'Volkswagen Polo',short:'Polo',price:280000,topKmh:185,accel:16,brake:29,grip:1.15,color:0xdc2626,len:4.1,wid:1.75,h:1.45,kind:'car',seats:5,bodyStyle:'hatch'},
+  golf:{id:'golf',name:'Volkswagen Golf',short:'Golf',price:340000,topKmh:200,accel:18,brake:30,grip:1.15,color:0x2563eb,len:4.3,wid:1.8,h:1.5,kind:'car',seats:5,bodyStyle:'hatch'},
   hilux:{id:'hilux',name:'Toyota Hilux',short:'Hilux',price:520000,topKmh:175,accel:15,brake:26,grip:0.95,color:0xffffff,len:5.3,wid:1.9,h:1.9,kind:'bakkie',seats:5},
   ranger:{id:'ranger',name:'Ford Ranger',short:'Ranger',price:560000,topKmh:180,accel:15.5,brake:26,grip:0.95,color:0xf97316,len:5.4,wid:1.9,h:1.95,kind:'bakkie',seats:5},
   bus:{id:'bus',name:'Passenger Bus',short:'Bus',price:900000,topKmh:120,accel:8,brake:18,grip:0.85,color:0x16a34a,len:9,wid:2.5,h:3.1,kind:'bus',seats:40},
   truck:{id:'truck',name:'Delivery Truck',short:'Truck',price:750000,topKmh:130,accel:9,brake:19,grip:0.85,color:0x7c3aed,len:7.5,wid:2.4,h:3.0,kind:'truck',seats:2},
-  police:{id:'police',name:'Metro Police Vehicle',short:'Police',price:0,topKmh:210,accel:19,brake:32,grip:1.15,color:0xffffff,len:4.7,wid:1.85,h:1.5,kind:'police',seats:5},
+  police:{id:'police',name:'Metro Police Vehicle',short:'Police',price:0,topKmh:210,accel:19,brake:32,grip:1.15,color:0xffffff,len:4.7,wid:1.85,h:1.5,kind:'police',seats:5,bodyStyle:'sedan'},
 };
 const trim=[0x111827,0x374151,0xfacc15,0x16a34a,0xdc2626,0x2563eb,0xf97316];
 const PLATES=['CA 452-789','GP 104-223','ND 778-410','CY 902-117','GP 555-001','NW 330-482'];
 const DESTS=['JOBURG CBD','SOWETO','PRETORIA','GERMISTON','KEMPTON PK','TAXI • GP'];
-const texCache=new Map();
+const texCache=new Map(), geoCache=new Map();
 function decalTex(THREE,key,w,h,draw){
   if(texCache.has(key)) return texCache.get(key);
   const c=document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d'),w,h);
   const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4; texCache.set(key,t); return t;
 }
 function hashStr(s){ let h=0; for(const ch of String(s)) h=(h*31+ch.charCodeAt(0))>>>0; return h; }
+
+// --- Side-profile body shapes (x = vehicle Z axis: -front .. +rear, y = height) ---
+function buildProfile(THREE,spec,lenOverride){
+  const key='prof-'+spec.id+(lenOverride?'-cab':'');
+  if(geoCache.has(key)) return geoCache.get(key);
+  const L=lenOverride||spec.len, H=spec.h, kind=spec.kind, style=spec.bodyStyle||'sedan';
+  const sh=new THREE.Shape();
+  const meta={beltY:1.02};
+  const F=-L/2, R=L/2; // front / rear z
+  if(kind==='minibus'||kind==='bus'){
+    const nose=spec.retro?L*0.09:(L>6.3?L*0.17:L*0.14);
+    const hoodY=Math.min(1.34,H*0.54), shieldTopZ=F+nose+(spec.retro?0.6:1.0);
+    meta.beltY=1.18; meta.shieldBase={z:F+nose,y:hoodY}; meta.shieldTop={z:shieldTopZ,y:H-0.3}; meta.roofFrontZ=shieldTopZ+0.55;
+    sh.moveTo(F+0.22,0.36);
+    sh.lineTo(F+0.05,0.55); sh.quadraticCurveTo(F,0.98,F+0.14,1.2);
+    sh.quadraticCurveTo(F+nose*0.75,hoodY+0.06,F+nose,hoodY);
+    sh.lineTo(shieldTopZ,H-0.3);
+    sh.quadraticCurveTo(shieldTopZ+0.18,H-0.03,shieldTopZ+0.6,H-0.04);
+    sh.lineTo(R-0.85,H-0.03);
+    sh.quadraticCurveTo(R-0.16,H-0.05,R-0.1,H-0.45);
+    sh.lineTo(R-0.03,0.62); sh.quadraticCurveTo(R-0.02,0.42,R-0.22,0.38);
+    sh.lineTo(F+0.3,0.34); sh.closePath();
+  } else if(kind==='car'||kind==='police'){
+    meta.beltY=0.99; meta.shieldBase={z:F+1.15,y:0.97};
+    sh.moveTo(F+0.22,0.34);
+    sh.lineTo(F+0.05,0.52); sh.quadraticCurveTo(F+0.02,0.8,F+0.3,0.87);
+    sh.quadraticCurveTo(F+0.8,0.99,F+1.15,0.99);
+    sh.quadraticCurveTo(F+1.5,1.3,F+1.82,H-0.1);
+    sh.quadraticCurveTo(F+2.05,H+0.02,F+2.3,H);
+    sh.lineTo(style==='hatch'?R-1.15:0.3,H);
+    if(style==='hatch'){ sh.quadraticCurveTo(R-0.5,H-0.08,R-0.32,0.96); }
+    else { sh.quadraticCurveTo(0.85,H-0.03,R-0.85,0.99); sh.lineTo(R-0.14,0.92); }
+    sh.quadraticCurveTo(R-0.02,0.86,R-0.03,0.62);
+    sh.lineTo(R-0.18,0.4); sh.lineTo(F+0.3,0.33); sh.closePath();
+    meta.shieldTop={z:F+1.82,y:H-0.1}; meta.roofFrontZ=F+2.3; meta.roofRearZ=style==='hatch'?R-1.15:0.3; meta.rearGlassBaseZ=style==='hatch'?R-0.32:R-0.85;
+  } else if(kind==='bakkie'){
+    const bedY=H*0.64; meta.beltY=1.08; meta.bedY=bedY; meta.shieldBase={z:F+1.2,y:1.05};
+    sh.moveTo(F+0.22,0.36);
+    sh.lineTo(F+0.05,0.58); sh.quadraticCurveTo(F+0.02,0.92,F+0.32,1.02);
+    sh.quadraticCurveTo(F+0.85,1.12,F+1.2,1.08);
+    sh.quadraticCurveTo(F+1.55,1.5,F+1.85,H-0.09);
+    sh.quadraticCurveTo(F+2.05,H+0.02,F+2.25,H);
+    sh.lineTo(-L*0.03,H);
+    sh.quadraticCurveTo(-L*0.03+0.12,bedY+0.12,-L*0.06,bedY); // cab rear down to bed floor
+    sh.lineTo(R-0.55,bedY);
+    sh.quadraticCurveTo(R-0.08,bedY+0.05,R-0.07,bedY+0.3);
+    sh.lineTo(R-0.04,0.6); sh.lineTo(R-0.2,0.4); sh.lineTo(F+0.3,0.34); sh.closePath();
+    meta.shieldTop={z:F+1.85,y:H-0.09}; meta.roofFrontZ=F+2.25; meta.roofRearZ=-L*0.03;
+  } else { // truck cab (lenOverride = cab length, centred coords)
+    meta.beltY=1.3; meta.shieldBase={z:F+0.95,y:1.32};
+    sh.moveTo(F+0.2,0.4);
+    sh.lineTo(F+0.06,0.62); sh.quadraticCurveTo(F+0.03,1.05,F+0.3,1.22);
+    sh.quadraticCurveTo(F+0.7,1.34,F+0.95,1.32);
+    sh.quadraticCurveTo(F+1.25,1.95,F+1.5,H-0.18);
+    sh.quadraticCurveTo(F+1.66,H,F+1.9,H);
+    sh.lineTo(R-0.05,H); sh.lineTo(R-0.03,0.65); sh.lineTo(R-0.18,0.42); sh.lineTo(F+0.3,0.36); sh.closePath();
+    meta.shieldTop={z:F+1.5,y:H-0.18}; meta.roofFrontZ=F+1.9; meta.roofRearZ=R-0.05;
+  }
+  const width=spec.wid-(lenOverride?0.1:0.14);
+  const geo=new THREE.ExtrudeGeometry(sh,{depth:Math.max(0.6,width),bevelEnabled:true,bevelThickness:0.07,bevelSize:0.07,bevelSegments:2,steps:1});
+  geo.rotateY(-Math.PI/2);
+  geo.computeBoundingBox(); const c=new THREE.Vector3(); geo.boundingBox.getCenter(c);
+  geo.translate(-c.x,0,-c.z);
+  const out={geo,meta};
+  geoCache.set(key,out);
+  return out;
+}
+function glasshouseGeo(THREE,spec,meta){
+  const key='glass-'+spec.id; if(geoCache.has(key)) return geoCache.get(key);
+  const L=spec.len,H=spec.h,belt=meta.beltY-0.03;
+  const z1=meta.shieldBase.z+0.06, z2=meta.shieldTop.z, z3=meta.roofRearZ, z4=meta.rearGlassBaseZ??(meta.roofRearZ);
+  const sh=new THREE.Shape();
+  sh.moveTo(z1,belt);
+  sh.quadraticCurveTo(z2-0.15,(belt+H)/2+0.05,z2,H-0.06);
+  sh.quadraticCurveTo(z2+0.25,H+0.03,z3,H-0.02);
+  if(Math.abs(z4-z3)>0.05) sh.quadraticCurveTo(z3+0.35,H-0.1,z4,belt+0.04);
+  sh.lineTo(z1,belt); sh.closePath();
+  const geo=new THREE.ExtrudeGeometry(sh,{depth:Math.max(0.5,spec.wid*0.8),bevelEnabled:true,bevelThickness:0.05,bevelSize:0.05,bevelSegments:2,steps:1});
+  geo.rotateY(-Math.PI/2); geo.computeBoundingBox(); const c=new THREE.Vector3(); geo.boundingBox.getCenter(c); geo.translate(-c.x,0,-c.z);
+  geoCache.set(key,geo); return geo;
+}
+
 export function buildVehicleMesh(THREE,typeId,opts={}){
   const spec=VEHICLES[typeId]||VEHICLES.quantum; const color=opts.color??spec.color;
   const g=new THREE.Group(); const L=spec.len,W=spec.wid,H=spec.h;
-  const paint=new THREE.MeshStandardMaterial({color,roughness:0.42,metalness:0.18});
-  const glass=new THREE.MeshStandardMaterial({color:0x2a4a5e,roughness:0.06,metalness:0.35,transparent:true,opacity:0.92});
+  const envMap=opts.envMap||null;
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:0.34,metalness:0.28,clearcoat:0.7,clearcoatRoughness:0.28,envMap,envMapIntensity:envMap?1.0:0});
+  const glass=new THREE.MeshPhysicalMaterial({color:0x101c26,roughness:0.05,metalness:0.15,transparent:true,opacity:0.93,envMap,envMapIntensity:envMap?1.1:0,side:THREE.DoubleSide});
+  const dark=new THREE.MeshStandardMaterial({color:0x14181d,roughness:0.72,metalness:0.25});
+  const chrome=new THREE.MeshStandardMaterial({color:0xdfe6ee,roughness:0.24,metalness:0.6,envMap,envMapIntensity:envMap?1.2:0});
   const seed=hashStr(typeId+':'+(opts.plateSeed??color));
-  const dark=new THREE.MeshStandardMaterial({color:0x111827,roughness:0.6,metalness:0.3});
-  const bodyH=spec.kind==='minibus'||spec.kind==='bus'?H*0.78:H*0.55;
-  const body=new THREE.Mesh(new THREE.BoxGeometry(W,bodyH,L),paint); body.position.y=0.55+bodyH/2; body.castShadow=true; g.add(body);
-  // SA minibus taxi stripe + name board — era/livery aware
-  if(spec.kind==='minibus'){
-    const chrome=new THREE.MeshStandardMaterial({color:0xdfe6ee,roughness:0.28,metalness:0.55});
+  let meta=null, bodyMesh=null, policeLights=null;
+
+  // --- Shaped body ---
+  if(spec.kind==='truck'){
+    const cabLen=2.7; const prof=buildProfile(THREE,spec,cabLen); meta=prof.meta;
+    const cab=new THREE.Mesh(prof.geo,paint); cab.position.z=-L/2+cabLen/2-0.05; g.add(cab); bodyMesh=cab;
+    const gh=glasshouseGeo(THREE,{...spec,len:cabLen,wid:W*0.94},meta);
+    const cabGlass=new THREE.Mesh(gh,glass); cabGlass.position.z=cab.position.z; g.add(cabGlass);
+    const cargoLen=L-cabLen+0.35;
+    const cargo=new THREE.Mesh(new RoundedBoxGeometry(W+0.06,2.45,cargoLen,3,0.09),new THREE.MeshStandardMaterial({color:0xf1f3f5,roughness:0.55,metalness:0.12,envMap,envMapIntensity:envMap?0.6:0}));
+    cargo.position.set(0,1.72,-L/2+cabLen+cargoLen/2-0.12); g.add(cargo);
+    const adTex=decalTex(THREE,'truck-ad2',1024,320,(ctx,w,h)=>{ ctx.fillStyle='#ede9fe'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#7c3aed'; ctx.lineWidth=14; ctx.strokeRect(14,14,w-28,h-28); ctx.fillStyle='#111827'; ctx.font='900 96px Arial'; ctx.textAlign='center'; ctx.fillText('MZANSI FREIGHT',w/2,150); ctx.font='700 52px Arial'; ctx.fillStyle='#374151'; ctx.fillText('Nationwide • GP • 0861 MAGEZA',w/2,240); });
+    for(const sd of [-1,1]){ const ad=new THREE.Mesh(new THREE.PlaneGeometry(cargoLen*0.8,1.5),new THREE.MeshBasicMaterial({map:adTex})); ad.position.set(sd*(W/2+0.06),1.8,cargo.position.z); ad.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(ad); }
+  } else {
+    const prof=buildProfile(THREE,spec); meta=prof.meta;
+    const body=new THREE.Mesh(prof.geo,paint); body.castShadow=true; g.add(body);
+    bodyMesh=body;
+    if(spec.kind==='car'||spec.kind==='police'||spec.kind==='bakkie'){
+      const gh=new THREE.Mesh(glasshouseGeo(THREE,spec,meta),glass); g.add(gh);
+    }
+    if(spec.kind==='bakkie'){
+      const bedLen=L*0.44;
+      const liner=new THREE.Mesh(new THREE.BoxGeometry(W*0.8,0.1,bedLen),dark); liner.position.set(0,meta.bedY+0.06,L/2-bedLen/2-0.45); g.add(liner);
+      const tailTex=decalTex(THREE,'tail-bakkie',512,96,(ctx,w,h)=>{ ctx.fillStyle='#111827'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#facc15'; ctx.font='900 52px Arial'; ctx.textAlign='center'; ctx.fillText('MAGEZA 4×4 • GP',w/2,64); });
+      const tail=new THREE.Mesh(new THREE.PlaneGeometry(W*0.8,0.34),new THREE.MeshBasicMaterial({map:tailTex})); tail.position.set(0,1.25,L/2+0.06); tail.rotation.y=0; g.add(tail);
+      const bbMat=new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.45,metalness:0.6});
+      const bbTop=new THREE.Mesh(new THREE.BoxGeometry(W*0.86,0.1,0.1),bbMat); bbTop.position.set(0,1.15,-L/2-0.22); g.add(bbTop);
+      const bbMid=bbTop.clone(); bbMid.position.y=0.72; g.add(bbMid);
+      for(const s of [-1,1]){ const up=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.85,0.1),bbMat); up.position.set(s*W*0.38,0.85,-L/2-0.22); g.add(up); }
+    }
+  }
+
+  // --- Windshield plane matched to profile slope ---
+  function addWindshield(z1,y1,z2,y2,widthScale=0.82){
+    const len=Math.hypot(z2-z1,y2-y1);
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(W*widthScale,len*0.94),glass);
+    m.position.set(0,(y1+y2)/2,(z1+z2)/2); m.rotation.x=Math.atan2(z2-z1,y2-y1);
+    // nudge outward along facing normal (front-up)
+    m.position.z-=0.045; m.position.y+=0.02; g.add(m); return m;
+  }
+  if(meta?.shieldBase&&meta?.shieldTop&&(spec.kind==='minibus'||spec.kind==='bus')) addWindshield(meta.shieldBase.z,meta.shieldBase.y,meta.shieldTop.z,meta.shieldTop.y);
+
+  // --- Minibus / bus dressing ---
+  if(spec.kind==='minibus'||spec.kind==='bus'){
     const stripeCol=spec.retro==='supert'?0xdfe6ee: spec.retro==='zola'?(spec.accent||0xdc2626): spec.retro==='siyaya'?0x9aa3ad:0xfacc15;
     const stripeH=spec.retro==='zola'?0.58:0.42;
     const winCount=L>6.3?5:4;
     for(const s of [-1,1]){
-      if(spec.retro!=='siyaya'){ const stripe=new THREE.Mesh(new THREE.BoxGeometry(0.06,stripeH,L*0.92),new THREE.MeshStandardMaterial({color:stripeCol,roughness:spec.retro==='supert'?0.2:0.4,metalness:spec.retro==='supert'?0.5:0.25})); stripe.position.set(s*(W/2+0.02),1.15,0); g.add(stripe); }
-      for(let i=0;i<winCount;i++){ const win=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.62,L*(0.62/winCount)),glass); win.position.set(s*(W/2+0.02),body.position.y+0.25,-L*0.34+i*(L*0.68/Math.max(1,winCount-1))); g.add(win); }
-      // wheel-arch trims
-      for(const az of [-L*0.32,L*0.32]){ const arch=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.52,L*0.17),dark); arch.position.set(s*(W/2+0.03),0.58,az); g.add(arch); }
+      if(spec.retro!=='siyaya'){ const stripe=new THREE.Mesh(new RoundedBoxGeometry(0.07,stripeH,L*0.92,2,0.03),new THREE.MeshStandardMaterial({color:stripeCol,roughness:spec.retro==='supert'?0.3:0.4,metalness:spec.retro==='supert'?0.5:0.25,envMap,envMapIntensity:envMap?0.8:0})); stripe.position.set(s*(W/2+0.01),1.15,0); g.add(stripe); }
+      for(let i=0;i<winCount;i++){ const win=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.62,L*(0.62/winCount)),glass); win.position.set(s*(W/2+0.045),1.62,-L*0.34+i*(L*0.68/Math.max(1,winCount-1))); g.add(win); }
+      for(const az of [-L*0.32,L*0.32]){ const arch=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.52,L*0.17),dark); arch.position.set(s*(W/2+0.02),0.58,az); g.add(arch); }
     }
-    if(spec.retro==='zola'){ const top=new THREE.Mesh(new THREE.BoxGeometry(W+0.03,bodyH*0.36,L+0.03),new THREE.MeshStandardMaterial({color:0xf8fafc,roughness:0.45,metalness:0.15})); top.position.set(0,body.position.y+bodyH*0.32,0); g.add(top); }
-    // sliding-door outline (right/kerb side)
-    { const dx=W/2+0.045, dz=-L*0.02, dw=L*0.2, dh=1.5, dy=1.32;
+    // sliding-door outline (kerb side)
+    { const dx=W/2+0.055, dz=-L*0.02, dw=L*0.2, dh=1.5, dy=1.32;
       const mk=(w2,h2,x,y,z)=>{ const b=new THREE.Mesh(new THREE.BoxGeometry(0.05,h2,w2),dark); b.position.set(x,y,z); g.add(b); };
       mk(dw,0.07,dx,dy+dh/2,dz); mk(dw,0.07,dx,dy-dh/2,dz); mk(0.07,dh,dx,dy,dz-dw/2); mk(0.07,dh,dx,dy,dz+dw/2); }
-    // windshield + wipers + grille
-    const shield=new THREE.Mesh(new THREE.BoxGeometry(W*0.84,0.72,0.06),glass); shield.position.set(0,body.position.y+0.72,-L/2-0.02); shield.rotation.x=-0.1; g.add(shield);
-    for(const s of [-1,1]){ const wiper=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.52,0.03),dark); wiper.position.set(s*W*0.22,body.position.y+0.52,-L/2-0.07); wiper.rotation.z=s*0.55; g.add(wiper); }
+    // wipers + grille + rear glass
+    if(meta){ for(const s of [-1,1]){ const wiper=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.52,0.03),dark); wiper.position.set(s*W*0.22,meta.shieldBase.y+0.3,meta.shieldBase.z-0.1); wiper.rotation.z=s*0.55; wiper.rotation.x=0.5; g.add(wiper); } }
     const grilleTex=decalTex(THREE,'grille-'+(spec.retro||typeId),512,192,(ctx,w,h)=>{ ctx.fillStyle='#111827'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#d1d5db'; for(let i=0;i<4;i++) ctx.fillRect(24,26+i*38,w-48,12); ctx.fillStyle='#facc15'; ctx.beginPath(); ctx.arc(w/2,h/2,26,0,7); ctx.fill(); });
-    const grille=new THREE.Mesh(new THREE.PlaneGeometry(W*0.6,0.4),new THREE.MeshBasicMaterial({map:grilleTex})); grille.position.set(0,0.82,-L/2-0.045); grille.rotation.y=Math.PI; g.add(grille);
-    // rear window
-    const rearGlass=new THREE.Mesh(new THREE.BoxGeometry(W*0.66,0.66,0.05),glass); rearGlass.position.set(0,body.position.y+0.3,L/2+0.02); g.add(rearGlass);
-    const board=new THREE.Mesh(new THREE.BoxGeometry(W*0.72,0.42,0.08),new THREE.MeshStandardMaterial({color:0x111827})); board.position.set(0,body.position.y+0.35,-L/2-0.03); g.add(board);
+    const grille=new THREE.Mesh(new THREE.PlaneGeometry(W*0.58,0.38),new THREE.MeshBasicMaterial({map:grilleTex})); grille.position.set(0,0.8,-L/2-0.06); grille.rotation.y=Math.PI; g.add(grille);
+    const rearGlass=new THREE.Mesh(new THREE.BoxGeometry(W*0.62,0.62,0.05),glass); rearGlass.position.set(0,1.62,L/2+0.03); g.add(rearGlass);
+    // destination board
     const destText=opts.routeText||spec.destLabel||DESTS[seed%DESTS.length];
-    const destTex=decalTex(THREE,'dest-'+destText,512,96,(ctx,w,h)=>{ ctx.fillStyle='#0a0a0a'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#ffb000'; ctx.font='900 52px monospace'; ctx.textAlign='center'; ctx.fillText(destText,w/2,66); });
-    const destPlane=new THREE.Mesh(new THREE.PlaneGeometry(W*0.68,0.34),new THREE.MeshBasicMaterial({map:destTex})); destPlane.position.set(0,body.position.y+0.35,-L/2-0.08); destPlane.rotation.y=Math.PI; g.add(destPlane);
+    const destTex=decalTex(THREE,'dest-'+destText,512,96,(ctx,w,h)=>{ ctx.fillStyle='#0a0a0a'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#ffb000'; ctx.font='900 50px monospace'; ctx.textAlign='center'; ctx.fillText(destText,w/2,66); });
+    const boardY=Math.min(H-0.32,1.95);
+    const dest=new THREE.Mesh(new THREE.PlaneGeometry(W*0.62,0.36),new THREE.MeshBasicMaterial({map:destTex})); dest.position.set(0,boardY,-L/2-0.1); dest.rotation.y=Math.PI; g.add(dest);
     const sideLabel=spec.sideLabel||'MAGEZA TAXI';
-    const sideTex=decalTex(THREE,'side-'+typeId,1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 58px Arial'; ctx.textAlign='center'; ctx.fillText(sideLabel,w/2,58); ctx.fillStyle='#b45309'; ctx.font='700 38px Arial'; ctx.fillText('GP • RANK ROUTES DAILY',w/2,108); });
-    for(const sd of [-1,1]){ const sp=new THREE.Mesh(new THREE.PlaneGeometry(L*0.72,0.5),new THREE.MeshBasicMaterial({map:sideTex,transparent:true})); sp.position.set(sd*(W/2+0.075),0.72,0.4); sp.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(sp); }
-    const bull=new THREE.Mesh(new THREE.BoxGeometry(W*0.8,0.5,0.12),spec.retro==='supert'?chrome:dark); bull.position.set(0,0.75,-L/2-0.08); g.add(bull);
-  } else if(spec.kind==='car'||spec.kind==='police'){
-    const cab=new THREE.Mesh(new THREE.BoxGeometry(W*0.86,H*0.42,L*0.45),glass); cab.position.set(0,0.55+bodyH+H*0.18,0.15); cab.castShadow=true; g.add(cab);
-    const hood=new THREE.Mesh(new THREE.BoxGeometry(W*0.95,0.18,L*0.28),paint); hood.position.set(0,0.55+bodyH+0.05,-L*0.34); g.add(hood);
-  } else if(spec.kind==='bakkie'){
-    const cab=new THREE.Mesh(new THREE.BoxGeometry(W*0.9,H*0.42,L*0.38),glass); cab.position.set(0,0.55+bodyH+H*0.18,-L*0.08); g.add(cab);
-    for(const s of [-1,1]){ const rail=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.09,L*0.34),dark); rail.position.set(s*W*0.3,0.55+bodyH+H*0.44,-L*0.08); g.add(rail); }
-    const bed=new THREE.Mesh(new THREE.BoxGeometry(W*0.92,0.5,L*0.38),dark); bed.position.set(0,0.55+bodyH*0.85,L*0.28); g.add(bed);
-    const tailTex=decalTex(THREE,'tail-bakkie',512,96,(ctx,w,h)=>{ ctx.fillStyle='#111827'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#facc15'; ctx.font='900 52px Arial'; ctx.textAlign='center'; ctx.fillText('MAGEZA 4×4 • GP',w/2,64); });
-    const tail=new THREE.Mesh(new THREE.PlaneGeometry(W*0.8,0.34),new THREE.MeshBasicMaterial({map:tailTex})); tail.position.set(0,1.25,L/2+0.06); g.add(tail);
-    // Bullbar
-    const bbMat=new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.45,metalness:0.6});
-    const bbTop=new THREE.Mesh(new THREE.BoxGeometry(W*0.86,0.1,0.1),bbMat); bbTop.position.set(0,1.15,-L/2-0.22); g.add(bbTop);
-    const bbMid=bbTop.clone(); bbMid.position.y=0.72; g.add(bbMid);
-    for(const s of [-1,1]){ const up=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.85,0.1),bbMat); up.position.set(s*W*0.38,0.85,-L/2-0.22); g.add(up); }
-  } else { // bus/truck
-    for(const s of [-1,1]) for(let i=0;i<6;i++){ const win=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.8,L*0.11),glass); win.position.set(s*(W/2+0.02),body.position.y+0.3,-L*0.38+i*L*0.15); g.add(win); }
-    const adKey=spec.kind==='truck'?'truck-ad':'bus-ad';
-    const adTex=decalTex(THREE,adKey,1024,256,(ctx,w,h)=>{ ctx.fillStyle=spec.kind==='truck'?'#ede9fe':'#dcfce7'; ctx.fillRect(0,0,w,h); ctx.strokeStyle=spec.kind==='truck'?'#7c3aed':'#16a34a'; ctx.lineWidth=14; ctx.strokeRect(14,14,w-28,h-28); ctx.fillStyle='#111827'; ctx.font='900 92px Arial'; ctx.textAlign='center'; ctx.fillText(spec.kind==='truck'?'MZANSI FREIGHT':'UBUNTU BANK',w/2,128); ctx.font='700 48px Arial'; ctx.fillStyle='#374151'; ctx.fillText(spec.kind==='truck'?'Nationwide • GP • 0861 MAGEZA':'Everyday banking for SA',w/2,202); });
-    for(const sd of [-1,1]){ const ad=new THREE.Mesh(new THREE.PlaneGeometry(L*0.62,1.15),new THREE.MeshBasicMaterial({map:adTex})); ad.position.set(sd*(W/2+0.04),body.position.y-0.25,L*0.08); ad.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(ad); }
-    if(spec.kind==='truck'){ const cab2=new THREE.Mesh(new THREE.BoxGeometry(W,1.4,1.8),paint); cab2.position.set(0,1.5,-L/2+0.9); g.add(cab2); }
+    const sideTex=decalTex(THREE,'side-'+typeId,1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 56px Arial'; ctx.textAlign='center'; ctx.fillText(sideLabel,w/2,58); ctx.fillStyle='#b45309'; ctx.font='700 38px Arial'; ctx.fillText('GP • RANK ROUTES DAILY',w/2,108); });
+    for(const sd of [-1,1]){ const sp=new THREE.Mesh(new THREE.PlaneGeometry(L*0.7,0.48),new THREE.MeshBasicMaterial({map:sideTex,transparent:true})); sp.position.set(sd*(W/2+0.06),0.74,0.4); sp.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(sp); }
+    if(spec.kind==='bus'){
+      const adTex=decalTex(THREE,'bus-ad2',1024,256,(ctx,w,h)=>{ ctx.fillStyle='#dcfce7'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#16a34a'; ctx.lineWidth=14; ctx.strokeRect(14,14,w-28,h-28); ctx.fillStyle='#111827'; ctx.font='900 92px Arial'; ctx.textAlign='center'; ctx.fillText('UBUNTU BANK',w/2,128); ctx.font='700 48px Arial'; ctx.fillStyle='#374151'; ctx.fillText('Everyday banking for SA',w/2,202); });
+      for(const sd of [-1,1]){ const ad=new THREE.Mesh(new THREE.PlaneGeometry(L*0.5,0.95),new THREE.MeshBasicMaterial({map:adTex})); ad.position.set(sd*(W/2+0.05),1.05,L*0.1); ad.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(ad); }
+    }
   }
-  // Bumpers (chrome on classics), mirrors, roof sign for modern taxis
-  const bumperMat=spec.retro==='supert'||spec.retro==='zola'?new THREE.MeshStandardMaterial({color:0xdfe6ee,roughness:0.28,metalness:0.55}):dark;
-  const bumperH=spec.retro?0.44:0.32;
-  for(const s of [-1,1]){ const bump=new THREE.Mesh(new THREE.BoxGeometry(W*0.92,bumperH,0.18),bumperMat); bump.position.set(0,0.55,s*L/2*(s<0?1:-1)*-1); bump.position.z=s*L/2; g.add(bump);
-    const mir=new THREE.Mesh(new THREE.BoxGeometry(0.28,0.22,0.08),dark); mir.position.set(s*(W/2+0.22),1.55,-L*0.32); g.add(mir); }
-  if(spec.kind==='minibus'&&!opts.plain&&!spec.retro){ const sign=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.3,0.15),new THREE.MeshStandardMaterial({color:0xfacc15,emissive:0x664d00})); sign.position.set(0,H+0.15,-L*0.1); g.add(sign);
+
+  // --- Car/bakkie dressing: door seams, handles, grille, spoiler/fin ---
+  if(spec.kind==='car'||spec.kind==='police'||spec.kind==='bakkie'){
+    const belt=meta?.beltY||1.0;
+    for(const s of [-1,1]){
+      for(const dz of [-0.15,0.72]){ const seam=new THREE.Mesh(new THREE.BoxGeometry(0.03,belt-0.45,0.035),dark); seam.position.set(s*(W/2+0.045),(belt+0.45)/2,dz); g.add(seam); }
+      for(const dz of [0.05,0.92]){ const hd=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.05,0.22),chrome); hd.position.set(s*(W/2+0.05),belt-0.14,dz); g.add(hd); }
+    }
+    const grilleTex=decalTex(THREE,'grille-car',512,160,(ctx,w,h)=>{ ctx.fillStyle='#111827'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#c8cfd6'; for(let i=0;i<3;i++) ctx.fillRect(20,22+i*42,w-40,13); ctx.beginPath(); ctx.arc(w/2,h/2,20,0,7); ctx.fillStyle='#9aa3ad'; ctx.fill(); });
+    const grille=new THREE.Mesh(new THREE.PlaneGeometry(W*0.52,0.24),new THREE.MeshBasicMaterial({map:grilleTex})); grille.position.set(0,0.66,-L/2-0.05); grille.rotation.y=Math.PI; g.add(grille);
+    if(spec.bodyStyle==='hatch'){ const sp=new THREE.Mesh(new RoundedBoxGeometry(W*0.8,0.07,0.42,2,0.03),paint); sp.position.set(0,H-0.06,L/2-0.42); sp.rotation.x=0.28; g.add(sp); }
+    const fin=new THREE.Mesh(new THREE.ConeGeometry(0.09,0.28,4),paint); fin.scale.z=2.2; fin.position.set(0,H+0.08,(meta?.roofRearZ||0)-0.35); fin.rotation.y=Math.PI/2; g.add(fin);
+    if(spec.kind==='bakkie'){ for(const s of [-1,1]){ const rail=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.09,L*0.3),dark); rail.position.set(s*W*0.3,H+0.08,-L*0.3); g.add(rail); } }
+  }
+
+  // --- Mirrors on stalks ---
+  function addMirror(s,y,z){
+    const stalk=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.34,6),dark); stalk.rotation.z=Math.PI/2; stalk.position.set(s*(W/2+0.14),y,z); g.add(stalk);
+    const mir=new THREE.Mesh(new RoundedBoxGeometry(0.07,0.27,0.4,2,0.03),dark); mir.position.set(s*(W/2+0.33),y,z); g.add(mir);
+    const gls=new THREE.Mesh(new THREE.PlaneGeometry(0.3,0.2),glass); gls.position.set(s*(W/2+0.37),y,z); gls.rotation.y=s>0?Math.PI/2:-Math.PI/2; g.add(gls);
+  }
+  const mirrorZ=(meta?.shieldBase?.z||-L*0.3)+0.25;
+  addMirror(-1,Math.min(H-0.25,(meta?.beltY||1)+0.28),mirrorZ); addMirror(1,Math.min(H-0.25,(meta?.beltY||1)+0.28),mirrorZ);
+
+  // --- Bumpers / valances ---
+  const bumperMat=spec.retro==='supert'||spec.retro==='zola'?chrome:dark;
+  const bumperH=spec.retro?0.44:0.3;
+  for(const s of [-1,1]){ const bump=new THREE.Mesh(new RoundedBoxGeometry(W*0.94,bumperH,0.22,2,0.07),bumperMat); bump.position.set(0,0.52,s*(L/2-0.02)); g.add(bump); }
+  if(spec.kind==='minibus'&&!opts.plain&&!spec.retro){ const sign=new THREE.Mesh(new RoundedBoxGeometry(1.5,0.3,0.16,2,0.05),new THREE.MeshStandardMaterial({color:0xfacc15,emissive:0x664d00})); sign.position.set(0,H+0.12,-L*0.1); g.add(sign);
     const taxiTex=decalTex(THREE,'roof-taxi',512,96,(ctx,w,h)=>{ ctx.fillStyle='#facc15'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 64px Arial'; ctx.textAlign='center'; ctx.fillText('TAXI',w/2,68); });
-    for(const sd of [-1,1]){ const tp=new THREE.Mesh(new THREE.PlaneGeometry(1.44,0.27),new THREE.MeshBasicMaterial({map:taxiTex})); tp.position.set(0,H+0.15,-L*0.1+sd*0.085); if(sd<0)tp.rotation.y=Math.PI; g.add(tp); } }
+    for(const sd of [-1,1]){ const tp=new THREE.Mesh(new THREE.PlaneGeometry(1.44,0.27),new THREE.MeshBasicMaterial({map:taxiTex})); tp.position.set(0,H+0.12,-L*0.1+sd*0.09); if(sd<0)tp.rotation.y=Math.PI; g.add(tp); } }
   if(spec.kind==='police'){
-    const stripe=new THREE.Mesh(new THREE.BoxGeometry(W+0.04,0.35,L*0.98),new THREE.MeshStandardMaterial({color:0x2563eb})); stripe.position.y=1.0; g.add(stripe);
-    const polTex=decalTex(THREE,'police-side',1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#1d4ed8'; ctx.font='900 76px Arial'; ctx.textAlign='center'; ctx.fillText('METRO POLICE',w/2,62); ctx.fillStyle='#111827'; ctx.font='700 38px Arial'; ctx.fillText('JMPD • GAUTENG',w/2,112); });
-    for(const sd of [-1,1]){ const sp=new THREE.Mesh(new THREE.PlaneGeometry(L*0.7,0.5),new THREE.MeshBasicMaterial({map:polTex,transparent:true})); sp.position.set(sd*(W/2+0.05),1.32,0); sp.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(sp); }
-    const lightbarB=new THREE.Mesh(new THREE.BoxGeometry(W*0.45,0.28,0.5),new THREE.MeshStandardMaterial({color:0x2563eb,emissive:0x0000ff,emissiveIntensity:1.4})); lightbarB.position.set(-W*0.22,H*0.75+0.35,0); g.add(lightbarB);
-    const lightbarR=new THREE.Mesh(new THREE.BoxGeometry(W*0.45,0.28,0.5),new THREE.MeshStandardMaterial({color:0xef4444,emissive:0xff0000,emissiveIntensity:1.4})); lightbarR.position.set(W*0.22,H*0.75+0.35,0); g.add(lightbarR);
-    g.userData.policeLights=[lightbarB,lightbarR];
+    const stripe=new THREE.Mesh(new THREE.BoxGeometry(W+0.06,0.32,L*0.9),new THREE.MeshStandardMaterial({color:0x2563eb,roughness:0.4})); stripe.position.y=0.95; g.add(stripe);
+    const polTex=decalTex(THREE,'police-side',1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#1d4ed8'; ctx.font='900 72px Arial'; ctx.textAlign='center'; ctx.fillText('METRO POLICE',w/2,60); ctx.fillStyle='#111827'; ctx.font='700 36px Arial'; ctx.fillText('JMPD • GAUTENG',w/2,110); });
+    for(const sd of [-1,1]){ const sp=new THREE.Mesh(new THREE.PlaneGeometry(L*0.66,0.46),new THREE.MeshBasicMaterial({map:polTex,transparent:true})); sp.position.set(sd*(W/2+0.05),1.22,0); sp.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(sp); }
+    const lightbarB=new THREE.Mesh(new RoundedBoxGeometry(W*0.42,0.26,0.46,2,0.06),new THREE.MeshStandardMaterial({color:0x2563eb,emissive:0x0000ff,emissiveIntensity:1.4})); lightbarB.position.set(-W*0.21,H+0.18,0); g.add(lightbarB);
+    const lightbarR=new THREE.Mesh(new RoundedBoxGeometry(W*0.42,0.26,0.46,2,0.06),new THREE.MeshStandardMaterial({color:0xef4444,emissive:0xff0000,emissiveIntensity:1.4})); lightbarR.position.set(W*0.21,H+0.18,0); g.add(lightbarR);
+    policeLights=[lightbarB,lightbarR];
   }
-  // Number plates (front/rear) + exhaust
+
+  // --- Number plates + exhaust ---
   { const plate=PLATES[seed%PLATES.length];
     const plateTex=decalTex(THREE,'plate-'+plate,512,160,(ctx,w,h)=>{ ctx.fillStyle='#f8fafc'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#1e3a8a'; ctx.lineWidth=10; ctx.strokeRect(8,8,w-16,h-16); ctx.fillStyle='#1e3a8a'; ctx.fillRect(18,18,74,h-36); ctx.fillStyle='#fff'; ctx.font='900 40px Arial'; ctx.textAlign='center'; ctx.fillText('GP',55,h-52); ctx.fillStyle='#111827'; ctx.font='900 72px Arial'; ctx.fillText(plate,w/2+30,h-48); });
-    const mkPlate=(z,ry)=>{ const pl=new THREE.Mesh(new THREE.PlaneGeometry(1.05,0.33),new THREE.MeshBasicMaterial({map:plateTex})); pl.position.set(0,0.62,z); pl.rotation.y=ry; g.add(pl); };
-    mkPlate(-L/2-0.14,Math.PI); mkPlate(L/2+0.14,0);
-    const exh=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.5,8),new THREE.MeshStandardMaterial({color:0x9ca3af,metalness:0.8,roughness:0.35})); exh.rotation.x=Math.PI/2; exh.position.set(W*0.3,0.32,L/2+0.15); g.add(exh); }
-  // Wheels
-  const wheels=[]; const wheelGeo=new THREE.CylinderGeometry(spec.kind==='bus'||spec.kind==='truck'?0.55:0.38,spec.kind==='bus'||spec.kind==='truck'?0.55:0.38,0.32,14); wheelGeo.rotateZ(Math.PI/2);
-  const wheelMat=new THREE.MeshStandardMaterial({color:0x0b0b0b,roughness:0.9});
-  const hubMat=spec.retro==='supert'?new THREE.MeshStandardMaterial({color:0xe8edf2,metalness:0.65,roughness:0.25}): spec.retro==='zola'?new THREE.MeshStandardMaterial({color:0xb8bdc4,metalness:0.6,roughness:0.4}): spec.retro==='siyaya'?new THREE.MeshStandardMaterial({color:0x4b5563,metalness:0.4,roughness:0.6}):new THREE.MeshStandardMaterial({color:0xd1d5db,metalness:0.8,roughness:0.25});
-  const hubR=spec.retro==='supert'?0.24: spec.retro?0.14:0.17;
-  const positions=[[-W/2-0.05,-L*0.32],[W/2+0.05,-L*0.32],[-W/2-0.05,L*0.32],[W/2+0.05,L*0.32]];
-  for(const [x,z] of positions){ const pivot=new THREE.Group(); pivot.position.set(x,0.38,z); const wm=new THREE.Mesh(wheelGeo,wheelMat); wm.castShadow=true; pivot.add(wm);
-    const hub=new THREE.Mesh(new THREE.CylinderGeometry(hubR,hubR,0.36,10),hubMat); hub.geometry=hub.geometry.clone(); hub.rotation.z=Math.PI/2; pivot.add(hub); g.add(pivot); wheels.push({pivot,mesh:wm,front:z<0,x}); }
-  // Lights: front (white emissive boxes), brake (red), indicators (amber)
-  const mkLamp=(color,x,y,z,w=0.42,h=0.2)=>{ let m;
-    if(spec.retro&&color===0xfff7cc){ const geo=new THREE.CylinderGeometry(0.17,0.17,0.1,14); geo.rotateX(Math.PI/2); m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0.15,roughness:0.25,metalness:0.4})); }
-    else m=new THREE.Mesh(new THREE.BoxGeometry(w,h,0.08),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0.15}));
+    const mkPlate=(z,ry)=>{ const pl=new THREE.Mesh(new THREE.PlaneGeometry(1.0,0.3),new THREE.MeshBasicMaterial({map:plateTex})); pl.position.set(0,0.6,z); pl.rotation.y=ry; g.add(pl); };
+    mkPlate(-L/2-0.16,Math.PI); mkPlate(L/2+0.16,0);
+    const exh=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.085,0.34,10),chrome); exh.rotation.x=Math.PI/2; exh.position.set(W*0.3,0.3,L/2+0.08); g.add(exh); }
+
+  // --- Wheels: torus tyres with tread, spoke rims, dark wells ---
+  const bigWheel=spec.kind==='bus'||spec.kind==='truck'||L>6.3;
+  const outerR=bigWheel?0.55:0.39, tube=bigWheel?0.17:0.125, rimR=outerR-tube-0.02;
+  const treadTex=decalTex(THREE,'tread',256,64,(ctx,w,h)=>{ ctx.fillStyle='#151515'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#262626'; for(let i=0;i<8;i++){ ctx.save(); ctx.translate(i*32+16,h/2); ctx.rotate(0.5); ctx.fillRect(-7,-h/2,14,h); ctx.restore(); } });
+  treadTex.wrapS=THREE.RepeatWrapping; treadTex.repeat.set(3,1);
+  const spokeKey=spec.retro==='supert'?'chrome':spec.retro?'steel':'modern';
+  const spokeTex=decalTex(THREE,'rim-'+spokeKey,256,256,(ctx,w,h)=>{ ctx.fillStyle=spokeKey==='chrome'?'#d5dbe2':'#2b2f36'; ctx.beginPath(); ctx.arc(128,128,126,0,7); ctx.fill();
+    ctx.fillStyle=spokeKey==='steel'?'#8a929c':'#c8cfd6'; for(let i=0;i<5;i++){ ctx.save(); ctx.translate(128,128); ctx.rotate(i/5*Math.PI*2); ctx.fillRect(-13,-118,26,86); ctx.restore(); }
+    ctx.beginPath(); ctx.arc(128,128,34,0,7); ctx.fillStyle='#9aa3ad'; ctx.fill(); ctx.beginPath(); ctx.arc(128,128,15,0,7); ctx.fillStyle='#3a4048'; ctx.fill(); });
+  const tyreGeo=new THREE.TorusGeometry(outerR-tube,tube,10,22); tyreGeo.rotateY(Math.PI/2);
+  const rimGeo=new THREE.CylinderGeometry(rimR,rimR,0.3,18); rimGeo.rotateZ(Math.PI/2);
+  const tyreMat=new THREE.MeshStandardMaterial({map:treadTex,color:0xffffff,roughness:0.94,metalness:0});
+  const rimSide=new THREE.MeshStandardMaterial({color:0x22262c,roughness:0.5,metalness:0.5});
+  const rimCap=new THREE.MeshStandardMaterial({map:spokeTex,roughness:0.35,metalness:0.55,envMap,envMapIntensity:envMap?0.9:0});
+  const wheels=[];
+  const wellGeo=new THREE.CircleGeometry(outerR+0.09,18);
+  for(const [x,z] of [[-1,-L*0.32],[1,-L*0.32],[-1,L*0.32],[1,L*0.32]]){
+    const well=new THREE.Mesh(wellGeo,new THREE.MeshBasicMaterial({color:0x07080a,side:THREE.DoubleSide}));
+    well.position.set(x*(W/2-0.05),outerR,z); well.rotation.y=x>0?Math.PI/2:-Math.PI/2; g.add(well);
+    const pivot=new THREE.Group(); pivot.position.set(x*(W/2+0.01),outerR,z);
+    const spinner=new THREE.Group(); pivot.add(spinner);
+    const tyre=new THREE.Mesh(tyreGeo,tyreMat); tyre.castShadow=true; spinner.add(tyre);
+    const rim=new THREE.Mesh(rimGeo,[rimSide,rimCap,rimCap]); spinner.add(rim);
+    g.add(pivot); wheels.push({pivot,mesh:spinner,front:z<0,x});
+  }
+
+  // --- Lamp clusters ---
+  const lensMat=c=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.15,roughness:0.25,metalness:0.3,envMap,envMapIntensity:envMap?0.7:0});
+  // front housings
+  { const housing=new THREE.Mesh(new RoundedBoxGeometry(W*0.86,0.26,0.1,2,0.05),dark); housing.position.set(0,0.92,-L/2-0.03); housing.rotation.x=spec.kind==='minibus'||spec.kind==='bus'?-0.12:0; g.add(housing);
+    const housingR=housing.clone(); housingR.position.z=L/2+0.03; g.add(housingR); }
+  const mkLamp=(color,x,y,z,w=0.4,h=0.18,front=true)=>{
+    let m;
+    if(spec.retro&&front&&color===0xfff7cc){ const geo=new THREE.CylinderGeometry(0.16,0.16,0.1,14); geo.rotateX(Math.PI/2); m=new THREE.Mesh(geo,lensMat(color));
+      const ring=new THREE.Mesh(new THREE.TorusGeometry(0.185,0.032,8,18),chrome); ring.position.set(x,y,z+(front?-0.03:0.03)); g.add(ring); }
+    else m=new THREE.Mesh(new RoundedBoxGeometry(w,h,0.09,2,0.04),lensMat(color));
     m.position.set(x,y,z); g.add(m); return m; };
-  const headL=mkLamp(0xfff7cc,-W*0.3,0.95,-L/2-0.04), headR=mkLamp(0xfff7cc,W*0.3,0.95,-L/2-0.04);
-  const brakeL=mkLamp(0xff2222,-W*0.32,0.95,L/2+0.04), brakeR=mkLamp(0xff2222,W*0.32,0.95,L/2+0.04);
-  const indFL=mkLamp(0xff9900,-W*0.44,0.95,-L/2-0.04,0.22,0.16), indFR=mkLamp(0xff9900,W*0.44,0.95,-L/2-0.04,0.22,0.16);
-  const indRL=mkLamp(0xff9900,-W*0.44,0.95,L/2+0.04,0.22,0.16), indRR=mkLamp(0xff9900,W*0.44,0.95,L/2+0.04,0.22,0.16);
-  // Interior dash for first person
-  const dash=new THREE.Mesh(new THREE.BoxGeometry(W*0.8,0.35,0.6),dark); dash.position.set(0,1.25,-L*0.28); g.add(dash);
-  const wheelT=new THREE.Mesh(new THREE.TorusGeometry(0.32,0.045,6,14),dark); wheelT.position.set(-W*0.22,1.45,-L*0.24); wheelT.rotation.x=0.5; g.add(wheelT);
-  g.userData={spec,wheels,headLamps:[headL,headR],brakeLamps:[brakeL,brakeR],indicators:{FL:indFL,FR:indFR,RL:indRL,RR:indRR},dash,steeringWheel:wheelT,body};
+  const lampY=spec.kind==='minibus'||spec.kind==='bus'?0.95:0.82;
+  const headL=mkLamp(0xfff7cc,-W*0.3,lampY,-L/2-0.09), headR=mkLamp(0xfff7cc,W*0.3,lampY,-L/2-0.09);
+  const brakeL=mkLamp(0xff2222,-W*0.32,lampY,L/2+0.09,0.42,0.22,false), brakeR=mkLamp(0xff2222,W*0.32,lampY,L/2+0.09,0.42,0.22,false);
+  const indFL=mkLamp(0xff9900,-W*0.43,lampY,-L/2-0.09,0.2,0.15), indFR=mkLamp(0xff9900,W*0.43,lampY,-L/2-0.09,0.2,0.15);
+  const indRL=mkLamp(0xff9900,-W*0.43,lampY,L/2+0.09,0.2,0.15,false), indRR=mkLamp(0xff9900,W*0.43,lampY,L/2+0.09,0.2,0.15,false);
+  // lower skirt / claddingline
+  const skirt=new THREE.Mesh(new RoundedBoxGeometry(W+0.03,0.3,L*0.94,2,0.08),dark); skirt.position.y=0.42; g.add(skirt);
+  // interior: dash + RHD steering wheel (South Africa)
+  const dashZ=(meta?.shieldBase?.z??-L*0.3)+0.42;
+  const dash=new THREE.Mesh(new RoundedBoxGeometry(W*0.82,0.32,0.55,2,0.1),dark); dash.position.set(0,(meta?.beltY||1)+0.08,dashZ); g.add(dash);
+  const wheelT=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.04,6,16),dark); wheelT.position.set(W*0.23,(meta?.beltY||1)+0.22,dashZ+0.28); wheelT.rotation.x=0.55; g.add(wheelT);
+  g.userData={spec,wheels,headLamps:[headL,headR],brakeLamps:[brakeL,brakeR],indicators:{FL:indFL,FR:indFR,RL:indRL,RR:indRR},dash,steeringWheel:wheelT,body:bodyMesh,policeLights};
   g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   return g;
 }
 export function groundHeightAt(x,z){
-  // Gentle Highveld undulation, flattened near centre roads handled by caller smoothing
   return Math.sin(x*0.006)*Math.cos(z*0.005)*2.2 + Math.sin((x+z)*0.003)*1.4;
 }

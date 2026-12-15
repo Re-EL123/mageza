@@ -65,6 +65,14 @@ rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana,
 - **Weather:** storm clouds lower/darken in rain, wet-road sheen, lightning + thunder
   (procedural audio), bigger rain streaks, dust plumes on gravel/dirt.
 
+## Vehicle realism rebuild (v1.4)
+Bodies are now **extruded side-profile shells with bevelled edges** (sedan/hatch/bakkie-with-bed/
+van/coach/truck-cab profiles), clearcoat paint + PMREM environment reflections, tinted glasshouses,
+torus tyres with tread texture and 5-spoke rims in dark wells, lamp clusters with housings,
+door seams/handles, stalk mirrors, roof rails/spoiler/shark-fin, bullbars, gradient sky dome and
+road edge lines. A browser build can't literally match GTA V's scanned assets, but vehicles now
+read as shaped cars/vans/bakkies rather than boxes. Honest ceiling noted in-game via settings.
+
 ## Taxi lineup (v1.3)
 17 vehicles, all icon-based UI (Lucide, no emojis anywhere in-game):
 Quantum 15, **HiAce Ses'fikile** 16, **NV350 Impendulo** 16, **Foton Asambe** 16 (budget diesel),

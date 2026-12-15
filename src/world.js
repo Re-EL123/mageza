@@ -145,6 +145,11 @@ export function buildWorld(THREE, scene){
         linePos.push(mx+nx*lw,ym,mz+nz*lw, mx-nx*lw,ym,mz-nz*lw, mx+ux*ll+nx*lw,ym,mz+uz*ll+nz*lw, mx+ux*ll-nx*lw,ym,mz+uz*ll-nz*lw);
         const lc= type==='highway'?cLine:cWhite; for(let k=0;k<4;k++) lineCol.push(lc.r,lc.g,lc.b);
         lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; }
+      // continuous edge lines
+      if(type!=='gravel'){ for(const sd of [-1,1]){ const eo=sd*(w/2-0.85);
+        linePos.push(p0.x+nx*(eo-0.17),y0+0.035,p0.z+nz*(eo-0.17), p0.x+nx*(eo+0.17),y0+0.035,p0.z+nz*(eo+0.17), p1.x+nx*(eo-0.17),y1+0.035,p1.z+nz*(eo-0.17), p1.x+nx*(eo+0.17),y1+0.035,p1.z+nz*(eo+0.17));
+        for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b);
+        lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; } }
     }
   }
   const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(col,3)); roadGeo.setIndex(idx); roadGeo.computeVertexNormals();
@@ -266,21 +271,32 @@ export function buildWorld(THREE, scene){
 
   // Trees (instanced trunk+canopy merged via two instanced meshes)
   const trees=scatter(700,()=>({x:-1200+rnd()*2400,z:-1200+rnd()*2400,clear:14}));
-  const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25,0.4,3,5),new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}),trees.length);
-  const canopy=new THREE.InstancedMesh(new THREE.SphereGeometry(2.6,7,6),new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1}),trees.length);
-  trees.forEach((t,i)=>{ const gy=heightAt(t.x,t.z); dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x,gy+1.5,t.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); trunk.setMatrixAt(i,dummy.matrix);
-    dummy.position.set(t.x,gy+4.4,t.z); const s=0.7+rnd()*0.9; dummy.scale.set(s,s*0.8,s); dummy.updateMatrix(); canopy.setMatrixAt(i,dummy.matrix); canopy.setColorAt(i,new THREE.Color([0x4a7038,0x5d8a44,0x6b7f3a,0x3f612f][Math.floor(rnd()*4)])); });
+  const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22,0.42,3.6,6),new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}),trees.length);
+  const canopy=new THREE.InstancedMesh(new THREE.SphereGeometry(2.5,8,6),new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1}),trees.length*3);
+  const canopyCols=[0x4a7038,0x5d8a44,0x6b7f3a,0x3f612f,0x71863c];
+  trees.forEach((t,i)=>{ const gy=heightAt(t.x,t.z); dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x,gy+1.8,t.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); trunk.setMatrixAt(i,dummy.matrix);
+    const s=0.75+rnd()*0.85;
+    const blobs=[[0,4.7,0,1],[1.5,4.0,0.6,0.72],[-1.4,4.15,-0.55,0.78]];
+    blobs.forEach(([ox,oy,oz,bs],bi)=>{ dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x+ox*s,gy+oy*s,t.z+oz*s); dummy.scale.set(s*bs,s*bs*0.82,s*bs); dummy.updateMatrix(); canopy.setMatrixAt(i*3+bi,dummy.matrix); canopy.setColorAt(i*3+bi,new THREE.Color(canopyCols[Math.floor(rnd()*canopyCols.length)])); }); });
   canopy.castShadow=true; scene.add(trunk,canopy);
 
   // Streetlights along roads (instanced poles + lamp heads emissive at night)
   const lampPts=[];
-  for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue; const len=dist(A,B); const n=Math.floor(len/90);
-    for(let i=1;i<n;i++){ const t=i/n; lampPts.push({x:A.x+(B.x-A.x)*t+8,z:A.z+(B.z-A.z)*t}); } }
+  for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue; const len=dist(A,B); const n=Math.floor(len/85);
+    const type=surface[[a,b].sort().join('|')]; const hw=(type==='highway'?20:type==='gravel'?8:13)/2;
+    const ux=(B.x-A.x)/len,uz=(B.z-A.z)/len,nx=-uz,nz=ux;
+    for(let i=1;i<n;i++){ const t=i/n, side=i%2?1:-1; const bx=A.x+(B.x-A.x)*t, bz=A.z+(B.z-A.z)*t;
+      lampPts.push({x:bx+nx*side*(hw+1.4),z:bz+nz*side*(hw+1.4),dx:-nx*side,dz:-nz*side}); } }
   const poleMesh=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12,0.18,6,5),new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5}),lampPts.length);
+  const armGeo=new THREE.BoxGeometry(3.4,0.12,0.12); armGeo.translate(1.7,0,0);
+  const armMesh=new THREE.InstancedMesh(armGeo,new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5}),lampPts.length);
   const lampMat=new THREE.MeshStandardMaterial({color:0xffd98a,emissive:0x000000});
-  const lampMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(0.45,8,6),lampMat,lampPts.length);
-  lampPts.slice(0,4000).forEach((p,i)=>{ const gy=heightAt(p.x,p.z); dummy.rotation.set(0,0,0); dummy.position.set(p.x,gy+3,p.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); poleMesh.setMatrixAt(i%poleMesh.count,dummy.matrix); dummy.position.set(p.x,gy+6.1,p.z); dummy.updateMatrix(); lampMesh.setMatrixAt(i%lampMesh.count,dummy.matrix); });
-  scene.add(poleMesh,lampMesh); worldBits.lampMaterial=lampMat;
+  const lampMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(0.42,8,6),lampMat,lampPts.length);
+  lampPts.slice(0,4000).forEach((p,i)=>{ const gy=heightAt(p.x,p.z); const ry=Math.atan2(-p.dz,p.dx);
+    dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.position.set(p.x,gy+3,p.z); dummy.updateMatrix(); poleMesh.setMatrixAt(i%poleMesh.count,dummy.matrix);
+    dummy.rotation.set(0,ry,0); dummy.position.set(p.x,gy+5.95,p.z); dummy.updateMatrix(); armMesh.setMatrixAt(i%armMesh.count,dummy.matrix);
+    dummy.position.set(p.x+p.dx*3.3,gy+5.9,p.z+p.dz*3.3); dummy.updateMatrix(); lampMesh.setMatrixAt(i%lampMesh.count,dummy.matrix); });
+  scene.add(poleMesh,armMesh,lampMesh); worldBits.lampMaterial=lampMat;
 
   // --- Signs, taxi ranks, petrol stations, traffic lights ---
   function signPlane(text,sub,w=18,h=5,bg='#0b6e2f',fg='#fff'){
