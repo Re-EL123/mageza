@@ -64,7 +64,7 @@ function buildProfile(THREE,spec,lenOverride){
     else { sh.quadraticCurveTo(0.85,H-0.03,R-0.85,0.99); sh.lineTo(R-0.14,0.92); }
     sh.quadraticCurveTo(R-0.02,0.86,R-0.03,0.62);
     sh.lineTo(R-0.18,0.4); sh.lineTo(F+0.3,0.33); sh.closePath();
-    meta.shieldTop={z:F+1.82,y:H-0.1}; meta.roofFrontZ=F+2.3; meta.roofRearZ=style==='hatch'?R-1.15:0.3; meta.rearGlassBaseZ=style==='hatch'?R-0.32:R-0.85;
+    meta.shieldTop={z:F+1.82,y:H-0.1}; meta.shieldCtrl={z:F+1.5,y:1.3}; meta.roofFrontZ=F+2.3; meta.roofRearZ=style==='hatch'?R-1.15:0.3; meta.rearGlassBaseZ=style==='hatch'?R-0.32:R-0.85;
   } else if(kind==='bakkie'){
     const bedY=H*0.64; meta.beltY=1.08; meta.bedY=bedY; meta.shieldBase={z:F+1.2,y:1.05};
     sh.moveTo(F+0.22,0.36);
@@ -77,7 +77,7 @@ function buildProfile(THREE,spec,lenOverride){
     sh.lineTo(R-0.55,bedY);
     sh.quadraticCurveTo(R-0.08,bedY+0.05,R-0.07,bedY+0.3);
     sh.lineTo(R-0.04,0.6); sh.lineTo(R-0.2,0.4); sh.lineTo(F+0.3,0.34); sh.closePath();
-    meta.shieldTop={z:F+1.85,y:H-0.09}; meta.roofFrontZ=F+2.25; meta.roofRearZ=-L*0.03;
+    meta.shieldTop={z:F+1.85,y:H-0.09}; meta.shieldCtrl={z:F+1.55,y:1.5}; meta.roofFrontZ=F+2.25; meta.roofRearZ=-L*0.03; meta.rearGlassBaseZ=-L*0.03; // vertical cab rear (else glasshouse closes as a thin diagonal wedge)
   } else { // truck cab (lenOverride = cab length, centred coords)
     meta.beltY=1.3; meta.shieldBase={z:F+0.95,y:1.32};
     sh.moveTo(F+0.2,0.4);
@@ -86,7 +86,7 @@ function buildProfile(THREE,spec,lenOverride){
     sh.quadraticCurveTo(F+1.25,1.95,F+1.5,H-0.18);
     sh.quadraticCurveTo(F+1.66,H,F+1.9,H);
     sh.lineTo(R-0.05,H); sh.lineTo(R-0.03,0.65); sh.lineTo(R-0.18,0.42); sh.lineTo(F+0.3,0.36); sh.closePath();
-    meta.shieldTop={z:F+1.5,y:H-0.18}; meta.roofFrontZ=F+1.9; meta.roofRearZ=R-0.05;
+    meta.shieldTop={z:F+1.5,y:H-0.18}; meta.roofFrontZ=F+1.9; meta.roofRearZ=R-0.05; meta.rearGlassBaseZ=R-0.05;
   }
   const width=spec.wid-(lenOverride?0.1:0.14);
   const geo=new THREE.ExtrudeGeometry(sh,{depth:Math.max(0.6,width),bevelEnabled:true,bevelThickness:0.07,bevelSize:0.07,bevelSegments:2,steps:1});
@@ -105,10 +105,10 @@ function glasshouseGeo(THREE,spec,meta){
   sh.moveTo(z1,belt);
   sh.quadraticCurveTo(z2-0.15,(belt+H)/2+0.05,z2,H-0.06);
   sh.quadraticCurveTo(z2+0.25,H+0.03,z3,H-0.02);
-  if(Math.abs(z4-z3)>0.05) sh.quadraticCurveTo(z3+0.35,H-0.1,z4,belt+0.04);
+  if(meta.rearGlassBaseZ!==undefined) sh.quadraticCurveTo(z3+0.35,H-0.1,z4,belt+0.04); // defined (even == z3: vertical rear) -> rear glass edge; undefined -> diagonal close
   sh.lineTo(z1,belt); sh.closePath();
-  const geo=new THREE.ExtrudeGeometry(sh,{depth:Math.max(0.5,spec.wid*0.8),bevelEnabled:true,bevelThickness:0.05,bevelSize:0.05,bevelSegments:2,steps:1});
-  geo.rotateY(-Math.PI/2); geo.computeBoundingBox(); const c=new THREE.Vector3(); geo.boundingBox.getCenter(c); geo.translate(-c.x,0,-c.z);
+  const geo=new THREE.ExtrudeGeometry(sh,{depth:Math.max(0.5,spec.wid*1.0),bevelEnabled:true,bevelThickness:0.05,bevelSize:0.05,bevelSegments:2,steps:1}); // wider than the body slab so the glasshouse sides actually show
+  geo.rotateY(-Math.PI/2); geo.computeBoundingBox(); const c=new THREE.Vector3(); geo.boundingBox.getCenter(c); geo.translate(-c.x,0,0); // centre ONLY across width: shape Z is vehicle Z (recentring Z shifted bakkie glass to mid-bed)
   geoCache.set(key,geo); return geo;
 }
 
@@ -129,7 +129,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   if(spec.kind==='truck'){
     const cabLen=2.7; const prof=buildProfile(THREE,spec,cabLen); meta=prof.meta;
     const cab=new THREE.Mesh(prof.geo,paint); cab.position.z=-L/2+cabLen/2-0.05; g.add(cab); bodyMesh=cab;
-    const gh=glasshouseGeo(THREE,{...spec,len:cabLen,wid:W*0.94},meta);
+    const gh=glasshouseGeo(THREE,{...spec,len:cabLen,wid:W},meta);
     const cabGlass=new THREE.Mesh(gh,glass); cabGlass.position.z=cab.position.z; g.add(cabGlass);
     const cargoLen=L-cabLen+0.35;
     const cargo=new THREE.Mesh(new RoundedBoxGeometry(W+0.06,2.45,cargoLen,3,0.09),new THREE.MeshStandardMaterial({color:0xf1f3f5,roughness:0.55,metalness:0.12,envMap,envMapIntensity:envMap?0.6:0}));
@@ -144,7 +144,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
       const gh=new THREE.Mesh(glasshouseGeo(THREE,spec,meta),glass); g.add(gh);
       // B-pillar + chrome beltline trim over the glasshouse
       { const belt=meta.beltY, roofY=H-0.12, ph=Math.max(0.3,roofY-belt);
-        for(const s of [-1,1]){ const pil=new THREE.Mesh(new THREE.BoxGeometry(0.045,ph,0.13),dark); pil.position.set(s*(W*0.4+0.04),(belt+roofY)/2,spec.kind==='bakkie'?-L*0.18:0.05); g.add(pil);
+        for(const s of [-1,1]){ const pil=new THREE.Mesh(new THREE.BoxGeometry(0.12,ph,0.13),dark); pil.position.set(s*(W*0.49+0.01),(belt+roofY)/2,spec.kind==='bakkie'?-L*0.18:0.05); g.add(pil);
           const trim=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.05,L*0.42),chrome); trim.position.set(s*(W/2+0.02),belt+0.02,0); g.add(trim); } }
     }
     if(spec.kind==='bakkie'){
@@ -160,27 +160,53 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   }
 
   // --- Windshield plane matched to profile slope ---
-  function addWindshield(z1,y1,z2,y2,widthScale=0.84){
+  function addWindshield(z1,y1,z2,y2,widthScale=0.84,ctrl=null){
     const dz=z2-z1, dy=y2-y1, len=Math.hypot(dz,dy)||1, slope=Math.atan2(dz,dy);
     const nz=-dy/len, ny=dz/len; // outward normal in (z,y): toward the front and up
-    const mk=(off,wScale,lScale,mat)=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(W*wScale,len*lScale),mat);
+    const bendGeo=geo=>{ if(!ctrl) return geo; // push plane vertices out along local -Z by the curve's deviation from the straight shield line
+      const hgt=geo.parameters.height, pa=geo.attributes.position;
+      for(let vi=0;vi<pa.count;vi++){ const t=pa.getY(vi)/hgt+0.5;
+        const bz=(1-t)*(1-t)*z1+2*(1-t)*t*ctrl.z+t*t*z2, by=(1-t)*(1-t)*y1+2*(1-t)*t*ctrl.y+t*t*y2;
+        const dev=(bz-(z1+dz*t))*nz+(by-(y1+dy*t))*ny; pa.setZ(vi,pa.getZ(vi)-dev); }
+      geo.computeVertexNormals(); return geo; };
+    const mk=(off,wScale,lScale,mat)=>{ const m=new THREE.Mesh(bendGeo(new THREE.PlaneGeometry(W*wScale,len*lScale,1,6)),mat);
       m.position.set(0,(y1+y2)/2+ny*off,(z1+z2)/2+nz*off); m.rotation.x=slope; g.add(m); return m; };
     const sealMat=new THREE.MeshStandardMaterial({color:0x14181d,roughness:0.72,metalness:0.25,side:THREE.DoubleSide});
     mk(0.085,widthScale*1.05,0.99,sealMat); // rubber seal backing (double-sided so the border shows from outside too)
     return mk(0.105,widthScale,0.94,glass); // offsets clear the extrude bevel, which pushes the body slope ~0.07 beyond the nominal profile line
   }
-  if(meta?.shieldBase&&meta?.shieldTop&&(spec.kind==='minibus'||spec.kind==='bus')) addWindshield(meta.shieldBase.z,meta.shieldBase.y,meta.shieldTop.z,meta.shieldTop.y);
+  if(meta?.shieldBase&&meta?.shieldTop&&spec.kind!=='truck') addWindshield(meta.shieldBase.z,meta.shieldBase.y,meta.shieldTop.z,meta.shieldTop.y,0.84,meta.shieldCtrl||null); // bent to the body slope curve for cars/bakkies
 
   // --- Minibus / bus dressing ---
   if(spec.kind==='minibus'||spec.kind==='bus'){
     const stripeCol=spec.retro==='supert'?0xdfe6ee: spec.retro==='zola'?(spec.accent||0xdc2626): spec.retro==='siyaya'?0x9aa3ad:0xfacc15;
     const stripeH=spec.retro==='zola'?0.58:0.42;
     const winCount=L>6.3?5:4;
+    // Well-cut side glazing: front window is a trapezoid whose leading edge follows the A-pillar slope
+    const sideWinGeo=pts=>{ const cut=[];
+      for(let i=0;i<pts.length;i++){ const p=pts[i],pr=pts[(i-1+pts.length)%pts.length],nx=pts[(i+1)%pts.length];
+        const d1=Math.hypot(p[0]-pr[0],p[1]-pr[1])||1, d2=Math.hypot(nx[0]-p[0],nx[1]-p[1])||1, c=Math.min(0.09,d1*0.3,d2*0.3);
+        cut.push([p[0]+(pr[0]-p[0])/d1*c,p[1]+(pr[1]-p[1])/d1*c]); cut.push([p[0]+(nx[0]-p[0])/d2*c,p[1]+(nx[1]-p[1])/d2*c]); }
+      const cen=cut.reduce((a,p)=>[a[0]+p[0]/cut.length,a[1]+p[1]/cut.length],[0,0]);
+      const verts=[0,cen[1],cen[0]]; for(const p of cut) verts.push(0,p[1],p[0]);
+      const idx=[]; for(let i=1;i<=cut.length;i++) idx.push(0,1+(i%cut.length),i);
+      const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo; };
+    const winY0=1.31, winY1=1.93, winList=[];
+    if(meta?.shieldBase&&meta?.shieldTop){
+      const pzAt=y=>meta.shieldBase.z+(meta.shieldTop.z-meta.shieldBase.z)*((y-meta.shieldBase.y)/Math.max(0.1,meta.shieldTop.y-meta.shieldBase.y));
+      const fBot=pzAt(winY0)+0.14, fTop=pzAt(winY1)+0.14;
+      const fRearTop=fTop+Math.max(0.34,L*0.07), fRearBot=Math.min(fRearTop,fBot+0.85);
+      winList.push([[fBot,winY0],[fTop,winY1],[fRearTop,winY1],[fRearBot,winY0]]);
+      const bandStart=fRearTop+0.14, bandEnd=L*0.40, rem=Math.max(1,winCount-1), slot=(bandEnd-bandStart)/rem;
+      for(let i=0;i<rem;i++){ const cz=bandStart+slot*(i+0.5), hw2=slot*0.41;
+        winList.push([[cz-hw2,winY0],[cz-hw2,winY1],[cz+hw2,winY1],[cz+hw2,winY0]]); } }
     for(const s of [-1,1]){
       if(spec.retro!=='siyaya'){ const stripe=new THREE.Mesh(new RoundedBoxGeometry(0.07,stripeH,L*0.92,2,0.03),new THREE.MeshStandardMaterial({color:stripeCol,roughness:spec.retro==='supert'?0.3:0.4,metalness:spec.retro==='supert'?0.5:0.25,envMap,envMapIntensity:envMap?0.8:0})); stripe.position.set(s*(W/2+0.01),1.15,0); g.add(stripe); }
-      for(let i=0;i<winCount;i++){ const wz=-L*0.34+i*(L*0.68/Math.max(1,winCount-1));
-        const seal=new THREE.Mesh(new THREE.BoxGeometry(0.045,0.655,L*(0.62/winCount)+0.05),dark); seal.position.set(s*(W/2+0.018),1.62,wz); g.add(seal);
-        const win=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.615,L*(0.62/winCount)),glass); win.position.set(s*(W/2+0.042),1.62,wz); g.add(win); }
+      for(const pts of winList){
+        const cen=pts.reduce((a,p)=>[a[0]+p[0]/pts.length,a[1]+p[1]/pts.length],[0,0]);
+        const sealPts=pts.map(p=>[cen[0]+(p[0]-cen[0])*1.07+(p[0]>=cen[0]?0.02:-0.02),cen[1]+(p[1]-cen[1])*1.07+(p[1]>=cen[1]?0.02:-0.02)]);
+        const seal=new THREE.Mesh(sideWinGeo(sealPts),dark); seal.position.x=s*(W/2+0.028); g.add(seal);
+        const win=new THREE.Mesh(sideWinGeo(pts),glass); win.position.x=s*(W/2+0.045); g.add(win); }
       { const wr=(spec.kind==='bus'||L>6.3)?0.55:0.39;
         for(const az of [-L*0.32,L*0.32]){ const arch=new THREE.Mesh(new THREE.TorusGeometry(wr+0.07,0.055,6,14,Math.PI),dark); arch.position.set(s*(W/2+0.01),wr,az); arch.rotation.y=Math.PI/2; g.add(arch); } }
       { const hd=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.05,0.26),dark); hd.position.set(s*(W/2+0.06),1.3,-L*0.3); g.add(hd); // front door handle
