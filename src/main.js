@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment } from './world.js';
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
-import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp } from './logic.js';
+import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
 
@@ -846,21 +846,68 @@ function updatePlayer(dt){
     audio.setEngine(0,false,0);
   }
 }
+const MASS_BY_KIND={minibus:2.2,bus:4,truck:3.5,bakkie:1.8,car:1.2,police:1.3};
+function vehicleMass(spec){ return MASS_BY_KIND[spec?.kind]||1.2; }
+function playerOBB(){ const spec=VEHICLES[S.vehicle]; return {x:playerVehicle.position.x,z:playerVehicle.position.z,hw:spec.wid/2,hd:spec.len/2,rot:vehicleState.heading}; }
 function collideWorld(dt){
-  const p=playerVehicle.position; let hit=false;
-  for(const c of worldData.colliders){ const dx=p.x-c.x,dz=p.z-c.z; if(Math.abs(dx)<c.hw+1.6&&Math.abs(dz)<c.hd+1.6){
-    const pushX=c.hw+1.6-Math.abs(dx), pushZ=c.hd+1.6-Math.abs(dz);
-    if(pushX<pushZ) p.x+=Math.sign(dx||1)*pushX; else p.z+=Math.sign(dz||1)*pushZ;
-    hit=true; break; } }
-  // parked/rank meshes are near colliders approximated; traffic vehicles
-  if(!hit) for(const t of traffic){ if(t.mesh.position.distanceTo(p)<4.2){ const dx=p.x-t.pos.x,dz=p.z-t.pos.z,d=Math.hypot(dx,dz)||1; p.x+=dx/d*0.8; p.z+=dz/d*0.8; hit=true; break; } }
-  if(hit&&Math.abs(vehicleState.speed)>3&&elapsed>(collideWorld._cd||0)){ collideWorld._cd=elapsed+0.5;
-    const impact=Math.abs(vehicleState.speed); S.damage=clamp((S.damage||0)+impact*0.55,0,100);
-    stats.collisions++; vehicleState.speed*=-0.22; audio.beep(90,0.25,'sawtooth',0.25);
+  const p=playerVehicle.position;
+  const fx=-Math.sin(vehicleState.heading), fz=-Math.cos(vehicleState.heading);
+  let impactVn=0, hit=false;
+  const registerHit=(nx,nz,depth,otherMass=Infinity)=>{
+    // resolve penetration: push player out along -normal (normal points vehicle -> obstacle)
+    const share=otherMass===Infinity?1:(otherMass/(vehicleMass(VEHICLES[S.vehicle])+otherMass));
+    p.x-=nx*depth*share; p.z-=nz*depth*share;
+    const vn=(fx*vehicleState.speed)*nx+(fz*vehicleState.speed)*nz; // velocity toward obstacle
+    if(vn>impactVn) impactVn=vn;
+    hit=true; return share;
+  };
+  // Static world: oriented boxes (buildings/canopies) and circles (posts/poles/trunks)
+  for(let iter=0;iter<2;iter++){
+    let any=false;
+    for(const c of worldData.colliders){
+      const dx=c.x-p.x, dz=c.z-p.z;
+      if(c.circle){ if(Math.abs(dx)>6||Math.abs(dz)>6) continue;
+        const mtv=circleOBB(playerOBB(),c.x,c.z,c.r); if(mtv){ registerHit(mtv.nx,mtv.nz,mtv.depth); any=true; break; } }
+      else { const bound=Math.hypot(c.hw,c.hd)+5; if(Math.abs(dx)>bound||Math.abs(dz)>bound) continue;
+        const mtv=satOBB(playerOBB(),c); if(mtv){ registerHit(mtv.nx,mtv.nz,mtv.depth); any=true; break; } }
+    }
+    if(any) continue;
+    // Moving traffic: OBB vs OBB with mass-based push + impulse along the contact normal
+    const spec=VEHICLES[S.vehicle], pm=vehicleMass(spec);
+    for(const t of traffic){ const ts=t.mesh.userData.spec; if(!ts) continue;
+      const dx=t.pos.x-p.x, dz=t.pos.z-p.z; if(Math.abs(dx)>10||Math.abs(dz)>10) continue;
+      const obb={x:t.pos.x,z:t.pos.z,hw:ts.wid/2,hd:ts.len/2,rot:t.mesh.rotation.y};
+      const mtv=satOBB(playerOBB(),obb); if(!mtv) continue;
+      const tm=vehicleMass(ts); const share=tm/(pm+tm);
+      const tvx=Math.sin(t.heading)*t.speed, tvz=Math.cos(t.heading)*t.speed;
+      const relVn=((fx*vehicleState.speed)-tvx)*mtv.nx+((fz*vehicleState.speed)-tvz)*mtv.nz;
+      p.x-=mtv.nx*mtv.depth*share; p.z-=mtv.nz*mtv.depth*share;
+      t.pos.x+=mtv.nx*mtv.depth*(1-share); t.pos.z+=mtv.nz*mtv.depth*(1-share);
+      if(relVn>0){ vehicleState.speed-=relVn*(tm/(pm+tm))*1.35; t.speed+=relVn*(pm/(pm+tm))*0.7; if(relVn>impactVn) impactVn=relVn; }
+      hit=true; any=true; break;
+    }
+    if(!any) break;
+  }
+  // Pedestrians: soft push-out in vehicle space (they stagger aside, never clip through)
+  if(inVehicle){ const spec=VEHICLES[S.vehicle]; const h=vehicleState.heading, cs=Math.cos(h), sn=Math.sin(h);
+    for(const ped of peds){ const dx=ped.pos.x-p.x, dz=ped.pos.z-p.z; if(Math.abs(dx)>6||Math.abs(dz)>6) continue;
+      const lx=dx*cs-dz*sn, lz=dx*sn+dz*cs;
+      const hw=spec.wid/2+0.45, hd=spec.len/2+0.45;
+      if(Math.abs(lx)<hw&&Math.abs(lz)<hd){
+        const penX=hw-Math.abs(lx), penZ=hd-Math.abs(lz); let nlx=lx,nlz=lz;
+        if(penX<penZ) nlx=lx>=0?hw:-hw; else nlz=lz>=0?hd:-hd;
+        ped.pos.x=p.x+(nlx*cs+nlz*sn); ped.pos.z=p.z+(-nlx*sn+nlz*cs);
+        ped.pos.y=worldData.heightAt?worldData.heightAt(ped.pos.x,ped.pos.z):0;
+        ped.startle=1; ped.startleDir=Math.atan2(ped.pos.x-p.x,ped.pos.z-p.z); ped.target=null;
+        if(Math.abs(vehicleState.speed)>2.5&&elapsed>(collideWorld._pedCd||0)){ collideWorld._pedCd=elapsed+3; stats.collisions++; toast('Careful — you clipped a pedestrian! Slow down near people.'); if(shift) speech('Haibo! Watch the people!'); audio.beep(300,0.18,'square',0.14); }
+      } } }
+  if(hit&&impactVn>3&&elapsed>(collideWorld._cd||0)){ collideWorld._cd=elapsed+0.5;
+    const impact=impactVn; S.damage=clamp((S.damage||0)+impact*0.55,0,100);
+    stats.collisions++; vehicleState.speed-=impactVn*0.35; audio.beep(90,0.25,'sawtooth',0.25);
     hitStop=0.09; shakeAmp=Math.min(1.1,0.35+impact*0.02); flashHit(); vibrateGamepad(0.8,200);
     toast(`Collision! Damage ${Math.round(S.damage)}% — passengers are rattled. Repair at Garage/petrol.`);
     if(shift) speech('Haibo! Slow down, driver!');
-  } else if(hit){ vehicleState.speed*=0.4; }
+  } else if(hit){ vehicleState.speed*=0.55; }
 }
 
 function pollGamepad(){
@@ -1142,7 +1189,7 @@ function loop(now){
   const dtSim=dt*frameScale*gameSpeed; simElapsed+=dtSim;
   if(gameSpeed===0){ updateCamera(dt); renderer.render(scene,camera); return; } // world frozen at speed 0, camera still orbits
   pollGamepad();
-  updatePlayer(dt*frameScale);
+  try{ updatePlayer(dt*frameScale); }catch(err){ if(!loop._errLogged){ console.error('updatePlayer',err); loop._errLogged=true; } }
   // traffic AI
   const others=traffic;
   for(const t of traffic){ // police chase logic overrides cruise occasionally

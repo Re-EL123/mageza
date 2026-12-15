@@ -1,5 +1,5 @@
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
-import { shortestPath, seededRandom, dist } from './logic.js';
+import { shortestPath, seededRandom, dist, resolvePointOBB } from './logic.js';
 import { nearestRoadInfo } from './world.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
@@ -104,6 +104,10 @@ export class TrafficCar{
     this.heading += diff*Math.min(1,dt*3.2);
     this.pos.x += Math.sin(this.heading)*this.speed*dt; // heading defined so forward vector = (sin, cos) in xz; mesh rotation set accordingly
     this.pos.z += Math.cos(this.heading)*this.speed*dt;
+    // Buildings are solid for traffic too: resolve the centre out of any OBB entered
+    if(this.world.colliders){ const specO=this.mesh.userData.spec; const margin=specO?specO.len*0.3:1.5;
+      for(const c of this.world.colliders){ if(c.circle) continue; const dx=c.x-this.pos.x,dz=c.z-this.pos.z; const bound=Math.hypot(c.hw,c.hd)+margin+1; if(Math.abs(dx)>bound||Math.abs(dz)>bound) continue;
+        const rp=resolvePointOBB(this.pos.x,this.pos.z,c,margin); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.speed*=0.7; break; } } }
     const hAt=this.world.heightAt;
     if(hAt){ const fx=Math.sin(this.heading),fz=Math.cos(this.heading); const hC=hAt(this.pos.x,this.pos.z), hF=hAt(this.pos.x+fx*2.2,this.pos.z+fz*2.2), hB=hAt(this.pos.x-fx*2.2,this.pos.z-fz*2.2);
       this.pos.y=hC; this.mesh.rotation.x=Math.atan2(hF-hB,4.4)*0.8; this.mesh.rotation.z=clamp(-diff*Math.abs(this.speed)*0.004,-0.06,0.06); }
@@ -155,6 +159,9 @@ export class Pedestrian{
     this.heading=Math.atan2(dx,dz);
     this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
     this.mesh.rotation.y=this.heading;
+    // Buildings are solid for pedestrians too
+    if(this.world.colliders){ for(const c of this.world.colliders){ if(c.circle) continue; const dx=c.x-this.pos.x,dz=c.z-this.pos.z; const bound=Math.hypot(c.hw,c.hd)+1.5; if(Math.abs(dx)>bound||Math.abs(dz)>bound) continue;
+      const rp=resolvePointOBB(this.pos.x,this.pos.z,c,0.45); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.pos.y=this.world.heightAt?this.world.heightAt(rp.x,rp.z):0; break; } } }
     animatePerson(this.mesh,t,1);
   }
 }

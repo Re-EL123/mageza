@@ -179,10 +179,11 @@ npm run check
 Browser-tested by serving locally and driving a full shift (see `TESTING` notes in
 the delivery report). Headless hook: `window.__mageza.getState()` in DevTools.
 
-## Deploy (free tiers, ~5 minutes, needs your Cloudflare login)
-1. **Pages (frontend):** Cloudflare dashboard → Workers & Pages → Create → Pages →
-   Connect this Git repo (or `npx wrangler pages deploy . --project-name mageza`).
-   Build output = repo root. You get `https://mageza.pages.dev` (HTTPS, free).
+## Deploy
+- **Live now (GitHub Pages):** https://re-el123.github.io/mageza/ — Pages is enabled on
+  this repo from branch `main` (legacy branch build, no workflow file needed). Every push
+  to `main` rebuilds and deploys automatically (~1 minute). Requires the repo to be public.
+- **Alternative (Cloudflare Pages):** `npx wrangler pages deploy . --project-name mageza`.
 2. **Worker API (optional):**
    ```bash
    npx wrangler d1 create mageza-db   # paste database_id into wrangler.toml, uncomment bindings

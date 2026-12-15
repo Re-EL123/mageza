@@ -38,3 +38,52 @@ export function pathLengthKm(graph,path,scaleKmPerUnit=0.012){
   return d*scaleKmPerUnit;
 }
 export function seededRandom(seed){ let s=seed>>>0; return ()=>{ s=(s*1664525+1013904223)>>>0; return s/4294967296; }; }
+
+// --- Accurate collision maths: oriented boxes (OBB) via SAT, circles, point resolution ---
+// OBB: {x,z,hw,hd,rot} with hw = half-width along local X, hd = half-depth along local Z.
+// Local axes in world (three.js rotationY convention): X -> (cos, -sin), Z -> (sin, cos) in XZ.
+export function obbAxes(o){ const c=Math.cos(o.rot||0), s=Math.sin(o.rot||0); return [{x:c,z:-s},{x:s,z:c}]; }
+export function obbCorners(o){
+  const [ax,az]=obbAxes(o);
+  return [[1,1],[1,-1],[-1,-1],[-1,1]].map(([sx,sz])=>({x:o.x+ax.x*o.hw*sx+az.x*o.hd*sz, z:o.z+ax.z*o.hw*sx+az.z*o.hd*sz}));
+}
+function projRange(pts,axis){ let mn=Infinity,mx=-Infinity; for(const p of pts){ const d=p.x*axis.x+p.z*axis.z; if(d<mn)mn=d; if(d>mx)mx=d; } return [mn,mx]; }
+// Minimum translation to separate a from b; normal points from a toward b. Null if separated.
+export function satOBB(a,b){
+  const axes=[...obbAxes(a),...obbAxes(b)]; const ca=obbCorners(a), cb=obbCorners(b);
+  let best=Infinity, bestAxis=null;
+  for(const axis of axes){
+    const [a0,a1]=projRange(ca,axis), [b0,b1]=projRange(cb,axis);
+    const overlap=Math.min(a1,b1)-Math.max(a0,b0);
+    if(overlap<=0) return null;
+    if(overlap<best){ best=overlap; bestAxis=axis; }
+  }
+  const dx=b.x-a.x, dz=b.z-a.z; const sgn=(dx*bestAxis.x+dz*bestAxis.z)>=0?1:-1;
+  return {depth:best, nx:bestAxis.x*sgn, nz:bestAxis.z*sgn};
+}
+// Circle (a post/pole) vs OBB: returns MTV from the OBB toward the circle, or null.
+export function circleOBB(o,cx,cz,r){
+  const [ax,az]=obbAxes(o); const dx=cx-o.x, dz=cz-o.z;
+  const lx=dx*ax.x+dz*ax.z, lz=dx*az.x+dz*az.z;
+  const qx=Math.max(-o.hw,Math.min(o.hw,lx)), qz=Math.max(-o.hd,Math.min(o.hd,lz));
+  const wx=o.x+ax.x*qx+az.x*qz, wz=o.z+ax.z*qx+az.z*qz;
+  let nx=cx-wx, nz=cz-wz; const d=Math.hypot(nx,nz);
+  if(d>=r) return null;
+  if(d<1e-6){ // centre inside box: push along shallowest local axis
+    const px=o.hw-Math.abs(lx), pz=o.hd-Math.abs(lz);
+    if(px<pz){ const sgn=lx>=0?1:-1; return {depth:px+r, nx:ax.x*sgn, nz:ax.z*sgn}; }
+    const sgn=lz>=0?1:-1; return {depth:pz+r, nx:az.x*sgn, nz:az.z*sgn};
+  }
+  return {depth:r-d, nx:nx/d, nz:nz/d};
+}
+// Push a point out of an OBB (expanded by margin). Returns corrected {x,z} or null if clear.
+export function resolvePointOBB(x,z,o,margin=0.4){
+  const [ax,az]=obbAxes(o); const dx=x-o.x, dz=z-o.z;
+  const lx=dx*ax.x+dz*ax.z, lz=dx*az.x+dz*az.z;
+  const hw=o.hw+margin, hd=o.hd+margin;
+  if(Math.abs(lx)>=hw||Math.abs(lz)>=hd) return null;
+  const px=hw-Math.abs(lx), pz=hd-Math.abs(lz);
+  let nlx=lx, nlz=lz;
+  if(px<pz) nlx=(lx>=0?hw:-hw); else nlz=(lz>=0?hd:-hd);
+  return {x:o.x+ax.x*nlx+az.x*nlz, z:o.z+ax.z*nlx+az.z*nlz};
+}

@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm } from '../src/logic.js';
+import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight } from '../src/world.js';
 
 // Graph: all named Gauteng places reachable
@@ -25,4 +25,13 @@ assert.strictEqual(Object.keys(PLACES).length,17); // 13 Gauteng + 4 KwaZulu-Nat
 assert(Math.abs(flattenedHeight(100,0,graph,edges))<0.6,'terrain flat on road corridor');
 assert(Math.abs(rawTerrainHeight(430,-1180))>6,'Magaliesberg ridge raises terrain north of Pretoria');
 assert(Number.isFinite(flattenedHeight(-720,620,graph,edges)),'gravel spur height finite');
+// Collision maths (SAT OBB / circle / point resolution)
+{ const a={x:0,z:0,hw:2,hd:2,rot:0};
+  const hit=satOBB(a,{x:3,z:0,hw:2,hd:2,rot:0}); assert(hit&&Math.abs(hit.depth-1)<1e-9&&hit.nx>0.99,'SAT axis overlap depth/normal');
+  assert.strictEqual(satOBB(a,{x:6,z:0,hw:2,hd:2,rot:0}),null,'SAT separated returns null');
+  const rot=satOBB({x:0,z:0,hw:1,hd:3,rot:0},{x:0,z:3.4,hw:1,hd:1,rot:Math.PI/4}); assert(rot&&rot.depth>0&&rot.depth<2,'SAT rotated overlap');
+  const circ=circleOBB(a,3,0,1.5); assert(circ&&Math.abs(circ.depth-0.5)<1e-9&&circ.nx>0.99,'circle vs OBB depth');
+  assert.strictEqual(circleOBB(a,6,0,1),null,'circle clear of OBB');
+  const rp=resolvePointOBB(0.5,0,a,0.4); assert(rp&&Math.abs(rp.x-2.4)<1e-9,'point pushed out of OBB');
+  assert.strictEqual(resolvePointOBB(9,9,a),null,'point clear of OBB'); }
 console.log('ALL LOGIC TESTS PASSED');
