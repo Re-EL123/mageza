@@ -1,5 +1,7 @@
 # MAGEZA  — South African Taxi Simulator
 
+**▶ Play live: https://re-el123.github.io/mageza/** (GitHub Pages, auto-deploys from `main` on every push)
+
 A playable, browser-based 3D open-world taxi driving game set in a compressed-scale
 **Gauteng** built from real place geography: Katlehong, Germiston, Johannesburg CBD,
 Soweto, Tembisa, Alexandra, Sandton, Pretoria, Benoni, Boksburg, Kempton Park,
