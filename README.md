@@ -67,6 +67,21 @@ rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana,
 - **Weather:** storm clouds lower/darken in rain, wet-road sheen, lightning + thunder
   (procedural audio), bigger rain streaks, dust plumes on gravel/dirt.
 
+## Blender/BlendRelay asset pipeline (v1.8)
+A detailed **hero Toyota Quantum + taxi-rank diorama** was modelled in Blender 4.5 through
+the [BlendRelay MCP](https://github.com/shefq/blendrelay-mcp) (`execute_blender_python`):
+extruded/bevelled body profile, tinted glass, torus tyres with spoke rims, bullbar, grille
+slats, mirrors, roof TAXI sign, LED destination board, interior (dash, RHD wheel, seat rows),
+rank canopy/bench/cones/signage/people, PBR materials and sun/sky lighting. Outputs in repo:
+`assets/quantum-hero.glb` (1.3 MB, no textures to embed), `assets/hero-rank.png` (Cycles
+reference render, now the **main-menu artwork**), `assets-src/quantum-rank.blend` +
+`assets-src/build_quantum.py` (the exact MCP modelling script — re-run it in any Blender
+4.5+ via BlendRelay to regenerate). In-game the hero taxi is parked at the Johannesburg CBD
+rank with an oriented collider and inspector entry. OpenCode MCP config is in
+`.opencode/opencode.jsonc` (repo) / `~/.config/opencode/opencode.jsonc` (global):
+`blendrelay` → `uvx blendrelay-mcp mcp`; keep Blender open with the BlendRelay add-on
+connected (`blendrelay.refresh`) for the agent tools to reach the scene.
+
 ## Career core loop & KwaZulu-Natal (v1.7)
 You now **start with very little**: no taxi of your own — you drive a rented Quantum at
 **R180/shift** (deducted at shift start) until you buy your first minibus, which triggers a

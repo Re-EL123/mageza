@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "blendrelay": {
+        "type": "local",
+        "command": ["uvx", "blendrelay-mcp", "mcp"]
+      }
+    }
+  }
+}

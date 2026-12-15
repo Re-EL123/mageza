@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment } from './world.js';
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
@@ -604,6 +605,19 @@ async function buildGame(){
   for(const tv of worldData.taverns||[]){ const fx=Math.sin(tv.ry),fz=Math.cos(tv.ry),px=Math.cos(tv.ry),pz=-Math.sin(tv.ry);
     for(let i=0;i<5;i++){ const p=makePerson(THREE,Math.floor(Math.random()*99999)); const of=5.8+Math.random()*3.4, ox=Math.random()*10-5;
       p.position.set(tv.x+fx*of+px*ox,worldData.heightAt(tv.x+fx*of+px*ox,tv.z+fz*of+pz*ox),tv.z+fz*of+pz*ox); p.rotation.y=tv.ry+(Math.random()*1.4-0.7); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'At '+tv.name); } }
+  // Hero taxi: Blender/BlendRelay-modelled Quantum showcased at the Joburg CBD rank
+  try{ const gltf=await new GLTFLoader().loadAsync('assets/quantum-hero.glb'); const hero=gltf.scene;
+    const jr=worldData.ranks.find(r=>r.placeId==='joburg');
+    hero.position.set(jr.x+17,(jr.y||0),jr.z+11); hero.rotation.y=Math.PI/2+0.35;
+    hero.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
+    scene.add(hero);
+    const hb=new THREE.Box3().setFromObject(hero); const hsize=new THREE.Vector3(); hb.getSize(hsize);
+    worldData.colliders.push({x:hero.position.x,z:hero.position.z,hw:hsize.z/2,hd:hsize.x/2,rot:hero.rotation.y+Math.PI/2});
+    registerInspectable(hero,()=>({title:'Toyota Quantum — Hero Taxi',short:'BlendRelay showcase minibus • Mageza United',
+      rows:[['Model','Toyota Quantum (Blender-built)'],['Seats','15'],['Operator','Mageza United • QB-07'],['Length',hsize.x.toFixed(1)+' m']],
+      note:'Detailed hero taxi modelled in Blender via BlendRelay MCP; its render is the menu artwork. Your drivable fleet is the procedural one in the Garage.',gpsPlaceId:'joburg',focusObj:hero}));
+    logDispatch('Hero Quantum loaded at Joburg rank','good');
+  }catch(err){ console.error('hero glb',err); }
   // Demand sprites (diegetic floating indicators, shown with the Demand overlay)
   for(const rank of worldData.ranks){ const place=PLACES[rank.placeId]; const cv=document.createElement('canvas'); cv.width=256; cv.height=96;
     const tex=new THREE.CanvasTexture(cv); tex.colorSpace=THREE.SRGBColorSpace;

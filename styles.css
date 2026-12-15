@@ -3,7 +3,7 @@
 #vignette{pointer-events:none;position:absolute;inset:0;box-shadow:inset 0 0 140px rgba(0,0,0,.28)}
 .hidden{display:none!important}
 .screen{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-start;z-index:20}
-.menu-bg{position:absolute;inset:0;background:linear-gradient(100deg,rgba(4,20,10,.88) 0%,rgba(4,20,10,.55) 55%,rgba(0,0,0,.15));}
+.menu-bg{position:absolute;inset:0;background:linear-gradient(100deg,rgba(4,20,10,.9) 0%,rgba(4,20,10,.52) 55%,rgba(0,0,0,.12)),url('assets/hero-rank.png') center 35%/cover no-repeat #0a1410;}
 .menu-panel{position:relative;margin-left:5vw;max-width:560px;padding:28px}
 .badge{display:inline-block;background:#facc15;color:#111827;font-weight:900;letter-spacing:.12em;padding:7px 12px;border-radius:999px;font-size:12px}
 h1{font-size:110px;line-height:.9;margin:14px 0 6px;font-weight:950;letter-spacing:-.04em;text-shadow:0 8px 40px #000}
