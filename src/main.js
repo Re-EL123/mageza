@@ -633,6 +633,7 @@ async function buildGame(){
   await loadHeroGLB('assets/hero-sedan.glb',24,-438,0.15,'Toyota Corolla — Hero Sedan','Blender-modelled sedan (BlendRelay MCP) parked in Sandton. Your drivable Corollas are in the Garage.','sandton');
   await loadHeroGLB('assets/hero-bakkie.glb',-518,638,-0.4,'Toyota Hilux — Hero Bakkie','Blender-modelled double-cab bakkie on the gravel spur. Bullbar, bed liner and all.','katlehong');
   await loadHeroGLB('assets/hero-sprinter.glb',-524,-34,Math.PI/2+0.3,'Mercedes-Benz Sprinter 22 — Hero','Blender-modelled 22-seater at the Soweto rank. Long-distance workhorse.','soweto');
+  await loadHeroGLB('assets/hiace-hero.glb',322,-606,0.9,'Toyota HiAce Minibus — White Hero','Original Blender rebuild (BlendRelay MCP) matching the reference spec: plain white, steel wheels, Ses\'fikile board. The Meshy original was Pro-gated and 1.47M faces; this is the game-ready version.','tembisa');
   try{ const mall=(worldData.pois||[]).find(p=>p.name==='Northgate Mall');
     if(mall){ const rs=await new GLTFLoader().loadAsync('assets/rank-set.glb').then(g=>g.scene);
       const rx=mall.x+30, rz2=mall.z+30, rrot=2.2;
