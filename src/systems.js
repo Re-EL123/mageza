@@ -71,7 +71,7 @@ export class TrafficCar{
   setPos(x,z){ this.pos.set(x,0,z); }
   pickRoute(fromNode){
     const ids=Object.keys(this.world.graph); const dest=ids[Math.floor(Math.random()*ids.length)];
-    this.path=shortestPath(this.world.graph,this.world.edges,fromNode,dest); this.pathIdx=1;
+    this.path=shortestPath(this.world.graph,this.world.edges,fromNode,dest); this.pathIdx=1; this._wpFor=-1;
   }
   update(dt,ctx){
     // ctx: {trafficLights, playerPos, others:[{x,z}], time}
@@ -206,7 +206,7 @@ export class Bicycle{
     this.nodesF=[...new Set(this.edgesF.flat())];
     this.path=[]; this.pathIdx=0; this.pickPath(nearestNodeFor(world,x,z));
   }
-  pickPath(from){ const dest=this.nodesF[Math.floor(Math.random()*this.nodesF.length)]; this.path=shortestPath(this.world.graph,this.edgesF,from,dest); this.pathIdx=1; }
+  pickPath(from){ const dest=this.nodesF[Math.floor(Math.random()*this.nodesF.length)]; this.path=shortestPath(this.world.graph,this.edgesF,from,dest); this.pathIdx=1; this._wpFor=-1; }
   update(dt,t){
     if(this.pathIdx>=this.path.length) this.pickPath(nearestNodeFor(this.world,this.pos.x,this.pos.z));
     const node=this.world.graph[this.path[this.pathIdx]]; if(!node) return;

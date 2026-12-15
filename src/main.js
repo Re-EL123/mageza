@@ -1290,7 +1290,7 @@ function loop(now){
   for(const t of traffic){ // police chase logic overrides cruise occasionally
     const isPolice=policeCars.includes(t);
     if(isPolice){ const dP=Math.hypot(playerVehicle.position.x-t.pos.x,playerVehicle.position.z-t.pos.z);
-      if(dP<170&&Math.abs(vehicleState.speed)*3>speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z)+15){ t.cruise=34; if(Math.random()<dt*0.5){ const nn=nearestNodeFor(world,playerVehicle.position.x,playerVehicle.position.z); t.path=shortestPath(world.graph,world.edges,nearestNodeFor(world,t.pos.x,t.pos.z),nn); t.pathIdx=1; } }
+      if(dP<170&&Math.abs(vehicleState.speed)*3>speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z)+15){ t.cruise=34; if(Math.random()<dt*0.5){ const nn=nearestNodeFor(world,playerVehicle.position.x,playerVehicle.position.z); t.path=shortestPath(world.graph,world.edges,nearestNodeFor(world,t.pos.x,t.pos.z),nn); t.pathIdx=1; t._wpFor=-1; } }
       else t.cruise=20;
     }
     t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,others:traffic,time:simElapsed,night:(clock<6||clock>18.2),horn:hornEvent,onHonkBack:()=>{ if(simElapsed-lastHonkBack>2){ lastHonkBack=simElapsed; audio.beep(410,0.16,'square',0.07); } }});

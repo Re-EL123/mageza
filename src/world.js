@@ -234,7 +234,7 @@ export function buildWorld(THREE, scene){
   asphaltTex.wrapS=asphaltTex.wrapT=THREE.RepeatWrapping;
   const uv=[];
   const roadWidthFor=(em,type)=> em.freeway?(em.cls[0]==='N'?22:19) : (em.cls||'').startsWith('R')?15 : (em.cls||'').startsWith('M')?14 : type==='gravel'?9:12;
-  const cConcrete=new THREE.Color(0xb9bdc0);
+  const cConcrete=new THREE.Color(0xb9bdc0), cSkirt=new THREE.Color(0x4c4f53), cShoulder=new THREE.Color(0x97906f);
   for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue;
     const ekey=[a,b].sort().join('|'); const type=surface[ekey]; const em=meta[ekey]||{}; const cls=em.cls||'local';
     let hsh=0; for(const ch of ekey){ hsh^=ch.charCodeAt(0); hsh=Math.imul(hsh,16777619)>>>0; }
@@ -242,39 +242,68 @@ export function buildWorld(THREE, scene){
     const concrete=em.freeway&&(hsh%3===0);
     const cBase= type==='gravel'?cGravel: concrete?cConcrete: type==='highway'?cHighway:cAsphalt;
     const pts=curves[ekey].pts;
+    // Step points along the spline, then smooth centreline heights (kills lumpiness on slopes)
+    const stepPts=[];
+    for(let si=0;si<pts.length-1;si++){ const P0=pts[si],P1=pts[si+1]; const segLen=Math.hypot(P1.x-P0.x,P1.z-P0.z)||1;
+      const steps=Math.max(1,Math.round(segLen/18));
+      for(let k2=0;k2<steps;k2++){ const tt=k2/steps; stepPts.push({x:P0.x+(P1.x-P0.x)*tt,z:P0.z+(P1.z-P0.z)*tt}); } }
+    stepPts.push({x:pts[pts.length-1].x,z:pts[pts.length-1].z});
+    const rawH=stepPts.map(q=>heightAt(q.x,q.z));
+    const smH=rawH.map((_,i)=>{ let s=0,wt=0; for(let k=-2;k<=2;k++){ const j=Math.max(0,Math.min(rawH.length-1,i+k)); const wgt=3-Math.abs(k); s+=rawH[j]*wgt; wt+=wgt; } return s/wt; });
     let cum=0;
-    for(let si=0;si<pts.length-1;si++){ const P0=pts[si],P1=pts[si+1];
-      const dx=P1.x-P0.x,dz=P1.z-P0.z,segLen=Math.hypot(dx,dz)||1,ux=dx/segLen,uz=dz/segLen,nx=-uz,nz=ux;
-      const steps=Math.max(1,Math.round(segLen/18)), stepLen=segLen/steps;
-      for(let k2=0;k2<steps;k2++){ const t0=k2/steps,t1=(k2+1)/steps;
-        const p0={x:P0.x+dx*t0,z:P0.z+dz*t0}, p1={x:P0.x+dx*t1,z:P0.z+dz*t1};
-        const y0=heightAt(p0.x,p0.z)+0.09, y1=heightAt(p1.x,p1.z)+0.09;
-        pos.push(p0.x+nx*w/2,y0,p0.z+nz*w/2, p0.x-nx*w/2,y0,p0.z-nz*w/2, p1.x+nx*w/2,y1,p1.z+nz*w/2, p1.x-nx*w/2,y1,p1.z-nz*w/2);
-        uv.push(0,cum/14, 1,cum/14, 0,(cum+stepLen)/14, 1,(cum+stepLen)/14);
-        for(let k=0;k<4;k++) col.push(cBase.r,cBase.g,cBase.b);
-        idx.push(vi,vi+1,vi+2, vi+1,vi+3,vi+2); vi+=4;
-        const strip=(off,hw,yy,colr)=>{ linePos.push(p0.x+nx*(off-hw),yy,p0.z+nz*(off-hw), p0.x+nx*(off+hw),yy,p0.z+nz*(off+hw), p1.x+nx*(off-hw),yy+(y1-y0),p1.z+nz*(off-hw), p1.x+nx*(off+hw),yy+(y1-y0),p1.z+nz*(off+hw));
-          for(let k=0;k<4;k++) lineCol.push(colr.r,colr.g,colr.b); lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; };
-        const dashOn=Math.floor(cum/22)%2===0;
-        if(em.freeway){
-          strip(0,1.2,y0+0.17,cMedian);
-          if(dashOn){ const mx=(p0.x+p1.x)/2,mz=(p0.z+p1.z)/2,ll=Math.min(9,stepLen*0.45);
-            for(const sd of [-1,1]){ linePos.push(mx+nx*(sd*3.6-0.3),y0+0.13,mz+nz*(sd*3.6-0.3), mx+nx*(sd*3.6+0.3),y0+0.13,mz+nz*(sd*3.6+0.3), mx+ux*ll+nx*(sd*3.6-0.3),y0+0.13,mz+uz*ll+nz*(sd*3.6-0.3), mx+ux*ll+nx*(sd*3.6+0.3),y0+0.13,mz+uz*ll+nz*(sd*3.6+0.3));
-              for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b); lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; } }
-        } else if(cls.startsWith('R')){
-          strip(-0.32,0.11,y0+0.12,cYellow); strip(0.32,0.11,y0+0.12,cYellow);
-        } else if(type==='gravel'){
-          strip(-1.7,0.55,y0+0.1,cTrack); strip(1.7,0.55,y0+0.1,cTrack);
-        } else if(dashOn){ const mx=(p0.x+p1.x)/2,mz=(p0.z+p1.z)/2,lw=0.35,ll=Math.min(9,stepLen*0.45);
-          linePos.push(mx+nx*lw,y0+0.13,mz+nz*lw, mx-nx*lw,y0+0.13,mz-nz*lw, mx+ux*ll+nx*lw,y0+0.13,mz+uz*ll+nz*lw, mx+ux*ll-nx*lw,y0+0.13,mz+uz*ll-nz*lw);
-          for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b);
-          lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; }
-        if(type!=='gravel'){ for(const sd of [-1,1]){ const eo=sd*(w/2-0.85);
-          linePos.push(p0.x+nx*(eo-0.17),y0+0.035,p0.z+nz*(eo-0.17), p0.x+nx*(eo+0.17),y0+0.035,p0.z+nz*(eo+0.17), p1.x+nx*(eo-0.17),y1+0.035,p1.z+nz*(eo-0.17), p1.x+nx*(eo+0.17),y1+0.035,p1.z+nz*(eo+0.17));
-          for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b);
-          lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; } }
-        cum+=stepLen;
+    for(let si2=0;si2<stepPts.length-1;si2++){
+      const p0=stepPts[si2], p1=stepPts[si2+1];
+      const dx=p1.x-p0.x,dz=p1.z-p0.z,segLen=Math.hypot(dx,dz)||1,ux=dx/segLen,uz=dz/segLen,nx=-uz,nz=ux;
+      const y0=smH[si2]+0.09, y1=smH[si2+1]+0.09;
+      // Crowned cross-section: 4 verts across (edge, -0.18w, +0.18w, edge) with centre raised
+      const offs=[-w/2,-w*0.18,w*0.18,w/2], crown=[0,0.055,0.055,0], us=[0,0.32,0.68,1];
+      const baseVi=vi;
+      for(let ci=0;ci<4;ci++){
+        pos.push(p0.x+nx*offs[ci],y0+crown[ci],p0.z+nz*offs[ci]);
+        pos.push(p1.x+nx*offs[ci],y1+crown[ci],p1.z+nz*offs[ci]);
+        uv.push(us[ci],cum/14, us[ci],(cum+segLen)/14);
+        for(let k=0;k<2;k++) col.push(cBase.r,cBase.g,cBase.b);
       }
+      for(let ci=0;ci<3;ci++){ const v0=baseVi+ci*2, v1=baseVi+ci*2+1, v2=baseVi+ci*2+2, v3=baseVi+ci*2+3;
+        idx.push(v0,v2,v1, v2,v3,v1); }
+      vi+=8;
+      // Skirt: edge thickness dropping 0.16 below the surface (both sides)
+      for(const sd of [-1,1]){ const eo=sd*w/2; const sv=vi;
+        pos.push(p0.x+nx*eo,y0,p0.z+nz*eo, p0.x+nx*eo,y0-0.16,p0.z+nz*eo, p1.x+nx*eo,y1,p1.z+nz*eo, p1.x+nx*eo,y1-0.16,p1.z+nz*eo);
+        uv.push(sd<0?0:1,cum/14, sd<0?0:1,cum/14, sd<0?0:1,(cum+segLen)/14, sd<0?0:1,(cum+segLen)/14);
+        for(let k=0;k<4;k++) col.push(cSkirt.r,cSkirt.g,cSkirt.b);
+        if(sd>0) idx.push(sv,sv+2,sv+1, sv+2,sv+3,sv+1); else idx.push(sv,sv+1,sv+2, sv+2,sv+1,sv+3);
+        vi+=4; }
+      // Shoulder: blended dirt/gravel strip falling to terrain height at the outer edge
+      for(const sd of [-1,1]){ const eo=sd*w/2, oo=sd*(w/2+1.7); const sv=vi;
+        const oy0=heightAt(p0.x+nx*oo,p0.z+nz*oo)+0.03, oy1=heightAt(p1.x+nx*oo,p1.z+nz*oo)+0.03;
+        pos.push(p0.x+nx*eo,y0,p0.z+nz*eo, p0.x+nx*oo,oy0,p0.z+nz*oo, p1.x+nx*eo,y1,p1.z+nz*eo, p1.x+nx*oo,oy1,p1.z+nz*oo);
+        uv.push(sd<0?0:1,cum/14, sd<0?0:1,cum/14, sd<0?0:1,(cum+segLen)/14, sd<0?0:1,(cum+segLen)/14);
+        for(let k=0;k<4;k++) col.push(cShoulder.r,cShoulder.g,cShoulder.b);
+        if(sd>0) idx.push(sv,sv+2,sv+1, sv+2,sv+3,sv+1); else idx.push(sv,sv+1,sv+2, sv+2,sv+1,sv+3);
+        vi+=4; }
+      // markings by route class
+      const strip=(off,hw,yy,colr)=>{ linePos.push(p0.x+nx*(off-hw),yy,p0.z+nz*(off-hw), p0.x+nx*(off+hw),yy,p0.z+nz*(off+hw), p1.x+nx*(off-hw),yy+(y1-y0),p1.z+nz*(off-hw), p1.x+nx*(off+hw),yy+(y1-y0),p1.z+nz*(off+hw));
+        for(let k=0;k<4;k++) lineCol.push(colr.r,colr.g,colr.b); lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; };
+      const dashOn=Math.floor(cum/22)%2===0;
+      if(em.freeway){
+        strip(0,1.2,y0+0.17,cMedian);
+        if(dashOn){ const mx=(p0.x+p1.x)/2,mz=(p0.z+p1.z)/2,ll=Math.min(9,segLen*0.45);
+          for(const sd of [-1,1]){ linePos.push(mx+nx*(sd*3.6-0.3),y0+0.16,mz+nz*(sd*3.6-0.3), mx+nx*(sd*3.6+0.3),y0+0.16,mz+nz*(sd*3.6+0.3), mx+ux*ll+nx*(sd*3.6-0.3),y0+0.16,mz+uz*ll+nz*(sd*3.6-0.3), mx+ux*ll+nx*(sd*3.6+0.3),y0+0.16,mz+uz*ll+nz*(sd*3.6+0.3));
+            for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b); lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; } }
+      } else if(cls.startsWith('R')){
+        strip(-0.32,0.11,y0+0.15,cYellow); strip(0.32,0.11,y0+0.15,cYellow);
+      } else if(type==='gravel'){
+        strip(-1.7,0.55,y0+0.13,cTrack); strip(1.7,0.55,y0+0.13,cTrack);
+      } else if(dashOn){ const mx=(p0.x+p1.x)/2,mz=(p0.z+p1.z)/2,lw=0.35,ll=Math.min(9,segLen*0.45);
+        linePos.push(mx+nx*lw,y0+0.16,mz+nz*lw, mx-nx*lw,y0+0.16,mz-nz*lw, mx+ux*ll+nx*lw,y0+0.16,mz+uz*ll+nz*lw, mx+ux*ll-nx*lw,y0+0.16,mz+uz*ll-nz*lw);
+        for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b);
+        lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; }
+      if(type!=='gravel'){ for(const sd of [-1,1]){ const eo=sd*(w/2-0.85);
+        linePos.push(p0.x+nx*(eo-0.17),y0+0.07,p0.z+nz*(eo-0.17), p0.x+nx*(eo+0.17),y0+0.07,p0.z+nz*(eo+0.17), p1.x+nx*(eo-0.17),y1+0.07,p1.z+nz*(eo-0.17), p1.x+nx*(eo+0.17),y1+0.07,p1.z+nz*(eo+0.17));
+        for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b);
+        lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; } }
+      cum+=segLen;
     }
   }
   const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(col,3)); roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); roadGeo.setIndex(idx); roadGeo.computeVertexNormals();
@@ -300,7 +329,7 @@ export function buildWorld(THREE, scene){
           studPts.push({x:cx+nx*1.35,z:cz+nz*1.35}); studPts.push({x:cx-nx*1.35,z:cz-nz*1.35}); }
         cum+=dl; } }
     const studMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(0.09,6,5),new THREE.MeshBasicMaterial({color:0xdfe9f5}),Math.max(1,studPts.length));
-    studPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.24,pt.z); dummyI.scale.set(1,0.6,1); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); studMesh.setMatrixAt(i,dummyI.matrix); });
+    studPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.31,pt.z); dummyI.scale.set(1,0.6,1); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); studMesh.setMatrixAt(i,dummyI.matrix); });
     scene.add(studMesh); }
   worldBits.potholes=[];
   { const potPts=[];
@@ -315,11 +344,44 @@ export function buildWorld(THREE, scene){
         potPts.push({x:wx,z:wz,r:wr}); worldBits.potholes.push({x:wx,z:wz,r:wr}); } }
     const potGeo=new THREE.CircleGeometry(1,14); potGeo.rotateX(-Math.PI/2);
     const potMesh=new THREE.InstancedMesh(potGeo,new THREE.MeshBasicMaterial({color:0x101215}),Math.max(1,potPts.length));
-    potPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.115,pt.z); dummyI.scale.set(pt.r,1,pt.r); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); potMesh.setMatrixAt(i,dummyI.matrix); });
+    potPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.175,pt.z); dummyI.scale.set(pt.r,1,pt.r); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); potMesh.setMatrixAt(i,dummyI.matrix); });
     scene.add(potMesh); }
 
+  // River + N2 bridge (spline road crosses water on a parapet deck with pillars)
+  { const riverPts=[{x:760,z:1150},{x:830,z:1250},{x:900,z:1330},{x:980,z:1420},{x:1080,z:1500}];
+    const rPos=[],rIdx=[]; let rvi=0;
+    for(let i=0;i<riverPts.length-1;i++){ const A=riverPts[i],B=riverPts[i+1]; const dl=Math.hypot(B.x-A.x,B.z-A.z)||1, ux=(B.x-A.x)/dl,uz=(B.z-A.z)/dl,nx=-uz,nz=ux;
+      const steps=Math.max(2,Math.round(dl/20));
+      for(let k=0;k<steps;k++){ const t0=k/steps,t1=(k+1)/steps;
+        const p0={x:A.x+(B.x-A.x)*t0,z:A.z+(B.z-A.z)*t0}, p1={x:A.x+(B.x-A.x)*t1,z:A.z+(B.z-A.z)*t1};
+        const hw2=6.5;
+        rPos.push(p0.x+nx*hw2,heightAt(p0.x+nx*hw2,p0.z+nz*hw2)-0.45,p0.z+nz*hw2, p0.x-nx*hw2,heightAt(p0.x-nx*hw2,p0.z-nz*hw2)-0.45,p0.z-nz*hw2,
+                  p1.x+nx*hw2,heightAt(p1.x+nx*hw2,p1.z+nz*hw2)-0.45,p1.z+nz*hw2, p1.x-nx*hw2,heightAt(p1.x-nx*hw2,p1.z-nz*hw2)-0.45,p1.z-nz*hw2);
+        rIdx.push(rvi,rvi+2,rvi+1, rvi+2,rvi+3,rvi+1); rvi+=4; } }
+    const rGeo=new THREE.BufferGeometry(); rGeo.setAttribute('position',new THREE.Float32BufferAttribute(rPos,3)); rGeo.setIndex(rIdx); rGeo.computeVertexNormals();
+    const river=new THREE.Mesh(rGeo,new THREE.MeshStandardMaterial({color:0x2b6cb0,roughness:0.14,metalness:0.05,side:THREE.DoubleSide}));
+    river.receiveShadow=true; scene.add(river);
+    // Bridge parapets + pillars where the N2 (durban->empangeni) crosses the river
+    const ekB=['durban','empangeni'].sort().join('|'); const bpts=curves[ekB].pts;
+    const concMat=new THREE.MeshStandardMaterial({color:0xa8adb0,roughness:0.85});
+    const riverC={x:900,z:1330};
+    for(let si=0;si<bpts.length-1;si++){ const P0=bpts[si],P1=bpts[si+1]; const dl=Math.hypot(P1.x-P0.x,P1.z-P0.z)||1, ux=(P1.x-P0.x)/dl,uz=(P1.z-P0.z)/dl,nx=-uz,nz=ux;
+      const steps=Math.max(1,Math.round(dl/18));
+      for(let k=0;k<steps;k++){ const tt=(k+0.5)/steps; const mx=P0.x+(P1.x-P0.x)*tt, mz=P0.z+(P1.z-P0.z)*tt;
+        if(Math.hypot(mx-riverC.x,mz-riverC.z)>34) continue;
+        const segLen=dl/steps, yaw=Math.atan2(-uz,ux);
+        for(const sd of [-1,1]){ const px=mx+nx*sd*10.4, pz=mz+nz*sd*10.4;
+          const par=new THREE.Mesh(new THREE.BoxGeometry(segLen+0.5,0.95,0.4),concMat);
+          par.position.set(px,heightAt(mx,mz)+0.6,pz); par.rotation.y=yaw; par.castShadow=true; par.receiveShadow=true; scene.add(par);
+          worldBits.colliders.push({x:px,z:pz,hw:0.2,hd:segLen/2,rot:yaw+Math.PI/2}); } } }
+    for(const along of [-9,9]){ const px=riverC.x+along*0.8, pz=riverC.z+along*0.35;
+      const pil=new THREE.Mesh(new THREE.CylinderGeometry(1.15,1.35,3.6,12),concMat);
+      pil.position.set(px,heightAt(px,pz)-1.4,pz); pil.castShadow=true; scene.add(pil);
+      worldBits.colliders.push({circle:true,x:px,z:pz,r:1.3}); }
+    worldBits.bridge=riverC;
+  }
   // --- Buildings: instanced, district-aware, kept off roads ---
-  const colliders=[];
+  const colliders=worldBits.colliders;
   const addColliders=(x,z,w,d,rot=0)=>colliders.push({x,z,hw:w/2,hd:d/2,rot});
   const addCircleCollider=(x,z,r)=>colliders.push({circle:true,x,z,r});
   const dummy=new THREE.Object3D();
@@ -689,7 +751,7 @@ export function buildWorld(THREE, scene){
       } }
     const markMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,0.03,1),new THREE.MeshBasicMaterial({color:0xe8eaec}),Math.max(1,marks.length));
     const dummyM=new THREE.Object3D();
-    marks.forEach((mk,i)=>{ dummyM.position.set(mk.x,heightAt(mk.x,mk.z)+0.14,mk.z); dummyM.rotation.set(0,mk.yaw,0); dummyM.scale.set(mk.w,1,mk.len); dummyM.updateMatrix(); markMesh.setMatrixAt(i,dummyM.matrix); });
+    marks.forEach((mk,i)=>{ dummyM.position.set(mk.x,heightAt(mk.x,mk.z)+0.18,mk.z); dummyM.rotation.set(0,mk.yaw,0); dummyM.scale.set(mk.w,1,mk.len); dummyM.updateMatrix(); markMesh.setMatrixAt(i,dummyM.matrix); });
     scene.add(markMesh); }
   // Speed camera poles on highway
   worldBits.cameras=[{x:-180,z:-260,limitKmh:100},{x:180,z:-760,limitKmh:100},{x:-470,z:120,limitKmh:80}];
