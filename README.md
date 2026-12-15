@@ -65,6 +65,19 @@ rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana,
 - **Weather:** storm clouds lower/darken in rain, wet-road sheen, lightning + thunder
   (procedural audio), bigger rain streaks, dust plumes on gravel/dirt.
 
+## Road classification & roadside furniture (v1.6)
+Every edge carries a South African route class used for rendering, speed limits and rules:
+**N-routes** (N1 Ben Schoeman/Western Bypass, N3, N12, N7 — freeways w/ concrete median,
+lane dashes, 120 limit), **M-routes** (M1/M2 freeways 100, M5/M11/M17 arterials),
+**R-routes** (R21, R29, R101, R512, R59, R28 — double-yellow centres, 100 rural/80 urban),
+local streets (60 urban) and gravel (wheel tracks, 70). Ring roads (Roodepoort, Edenvale,
+Midrand, Diepsloot nodes) and off-map exits (N1 north, N3 south, N12 east, N7/R28 west,
+R59 south) extend the network. Freeway rules are enforced: **minimum-speed warnings** at
+<55 km/h, **pedestrians step off freeways**, and **bicycles ride local/gravel roads only**.
+All signs/billboards/traffic lights/speed cameras are placed by a road-clearance search
+(off the carriageway) on **physical posts with colliders**, as are lamp posts, canopy
+poles and tree trunks — driving into them stops you (with damage), no more ghost signs.
+
 ## Feedback patterns & UX laws (v1.5)
 Game-feel/feedback layer, aligned to applicable UX laws: **Doherty** — instant press
 states, wallet count-up with floating +R/−R deltas, staged loading; **Fitts** — 54px+

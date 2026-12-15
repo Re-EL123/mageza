@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestNode, distToSegment } from './world.js';
+import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment } from './world.js';
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
-import { TrafficCar, Pedestrian, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
+import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -20,7 +20,7 @@ let playerVehicle=null, playerMesh=null, onFootPerson=null;
 let inVehicle=true, vehicleState={speed:0,steering:0,heading:0,throttle:0,brakeLight:false};
 let keys={}, touch={};
 let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=false,lastMouse={x:0,y:0};
-let traffic=[], policeCars=[], peds=[], rankPeds=[];
+let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[];
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 S.settings.weather='auto'; // weather is always automatic (migrates any old manual save)
 let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
@@ -29,7 +29,7 @@ let envTex=null, skyDome=null, skyUniforms=null;
 let shift=null, customDest=null;
 let gpsPath=null,gpsIdx=0,gpsDestId=null;
 let finesCooldown={}, cameraCooldown={};
-let stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:0,overloadFined:false};
+let stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:0,overloadFined:false,freewaySlowT:0};
 let promptText='';
 let built=false, playing=false, paused=false;
 let lastHarshCheck=0, lastSpeed=0, sirenAlt=0, sirenTimer=0;
@@ -133,7 +133,7 @@ function dist(a,b){ return Math.hypot(a.x-b.x,a.z-b.z); }
 function startShift(route){
   if(!route) return;
   clearShiftMeshes();
-  stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false};
+  stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0};
   const origin=PLACES[route.from], dest=PLACES[route.to];
   const n=6+Math.floor(Math.random()*6); const passengers=[];
   const midPlace=intermediatePlace(route);
@@ -278,9 +278,13 @@ function computeGpsDestTitle(x,z){ const np=nearestPlace(x,z); return 'Find a Ta
 
 // ---------- Fines / Police ----------
 function speedLimitKmh(x,z){
-  if(worldData?.cameras?.some(c=>Math.hypot(c.x-x,c.z-z)<90)) return 100;
-  const np=nearestPlace(x,z); if(np&&dist({x,z},np)<170) return 60;
-  const surf=nearestRoadSurface(world,x,z); return surf==='highway'?120:80;
+  if(!world) return 80;
+  const info=nearestRoadInfo(world,x,z);
+  if(info.freeway) return info.cls[0]==='N'?120:100;              // freeways: N-routes 120, M-freeways 100
+  const np=nearestPlace(x,z); const urban=np&&dist({x,z},np)<170;
+  if(info.cls.startsWith('R')) return urban?80:100;               // provincial routes
+  if(info.surf==='gravel') return 70;
+  return urban?60:80;                                            // metropolitan / local
 }
 function applyFine(kind,reason){
   const amt=fineForOffence(kind); S.wallet=Math.max(0,S.wallet-amt); S.fines+=amt; S.fineCount=(S.fineCount||0)+1; S.reputation=clamp(S.reputation-4,0,100);
@@ -290,7 +294,12 @@ function applyFine(kind,reason){
 function checkOffences(dt){
   if(!inVehicle||!playerVehicle) return;
   const kmh=Math.abs(vehicleState.speed)*3; const x=playerVehicle.position.x,z=playerVehicle.position.z; const limit=speedLimitKmh(x,z);
-  if(kmh>limit+18) stats.speedingSecs+=dt; 
+  if(kmh>limit+18) stats.speedingSecs+=dt;
+  // Freeway minimum speed (60 km/h rule on SA freeways): warn, don't fine
+  { const info=world?nearestRoadInfo(world,x,z):null;
+    if(info?.freeway&&kmh>1&&kmh<55){ stats.freewaySlowT=(stats.freewaySlowT||0)+dt;
+      if(stats.freewaySlowT>4&&elapsed>(finesCooldown.freewayWarn||0)){ finesCooldown.freewayWarn=elapsed+25; stats.freewaySlowT=0; toast(`Freeway minimum 60 km/h (${info.cls}) — keep left and pick up speed`); logDispatch('Freeway min-speed warning '+info.cls,'alert'); } }
+    else stats.freewaySlowT=0; }
   // speed cameras
   for(const cam of worldData.cameras){ const key='cam'+cam.x+'_'+cam.z; if(Math.hypot(cam.x-x,cam.z-z)<16&&kmh>cam.limitKmh+12&&elapsed>(finesCooldown[key]||0)){ finesCooldown[key]=elapsed+25; applyFine('speeding',`Speed camera: ${Math.round(kmh)} km/h in ${cam.limitKmh} zone`); } }
   // police proximity speeding
@@ -500,6 +509,10 @@ async function buildGame(){
       car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(Math.random()<0.5?0:Math.PI); scene.add(car); registerVehicleInspector(car,{parked:true}); parked++; } }
   // Pedestrians: walking + rank queues
   for(let i=0;i<24;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
+  // Bicycles on local/gravel roads in townships (never freeways)
+  { const townships=Object.values(PLACES).filter(p=>p.district==='township');
+    for(let i=0;i<6;i++){ const pl=townships[i%townships.length]; const bk=new Bicycle(THREE,world,scene,pl.x+(Math.random()*30-15),pl.z+(Math.random()*30-15)); bikes.push(bk);
+      registerInspectable(bk.mesh,()=>({title:'Cyclist',short:'Bicycle • local roads only',rows:[['Mode','Bicycle'],['Roads','Local / gravel (no freeways)'],['Area',nearestPlace(bk.pos.x,bk.pos.z).name]],note:'Bicycles are prohibited on SA freeways — these riders stick to township streets.',gpsPlaceId:nearestPlace(bk.pos.x,bk.pos.z).id,focusObj:bk.mesh})); } }
   for(const rank of worldData.ranks){ for(let i=0;i<2;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-6+i*3.5,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
   // Tavern patrons gathered outside
   for(const tv of worldData.taverns||[]){ const fx=Math.sin(tv.ry),fz=Math.cos(tv.ry),px=Math.cos(tv.ry),pz=-Math.sin(tv.ry);
@@ -666,6 +679,8 @@ function updatePlayer(dt){
   const spec=VEHICLES[S.vehicle];
   const surf=nearestRoadSurface(world,playerVehicle.position.x,playerVehicle.position.z);
   const sp=surfaceParams(surf);
+  { const info=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
+    if(info.freeway) sp.label=info.cls+' Freeway'; else if(info.cls.startsWith('R')) sp.label=info.cls+' Road'; else if(info.cls.startsWith('M')) sp.label=info.cls+' Metro'; }
   $('surfaceVal').textContent=sp.label; $('limitVal').textContent='limit '+speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z);
   if(inVehicle){
     const fwdIn=keyDown('KeyW','ArrowUp'), backIn=keyDown('KeyS','ArrowDown');
@@ -1051,6 +1066,7 @@ function loop(now){
     t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,others:traffic,time:simElapsed,night:(clock<6||clock>18.2),horn:hornEvent,onHonkBack:()=>{ if(simElapsed-lastHonkBack>2){ lastHonkBack=simElapsed; audio.beep(410,0.16,'square',0.07); } }});
   }
   for(const ped of peds) ped.update(dtSim,simElapsed);
+  for(const bk of bikes) bk.update(dtSim,simElapsed);
   for(const rp of rankPeds) animatePerson(rp,elapsed,0.12);
   if(shift) for(const p of shift.passengers){
     if(p.state==='waiting'&&p.mesh) animatePerson(p.mesh,elapsed,0.2);

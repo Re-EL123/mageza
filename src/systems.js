@@ -1,5 +1,6 @@
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
 import { shortestPath, seededRandom, dist } from './logic.js';
+import { nearestRoadInfo } from './world.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 export const PHRASES = [
@@ -82,8 +83,13 @@ export class TrafficCar{
     const tx=targetNode.x+lx*3.2, tz=targetNode.z+lz*3.2;
     const desired=Math.atan2(tx-this.pos.x, tz-this.pos.z); // heading where forward = -Z when rotation 0: we use rotation.y = atan2(dx,dz)+PI offset in mesh placement
     let diff=normAngle(desired - this.heading);
+    // Cruise by road class: freeways faster (N-routes fastest), gravel slower
+    const ekey=[this.path[this.pathIdx-1],this.path[this.pathIdx]].sort().join('|'); const em=this.world.meta?.[ekey];
+    let cruiseEff=this.cruise;
+    if(em?.freeway) cruiseEff=Math.min(36,this.cruise*(em.cls[0]==='N'?1.55:1.3));
+    else if(em?.cls==='gravel'||this.world.surface?.[ekey]==='gravel') cruiseEff=this.cruise*0.55;
     // Red light stop: if approaching a signalised node within 16u and red for this phase
-    let targetSpeed=this.cruise;
+    let targetSpeed=cruiseEff;
     // React to the player's horn: brake, and occasionally honk back
     if(ctx.horn&&ctx.time-ctx.horn.at<0.7){ const hd=Math.hypot(ctx.horn.x-this.pos.x,ctx.horn.z-this.pos.z);
       if(hd<17){ targetSpeed=0; if(this._honkBackAt!==ctx.horn.at){ this._honkBackAt=ctx.horn.at; ctx.onHonkBack?.(); } } }
@@ -138,6 +144,11 @@ export class Pedestrian{
       const hop=Math.sin((1-this.startle)*Math.PI)*0.22; this.pos.y=(this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0)+hop;
       animatePerson(this.mesh,t,0.25); this.waitTime=Math.max(this.waitTime,0.3); return; }
     if(this.waitTime>0){ this.waitTime-=dt; animatePerson(this.mesh,t,0.15); return; }
+    // Freeways are no-pedestrian zones: step off the carriageway immediately
+    { const info=nearestRoadInfo(this.world,this.pos.x,this.pos.z);
+      if(info.freeway&&info.dist<13){ const sx=this.pos.x-info.px, sz=this.pos.z-info.pz, sl=Math.hypot(sx,sz)||1;
+        this.pos.x+=sx/sl*7*dt; this.pos.z+=sz/sl*7*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
+        this.mesh.rotation.y=Math.atan2(sx,sz); this.target=null; animatePerson(this.mesh,t,1); return; } }
     if(!this.target) this.pickTarget();
     const dx=this.target.x-this.pos.x, dz=this.target.z-this.pos.z, d=Math.hypot(dx,dz);
     if(d<2){ this.pickTarget(); this.waitTime=Math.random()*2; return; }
@@ -145,6 +156,59 @@ export class Pedestrian{
     this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
     this.mesh.rotation.y=this.heading;
     animatePerson(this.mesh,t,1);
+  }
+}
+
+// Bicycle + rider: local/gravel roads only (bicycles are prohibited on freeways in SA)
+export function makeBicycle(THREE,seed=5){
+  const g=new THREE.Group();
+  const frameM=new THREE.MeshStandardMaterial({color:[0xdc2626,0x2563eb,0x16a34a,0xf97316][Math.floor(Math.random()*4)],roughness:0.4,metalness:0.5});
+  const tyreM=new THREE.MeshStandardMaterial({color:0x151515,roughness:0.9});
+  const metalM=new THREE.MeshStandardMaterial({color:0xb8bec6,roughness:0.35,metalness:0.7});
+  const wheels=[];
+  for(const wz of [-0.55,0.55]){ const spin=new THREE.Group(); spin.position.set(0,0.34,wz);
+    const tyre=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.045,6,16),tyreM); tyre.rotation.y=Math.PI/2; spin.add(tyre);
+    for(let si=0;si<3;si++){ const spoke=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.58,0.03),metalM); spoke.rotation.x=si*Math.PI/3; spin.add(spoke); }
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.1,8),metalM); hub.rotation.z=Math.PI/2; spin.add(hub);
+    g.add(spin); wheels.push(spin); }
+  const tube=(x,y,z,len,rx,rz=0)=>{ const m=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,len,7),frameM); m.position.set(x,y,z); m.rotation.x=rx; m.rotation.z=rz; g.add(m); return m; };
+  tube(0,0.58,-0.22,0.72,1.15);            // down tube (head->bottom bracket, approx)
+  tube(0,0.8,-0.02,0.62,Math.PI/2.15);     // top tube
+  tube(0,0.55,0.24,0.55,0.5);              // seat tube
+  tube(0,0.52,0.42,0.62,0.95);             // seat stay
+  tube(0,0.5,-0.44,0.66,0.35);             // fork
+  const bars=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.5,7),metalM); bars.rotation.z=Math.PI/2; bars.position.set(0,0.92,-0.5); g.add(bars);
+  const seat=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.06,0.3),new THREE.MeshStandardMaterial({color:0x111827,roughness:0.8})); seat.position.set(0,0.84,0.2); g.add(seat);
+  const rider=makePerson(THREE,seed); rider.position.set(0,0.5,0.18); rider.rotation.y=Math.PI; g.add(rider);
+  if(rider.userData.armL){ rider.userData.armL.rotation.x=0.95; rider.userData.armR.rotation.x=0.95; }
+  g.userData={wheels,rider};
+  g.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+  return g;
+}
+export class Bicycle{
+  constructor(THREE,world,scene,x,z){
+    this.mesh=makeBicycle(THREE,Math.floor(Math.random()*9999)+3); this.mesh.position.set(x,0,z); scene.add(this.mesh);
+    this.world=world; this.pos=this.mesh.position; this.heading=0; this.speed=4.2+Math.random()*1.8;
+    this.edgesF=world.edges.filter(([a,b])=>!world.meta?.[[a,b].sort().join('|')]?.freeway);
+    this.nodesF=[...new Set(this.edgesF.flat())];
+    this.path=[]; this.pathIdx=0; this.pickPath(nearestNodeFor(world,x,z));
+  }
+  pickPath(from){ const dest=this.nodesF[Math.floor(Math.random()*this.nodesF.length)]; this.path=shortestPath(this.world.graph,this.edgesF,from,dest); this.pathIdx=1; }
+  update(dt,t){
+    if(this.pathIdx>=this.path.length) this.pickPath(nearestNodeFor(this.world,this.pos.x,this.pos.z));
+    const node=this.world.graph[this.path[this.pathIdx]]; if(!node) return;
+    const dx=node.x-this.pos.x, dz=node.z-this.pos.z, d=Math.hypot(dx,dz)||1;
+    const ux=dx/d, uz=dz/d, lx=-uz, lz=ux; // keep left (SA side of the road, near the edge)
+    const tx=node.x+lx*3.8, tz=node.z+lz*3.8;
+    this.heading=Math.atan2(tx-this.pos.x,tz-this.pos.z);
+    this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt;
+    this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
+    this.mesh.rotation.y=this.heading+Math.PI;
+    this.mesh.rotation.z=clamp(-normAngle(this.heading-(this._ph||0))*1.4,-0.18,0.18); this._ph=this.heading;
+    for(const w of this.mesh.userData.wheels) w.rotation.x+=this.speed*dt/0.34;
+    const r=this.mesh.userData.rider;
+    if(r?.userData?.legL){ const p=Math.sin(t*7+this.speed); r.userData.legL.rotation.x=0.8+p*0.45; r.userData.legR.rotation.x=0.8-p*0.45; r.position.y=0.5+Math.abs(Math.sin(t*7))*0.035; }
+    if(d<7) this.pathIdx++;
   }
 }
 
