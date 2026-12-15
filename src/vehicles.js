@@ -166,8 +166,8 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const mk=(off,wScale,lScale,mat)=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(W*wScale,len*lScale),mat);
       m.position.set(0,(y1+y2)/2+ny*off,(z1+z2)/2+nz*off); m.rotation.x=slope; g.add(m); return m; };
     const sealMat=new THREE.MeshStandardMaterial({color:0x14181d,roughness:0.72,metalness:0.25,side:THREE.DoubleSide});
-    mk(0.018,widthScale*1.05,0.99,sealMat); // rubber seal backing (double-sided so the border shows from outside too)
-    return mk(0.035,widthScale,0.94,glass);
+    mk(0.085,widthScale*1.05,0.99,sealMat); // rubber seal backing (double-sided so the border shows from outside too)
+    return mk(0.105,widthScale,0.94,glass); // offsets clear the extrude bevel, which pushes the body slope ~0.07 beyond the nominal profile line
   }
   if(meta?.shieldBase&&meta?.shieldTop&&(spec.kind==='minibus'||spec.kind==='bus')) addWindshield(meta.shieldBase.z,meta.shieldBase.y,meta.shieldTop.z,meta.shieldTop.y);
 
@@ -194,7 +194,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     if(meta?.shieldBase&&meta?.shieldTop){ const sdz=meta.shieldTop.z-meta.shieldBase.z, sdy=meta.shieldTop.y-meta.shieldBase.y, sl=Math.hypot(sdz,sdy)||1;
       const slope=Math.atan2(sdz,sdy), wnz=-sdy/sl, wny=sdz/sl, f=0.2;
       for(const s of [-1,1]){ const wiper=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.42,0.018),dark);
-        wiper.position.set(s*W*0.22, meta.shieldBase.y+sdy*f+wny*0.055, meta.shieldBase.z+sdz*f+wnz*0.055);
+        wiper.position.set(s*W*0.22, meta.shieldBase.y+sdy*f+wny*0.13, meta.shieldBase.z+sdz*f+wnz*0.13);
         wiper.rotation.x=slope; wiper.rotateZ(s*0.38); g.add(wiper); } }
     const grilleTex=decalTex(THREE,'grille-'+(spec.retro||typeId),512,192,(ctx,w,h)=>{ ctx.fillStyle='#111827'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#d1d5db'; for(let i=0;i<4;i++) ctx.fillRect(24,26+i*38,w-48,12); ctx.fillStyle='#facc15'; ctx.beginPath(); ctx.arc(w/2,h/2,26,0,7); ctx.fill(); });
     const grille=new THREE.Mesh(new THREE.PlaneGeometry(W*0.58,0.38),new THREE.MeshBasicMaterial({map:grilleTex})); grille.position.set(0,0.8,-L/2-0.06); grille.rotation.y=Math.PI; g.add(grille);
@@ -209,7 +209,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     if(meta?.shieldTop){ // mounted ON the windshield slope (was floating ~2u ahead of the glass like a flag)
       const sdz2=meta.shieldTop.z-meta.shieldBase.z, sdy2=meta.shieldTop.y-meta.shieldBase.y, sl2=Math.hypot(sdz2,sdy2)||1;
       const onz=-sdy2/sl2, ony=sdz2/sl2;
-      dest.position.set(0,meta.shieldTop.y-0.16+ony*0.07,meta.shieldTop.z-0.06+onz*0.07);
+      dest.position.set(0,meta.shieldTop.y-0.16+ony*0.14,meta.shieldTop.z-0.06+onz*0.14);
       dest.lookAt(0,dest.position.y+ony,dest.position.z+onz); }
     else { dest.position.set(0,Math.min(H-0.32,1.95),-L/2-0.1); dest.rotation.y=Math.PI; }
     g.add(dest);
