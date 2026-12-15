@@ -111,6 +111,29 @@ export function buildGraph(){
   // Extra gravel spurs (township / rural driving)
   graph['gravel1']={id:'gravel1',x:-720,z:620}; graph['gravel2']={id:'gravel2',x:-500,z:650}; graph['gravel3']={id:'gravel3',x:520,z:420}; graph['gravel4']={id:'gravel4',x:640,z:260};
   addEdge('gravel1','gravel2','gravel','gravel'); addEdge('gravel2','alberton','gravel','gravel'); addEdge('gravel3','gravel4','gravel','gravel'); addEdge('gravel4','benoni','gravel','gravel');
+  // Township street patterns (leaf spurs off each place node, so inter-place routes are unchanged):
+  // matchbox grids (wide avenues), tight RDP cul-de-sac loops, organic informal gravel tracks.
+  const sections=[]; const gridRnd=seededRandom(20261215);
+  function streetGrid(prefix,cx,cz,rot,cols,rows,sx,sz,jitter,surf,kind,sectionName,linkId,skipFn){
+    const cs=Math.cos(rot),sn=Math.sin(rot); const ids=[];
+    for(let j=0;j<rows;j++){ ids.push([]); for(let i=0;i<cols;i++){
+      const lx=(i-(cols-1)/2)*sx+(gridRnd()*2-1)*jitter, lz=(j-(rows-1)/2)*sz+(gridRnd()*2-1)*jitter;
+      const id=`${prefix}_${i}_${j}`; ids[j].push(id);
+      graph[id]={id,x:cx+lx*cs-lz*sn,z:cz+lx*sn+lz*cs}; } }
+    const cls=surf==='gravel'?'gravel':'local';
+    for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
+      if(i<cols-1&&!skipFn(i,j,'h')) addEdge(ids[j][i],ids[j][i+1],surf,cls,false,sectionName);
+      if(j<rows-1&&!skipFn(i,j,'v')) addEdge(ids[j][i],ids[j+1][i],surf,cls,false,sectionName); }
+    const lp=graph[linkId]; let entry=null,bd=1e18;
+    for(const row of ids) for(const id of row){ const d=dist(lp,graph[id]); if(d<bd){bd=d;entry=id;} }
+    addEdge(linkId,entry,surf,cls,false,sectionName);
+    sections.push({name:sectionName,kind,x:graph[entry].x,z:graph[entry].z,placeId:linkId,entry});
+  }
+  streetGrid('kat7',-450,330,0.15,5,4,62,62,1.5,'main','matchbox','Katlehong Ext 7','katlehong',()=>false);
+  streetGrid('sowold',-380,-150,-0.10,5,4,68,68,1.5,'main','matchbox','Soweto Old Section','soweto',()=>false);
+  streetGrid('tem9',120,-520,0.35,5,4,46,46,1.2,'main','rdp','Tembisa Ext 9','tembisa',(i,j,d)=> d==='h'?(j===3&&i%2===0):(i===4&&j%2===1));
+  streetGrid('alexinf',180,-450,0.5,5,4,36,36,6,'gravel','informal','Alexandra Inf.','alexandra',(i,j,d)=> d==='h'?((i*3+j*5)%4===0):((i+j*2)%4===0));
+  streetGrid('umlsec',460,1500,-0.2,5,4,56,56,1.5,'main','rdp','Umlazi Section','umlazi',(i,j,d)=> d==='v'?(j===3&&i%2===1):false);
   // Curved alignments: long roads meander gently (envelope tapers to zero at junctions)
   const curves={};
   const hashKey=k=>{ let h=2166136261; for(const ch of k){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619)>>>0; } return h; };
@@ -125,7 +148,7 @@ export function buildGraph(){
     pts.push({x:B.x,z:B.z});
     curves[key]={a,pts};
   }
-  return {graph,edges,surface,meta,curves};
+  return {graph,edges,surface,meta,curves,sections};
 }
 export function curvePoints(world,fromId,toId){
   const key=[fromId,toId].sort().join('|'); const c=world.curves?.[key];
@@ -190,7 +213,7 @@ export function buildWorld(THREE, scene){
   THREE_R=THREE;
   const worldBits={trafficLights:[],ranks:[],petrols:[],colliders:[],lamps:null,signs:[]};
   const rnd=seededRandom(20261215);
-  const {graph,edges,surface,meta,curves}=buildGraph(); const world={graph,edges,surface,meta,curves};
+  const {graph,edges,surface,meta,curves,sections}=buildGraph(); const world={graph,edges,surface,meta,curves,sections};
   const heightAt=(x,z)=>flattenedHeight(x,z,graph,edges,curves);
   world.heightAt=heightAt; worldBits.heightAt=heightAt; worldBits.world=world;
 
@@ -471,6 +494,22 @@ export function buildWorld(THREE, scene){
   // Flat roofs for towers (parapets)
   tallB.forEach((b,i)=>{ dummy.position.set(b.x,b.gy+b.h,b.z); dummy.rotation.set(0,b.rot,0); dummy.scale.set(b.w*1.06,1.4,b.d*1.06); dummy.updateMatrix(); roofMesh.setMatrixAt(i,dummy.matrix); roofMesh.setColorAt(i,new THREE.Color(0x5b6670)); });
   scene.add(tallMesh,lowMesh,roofMesh,roofMeshLow); worldBits.colliders=colliders;
+  // Backyard rental rooms densifying older township stands (small shacks behind low houses)
+  { const shacks=[];
+    for(const b of lowB){ if(b.district!=='township'||shacks.length>=220) continue; if(rnd()>0.42) continue;
+      const fx=Math.sin(b.rot),fz=Math.cos(b.rot); const bx=b.x-fx*(b.d/2+3.2), bz=b.z-fz*(b.d/2+3.2);
+      if(roadDistC(bx,bz)<11) continue;
+      let mn=Infinity,mx=-Infinity; const cs2=Math.cos(b.rot),sn2=Math.sin(b.rot);
+      for(const [lx,lz] of [[-2,-2],[2,-2],[2,2],[-2,2]]){ const hh=heightAt(bx+lx*cs2+lz*sn2,bz-lx*sn2+lz*cs2); if(hh<mn)mn=hh; if(hh>mx)mx=hh; }
+      if(mx-mn>2.2) continue;
+      shacks.push({x:bx,z:bz,gy:mn,rot:b.rot+(rnd()*0.4-0.2),w:3+rnd()*2.2,h:2+rnd()*0.9,d:2.6+rnd()*1.8}); }
+    if(shacks.length){ const shackMesh=new THREE.InstancedMesh(boxGeo,new THREE.MeshStandardMaterial({roughness:0.75,metalness:0.25}),shacks.length);
+      const shackRoof=new THREE.InstancedMesh(roofMeshLow.geometry,new THREE.MeshStandardMaterial({roughness:0.8,metalness:0.2}),shacks.length);
+      const shackCols=[0x9aa5a1,0x7d8a99,0xb08d57,0x8a6f4d,0xa3a380,0x6f7d8c];
+      shacks.forEach((s,i)=>{ dummy.position.set(s.x,s.gy,s.z); dummy.rotation.set(0,s.rot,0); dummy.scale.set(s.w,s.h,s.d); dummy.updateMatrix(); shackMesh.setMatrixAt(i,dummy.matrix); shackMesh.setColorAt(i,new THREE.Color(shackCols[Math.floor(rnd()*shackCols.length)]));
+        dummy.position.set(s.x,s.gy+s.h,s.z); dummy.scale.set(s.w*1.05,1.1,s.d*1.05); dummy.updateMatrix(); shackRoof.setMatrixAt(i,dummy.matrix); shackRoof.setColorAt(i,new THREE.Color(0x5d6d7e));
+        addColliders(s.x,s.z,s.w,s.d,s.rot); });
+      shackMesh.castShadow=true; scene.add(shackMesh,shackRoof); worldBits.backyardShacks=shacks.length; } }
   worldBits.tallBuildings=tallB; worldBits.lowBuildings=lowB; worldBits.tallMesh=tallMesh; worldBits.lowMesh=lowMesh;
 
   // --- Murals & graffiti walls (drawn canvas art on real building faces) ---
@@ -598,6 +637,10 @@ export function buildWorld(THREE, scene){
     const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,rgy+0.8,rank.z+3); scene.add(bench);
     worldBits.ranks.push(rank);
   }
+  for(const sec of sections||[]){ const spot=clearSignSpot(sec.x,sec.z,13); const sgy=heightAt(spot.x,spot.z);
+    const ss=signPlane(sec.name.toUpperCase(), sec.kind==='informal'?'INFORMAL EXT • GRAVEL TRACKS':sec.kind==='rdp'?'RDP EXTENSION • TAXI ROUTE':'OLD SECTION • TAXI ROUTE',18,4.2,'#7c2d12','#ffffff');
+    ss.position.set(spot.x,sgy+5,spot.z); ss.rotation.y=Math.atan2(sec.x-spot.x,sec.z-spot.z); scene.add(ss); worldBits.signs.push(ss);
+    addSignPosts(spot.x,spot.z,ss.rotation.y,18,5); }
   const petrolDefs=[['joburg',-40],['germiston',30],['soweto',20],['pretoria',-30],['tembisa',10],['sandton',15],['katlehong',-15]];
   for(const [pid,off] of petrolDefs){ const p=PLACES[pid]; const x=p.x+off,z=p.z-30; const gy=heightAt(x,z);
     const can=new THREE.Mesh(new THREE.BoxGeometry(20,0.6,12),new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.6})); can.position.set(x,gy+5,z); can.castShadow=true; scene.add(can);

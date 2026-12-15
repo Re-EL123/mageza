@@ -82,6 +82,20 @@ rank with an oriented collider and inspector entry. OpenCode MCP config is in
 `blendrelay` → `uvx blendrelay-mcp mcp`; keep Blender open with the BlendRelay add-on
 connected (`blendrelay.refresh`) for the agent tools to reach the scene.
 
+## Amateksi culture pass (v2.3)
+The taxi way of life, in systems: fixed routes load at ranks where a **hi-vis queue marshal**
+calls the destination and taxis **wait to fill up** — a full-load departure pays a bonus XP and
+the marshal shouts if you leave with the queue still waiting (roadside passengers can still fill
+seats en route). Rank passengers now form a **queue**, manifests are sized to fill the vehicle,
+and onboard passengers are **visible seated figures** inside your taxi. Cash fares **pass forward
+row by row** to the front-middle “taxi accountant”, who tallies them into the driver’s hand;
+change rides back. Approaching their stop, passengers call **“Ngiyehla!” / “Phambili!” /
+“at the robot”**, and onboard chatter covers windows, change and sharp-sharp lateness. Township
+geography gets distinct street patterns as drivable spurs — **matchbox grids** (Katlehong Ext 7,
+old Soweto), tight **RDP cul-de-sac loops** (Tembisa Ext 9, Umlazi), **organic informal gravel
+tracks** (Alexandra) — each signed by section name, with **backyard rental shacks** densifying old
+stands and **street vendors** trading along township street edges.
+
 ## Left-hand traffic, render integrity & fire-sim pipeline (v2.2)
 Traffic lane offset was mirrored (it used the **right** side in Three.js right-handed XZ);
 cars, bicycles and police now keep **left** via `leftOf(ux,uz)=(uz,-ux)` (`src/systems.js`,

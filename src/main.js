@@ -23,7 +23,8 @@ let playerVehicle=null, playerMesh=null, onFootPerson=null;
 let inVehicle=true, vehicleState={speed:0,steering:0,heading:0,throttle:0,brakeLight:false};
 let keys={}, touch={};
 let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=false,lastMouse={x:0,y:0};
-let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[];
+let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[];
+let farePasses=[], chatterAt=0, marshalSayAt=0;
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 S.settings.weather='auto'; // weather is always automatic (migrates any old manual save)
 let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
@@ -144,7 +145,11 @@ function isRental(){ return !S.owned.includes(S.vehicle); }
 function ownsTaxi(){ return S.owned.some(id=>VEHICLES[id]?.kind==='minibus'); }
 function playerVehicleOpts(){ const spec=VEHICLES[S.vehicle]; return {envMap:envTex, color:(S.colorFor===S.vehicle?S.vehicleColor:spec.color), rimStyle:S.rimStyle, trimColor:S.trimColor, association:S.association}; }
 function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=playerVehicle.position.clone(), h=vehicleState.heading, sp=vehicleState.speed;
-  scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel(); }
+  const onboardPax=shift?shift.passengers.filter(q=>q.state==='onboard'&&q.seatIdx!==undefined):[];
+  for(const q of onboardPax){ if(q.seatMesh){ q.seatMesh.parent?.remove(q.seatMesh); q.seatMesh=null; } }
+  farePasses=[];
+  scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
+  const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } } }
 function syncCustomiseUI(){
   $('setRim').value=S.rimStyle||'modern'; $('setTrim').value=(S.trimColor??0x14181d).toString(16).padStart(6,'0'); $('setAssoc').value=S.association||'MAGEZA UNITED';
   const sw=$('swatches'); if(sw){ sw.innerHTML=PAINTS.map(([nm,hex])=>`<button class="swatch ${S.colorFor===S.vehicle&&S.vehicleColor===hex?'on':''}" data-paint="${hex}" title="${nm}" style="background:#${hex.toString(16).padStart(6,'0')}"></button>`).join('');
@@ -223,7 +228,7 @@ function startShift(route){
   clearShiftMeshes();
   stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0};
   const origin=PLACES[route.from], dest=PLACES[route.to];
-  const n=6+Math.floor(Math.random()*6); const passengers=[];
+  const capN=capacity(); const n=capN>=12?Math.min(capN,12+Math.floor(Math.random()*4)):Math.max(2,capN); const passengers=[]; // taxis wait to fill up
   const midPlace=intermediatePlace(route);
   const routePath=shortestPath(world.graph,world.edges,route.from,route.to);
   for(let i=0;i<n;i++){
@@ -245,10 +250,10 @@ function startShift(route){
       const px=A.x+nx*off*side, pz=A.z+nz*off*side;
       mesh.position.set(px,worldData?.heightAt?worldData.heightAt(px,pz):0,pz);
       mesh.rotation.y=Math.atan2(-nx*side,-nz*side); // face the road, hand up
-    } else {
-      const angle=(i/n)*Math.PI*0.9-0.4;
-      mesh.position.set(origin.x+12+Math.sin(angle)*10+ (i%3)*2, worldData?.heightAt?worldData.heightAt(origin.x+12,origin.z+10):0, origin.z+10+Math.cos(angle)*5);
-      mesh.rotation.y=Math.atan2(origin.x-mesh.position.x,origin.z-mesh.position.z);
+    } else { // rank queue: marshal loads by route, passengers line up 3-abreast
+      const col=i%3,row=Math.floor(i/3); const qx=origin.x+11+col*1.5, qz=origin.z+9+row*1.7;
+      mesh.position.set(qx, worldData?.heightAt?worldData.heightAt(qx,qz):0, qz);
+      mesh.rotation.y=Math.atan2(origin.x-qx,origin.z-qz);
     }
     scene.add(mesh);
     attachHailSign(mesh,route);
@@ -271,7 +276,7 @@ function intermediatePlace(route){
   return best;
 }
 function routeKmBetween(fromId,toId){ const path=shortestPath(world.graph,world.edges,fromId,toId); return pathLengthKm(world.graph,path,0.012)||dist(PLACES[fromId],PLACES[toId])*0.012; }
-function clearShiftMeshes(){ if(shift) for(const p of shift.passengers) if(p.mesh) scene.remove(p.mesh); }
+function clearShiftMeshes(){ if(shift) for(const p of shift.passengers){ if(p.mesh) scene.remove(p.mesh); if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; } } farePasses=[]; }
 function capacity(){ const v=VEHICLES[S.vehicle]; if(v?.seats) return v.seats; const k=v?.kind; return k==='minibus'?15: k==='bus'?40: k==='truck'?2: k==='bakkie'?5:5; }
 function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?shift.passengers.filter(p=>p.state==='onboard').length:0}/${capacity()}`; }
 function onboardCount(){ return shift?shift.passengers.filter(p=>p.state==='onboard'||p.state==='boarding').length:0; }
@@ -305,10 +310,65 @@ function boardPassenger(p,quiet=false){
   p.state='boarding'; p.boardT0=elapsed; audio.beep(760,0.12,'sine',0.15);
   if(!quiet){ updateObjective(); updateCapacityLabel(); }
 }
+const STOP_PHRASES=['Ngiyehla!','Phambili — ngiyehla!','Driver, at the robot please!','Ngiyehla ngapha, driver!'];
+const CHATTER=['Please open the window a little, it is hot in here','Driver, sharp — we are running late','Pass the fare forward please','Tight squeeze but sharp sharp','Could you close the window a bit?','Ngiyabonga, driver — smooth driving','Keep left, driver, sharp!'];
+function seatLayout(){
+  const spec=VEHICLES[S.vehicle]; const cap=Math.max(1,capacity()-1); // exclude the driver (front-right, RHD)
+  const perRow=spec.kind==='bus'?5:(spec.kind==='minibus'?3:(cap>3?2:1));
+  const seats=[]; let r=0; const rowStep=Math.min(0.85,spec.len*0.17);
+  while(seats.length<cap){ // front row has one fewer seat: the driver's (right, RHD) is never a passenger seat
+    const colsHere=r===0?perRow-1:perRow; if(colsHere<1) break;
+    for(let c=0;c<colsHere&&seats.length<cap;c++){
+      const fx=perRow===1?0:(c-(perRow-1)/2)*spec.wid*0.32;
+      const z=Math.min(spec.len*0.44,-spec.len*0.30+r*rowStep);
+      seats.push({x:fx,z,row:r,col:c,frontMiddle:(r===0&&perRow===3&&c===1)}); }
+    r++; if(r>12) break; }
+  return seats;
+}
+function makeSeatedPassenger(p,seat){
+  const m=makePerson(THREE,5000+p.id*131+Math.floor(Math.random()*97));
+  m.scale.multiplyScalar(0.8);
+  if(m.userData.legL){ m.userData.legL.rotation.x=-1.25; m.userData.legR.rotation.x=-1.25; }
+  if(m.userData.armL){ m.userData.armL.rotation.x=-0.75; m.userData.armR.rotation.x=-0.9; }
+  m.position.set(seat.x,0.18,seat.z); m.rotation.y=Math.PI; // face vehicle front (-Z)
+  playerVehicle.add(m); return m;
+}
+function pathPos(pts,u,out){ const n=pts.length-1; if(n<1) return out.copy(pts[0]); const f=clamp(u,0,1)*n; const i=Math.min(n-1,Math.floor(f)); const t=f-i; out.lerpVectors(pts[i],pts[i+1],t); out.y+=Math.sin(t*Math.PI)*0.08; return out; }
+function spawnFarePass(p){
+  if(!playerVehicle||p.seatIdx===undefined) return;
+  const seats=seatLayout(); const seat=seats[p.seatIdx]; if(!seat) return;
+  const spec=VEHICLES[S.vehicle]; const y=1.02;
+  const pts=[new THREE.Vector3(seat.x,y,seat.z)];
+  for(let r=seat.row-1;r>=0;r--){ const rs=seats.find(s=>s.row===r); if(rs) pts.push(new THREE.Vector3(0,y,rs.z)); }
+  const accSeat=seats.find(s=>s.frontMiddle);
+  pts.push(new THREE.Vector3(0,y,seats[0].z));
+  pts.push(new THREE.Vector3(spec.wid*0.28,y,-spec.len*0.30)); // driver hand (front-right, RHD)
+  const note=new THREE.Mesh(new THREE.BoxGeometry(0.27,0.02,0.15),new THREE.MeshStandardMaterial({color:0x7a9a3d,roughness:0.85,side:THREE.DoubleSide}));
+  note.position.copy(pts[0]); playerVehicle.add(note);
+  const coins=new THREE.Mesh(new THREE.CylinderGeometry(0.055,0.055,0.018,10),new THREE.MeshStandardMaterial({color:0xd9a441,roughness:0.35,metalness:0.8}));
+  coins.position.copy(pts[pts.length-1]); coins.visible=false; playerVehicle.add(coins);
+  const dur=0.9+pts.length*0.38;
+  farePasses.push({note,coins,pts,rev:[...pts].reverse(),t:-(farePasses.length*0.35),dur});
+  const accPax=shift?shift.passengers.find(q=>q.state==='onboard'&&q.seat?.frontMiddle):null;
+  if(accPax&&accPax!==p) logDispatch(`${p.name}'s fare passed row by row to ${accPax.name} (front-middle accountant)`,'good');
+  else logDispatch(`${p.name}'s fare passed forward to the driver`,'good');
+  if(shift&&!shift._fareTold){ shift._fareTold=true; toast('Cash fares pass forward row by row — the front-middle passenger tallies and returns change. Watch the dash cam!'); }
+}
+function updateFarePasses(dt){
+  const tmp=new THREE.Vector3();
+  for(let i=farePasses.length-1;i>=0;i--){ const fp=farePasses[i]; fp.t+=dt;
+    if(fp.note){ fp.note.visible=fp.t>=0; if(fp.t>=0){ pathPos(fp.pts,fp.t/fp.dur,tmp); fp.note.position.copy(tmp); fp.note.rotation.y+=dt*2; } }
+    const cu=(fp.t-fp.dur*0.55)/(fp.dur*0.75);
+    if(fp.coins){ fp.coins.visible=cu>0; if(cu>0){ pathPos(fp.rev,cu,tmp); fp.coins.position.copy(tmp); } }
+    if(fp.t>=fp.dur*1.35){ fp.note?.parent?.remove(fp.note); fp.coins?.parent?.remove(fp.coins); farePasses.splice(i,1); } }
+}
 function finalizeBoarding(p){
   p.state='onboard'; if(p.mesh) p.mesh.visible=false;
+  { const taken=new Set(shift.passengers.filter(q=>q.state==='onboard'&&q!==p&&q.seatIdx!==undefined).map(q=>q.seatIdx));
+    const layout=seatLayout(); let idx=layout.findIndex((s,si)=>!taken.has(si)); if(idx<0) idx=0;
+    p.seatIdx=idx; p.seat=layout[idx]; p.seatMesh=makeSeatedPassenger(p,p.seat); spawnFarePass(p); }
   speech(p.phrase.text); toast(`${p.name} boarded → ${p.destName} (${p.phrase.lang})${p.urgent?' — in a hurry! Quick delivery earns a bonus':''}`);
-  if(onboardCount()===capacity()) toast('Full taxi! Head to the destination — follow GPS');
+  if(onboardCount()>=capacity()) toast('Ugcwele! Full taxi — tight squeeze! Marshal waves you on.');
   updateObjective(); updateCapacityLabel();
 }
 function boardAllWaiting(){ if(!shift) return; let c=0; for(const p of shift.passengers){ if(p.state==='waiting'&&onboardCount()<capacity()){ p.state='boarding'; p.boardT0=elapsed; c++; } } if(c) toast(`Loaded ${c} passengers. Follow GPS to destination.`); updateObjective(); updateCapacityLabel(); }
@@ -323,6 +383,7 @@ function dropAllAt(destId){
   let total=0,xp=0;
   const doorPos=doorWorldPos();
   for(const p of alighting){ const f=fareForDistanceKm(p.fareKm,1,sat); total+=f; xp+=Math.round(18+sat/4); p.state='leaving';
+    if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; }
     if(p.mesh){ p.mesh.visible=true; p.mesh.position.set(doorPos.x+(Math.random()*2-1),worldData?.heightAt?worldData.heightAt(doorPos.x,doorPos.z):0,doorPos.z+(Math.random()*2-1));
       leavingPax.push({mesh:p.mesh,t0:elapsed,dir:Math.random()*Math.PI*2,speed:2+Math.random()*1.4,name:p.name}); } }
   // Relationships: repeat passengers remember you (loyalty bonus); urgent pax pay a speed bonus
@@ -381,7 +442,7 @@ function updateObjective(){
       text=`${onboard.length} on board. Stop at the destination rank and press <b>F</b> to drop off. Drive on the left, watch speed cameras!`;
     } else if(waiting){
       title=`Collect at ${shift.origin.name} rank`;
-      text=`${waiting} passenger(s) waiting. Stop next to a person and press <b>F</b> to board them.`;
+      text=`${waiting} passenger(s) in the marshal's queue. Stop next to a person and press <b>F</b> to board. Taxis leave when full — full-load departure earns a bonus XP, but roadside passengers can still fill empty seats en route.`;
       destId=shift.origin.id;
     }
     $('passengerLine').textContent=shift.passengers.map(p=>`${p.name}→${p.destName.split(' ')[0]}:${p.state==='onboard'||p.state==='boarding'?'on board':p.state==='waiting'?'waiting':''}${p.urgent?' (hurry)':''}`).join(' · ');
@@ -714,6 +775,37 @@ async function buildGame(){
     for(let i=0;i<6;i++){ const pl=townships[i%townships.length]; const bk=new Bicycle(THREE,world,scene,pl.x+(Math.random()*30-15),pl.z+(Math.random()*30-15)); bikes.push(bk);
       registerInspectable(bk.mesh,()=>({title:'Cyclist',short:'Bicycle • local roads only',rows:[['Mode','Bicycle'],['Roads','Local / gravel (no freeways)'],['Area',nearestPlace(bk.pos.x,bk.pos.z).name]],note:'Bicycles are prohibited on SA freeways — these riders stick to township streets.',gpsPlaceId:nearestPlace(bk.pos.x,bk.pos.z).id,focusObj:bk.mesh})); } }
   for(const rank of worldData.ranks){ for(let i=0;i<3;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-6+i*3.5,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
+  // Queue marshals: hi-vis, arm raised calling the route at each rank
+  for(const rank of worldData.ranks){ const m=makePerson(THREE,9000+Math.floor(Math.random()*900));
+    const vest=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.34,0.44,10,1,true),new THREE.MeshStandardMaterial({color:0xf97316,roughness:0.85,side:THREE.DoubleSide}));
+    vest.position.y=1.22; vest.scale.z=0.82; m.add(vest);
+    m.position.set(rank.x+9,(rank.y||0),rank.z+11); m.rotation.y=Math.atan2(rank.x-m.position.x,rank.z-m.position.z); scene.add(m); marshals.push(m);
+    registerPedInspector(m,()=>'Queue Marshal — loads taxis by route, calls the destination'); }
+  // Street vendors on township street edges (spaza-front trading shares the road reserve)
+  { let placed=0; const rndV=seededRandom(4242);
+    const tableM=new THREE.MeshStandardMaterial({color:0x8a6a3e,roughness:0.9});
+    const umbCols=[0xdc2626,0x2563eb,0x16a34a,0xf97316];
+    for(const [a,b] of world.edges){ if(placed>=26) break; const em=world.meta?.[[a,b].sort().join('|')]; if(em?.freeway) continue;
+      const pts=curvePoints(world,a,b); const mi=Math.floor(pts.length/2); const P=pts[mi],Q=pts[Math.min(pts.length-1,mi+1)];
+      if(!P||!Q) continue;
+      if(!Object.values(PLACES).some(p=>p.district==='township'&&Math.hypot(p.x-P.x,p.z-P.z)<230)) continue;
+      if(rndV()>0.22) continue;
+      const dl=Math.hypot(Q.x-P.x,Q.z-P.z)||1, nx=-(Q.z-P.z)/dl, nz=(Q.x-P.x)/dl, sd=rndV()<0.5?-1:1;
+      const vx=P.x+nx*sd*9.5, vz=P.z+nz*sd*9.5;
+      if(nearestRoadInfo(world,vx,vz).dist<8.5) continue;
+      const gy=worldData.heightAt(vx,vz);
+      const stall=new THREE.Group();
+      const table=new THREE.Mesh(new THREE.BoxGeometry(1.9,0.85,1.0),tableM); table.position.y=0.45; table.castShadow=true; stall.add(table);
+      for(let ci=0;ci<3;ci++){ const crate=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.3,0.45),new THREE.MeshStandardMaterial({color:umbCols[(ci+placed)%4],roughness:0.8})); crate.position.set(-0.6+ci*0.6,1.0,(rndV()-0.5)*0.3); stall.add(crate);
+        for(let fi=0;fi<3;fi++){ const fruit=new THREE.Mesh(new THREE.SphereGeometry(0.09,7,6),new THREE.MeshStandardMaterial({color:fi%2?0xf97316:0xdc2626,roughness:0.6})); fruit.position.set(crate.position.x-0.12+fi*0.12,1.2,crate.position.z); stall.add(fruit); } }
+      const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,2.2,6),new THREE.MeshStandardMaterial({color:0x6b7280,metalness:0.6,roughness:0.4})); pole.position.set(0.7,1.4,-0.3); stall.add(pole);
+      const umb=new THREE.Mesh(new THREE.ConeGeometry(1.5,0.55,9),new THREE.MeshStandardMaterial({color:umbCols[placed%4],roughness:0.9})); umb.position.set(0.4,2.55,-0.2); umb.castShadow=true; stall.add(umb);
+      stall.position.set(vx,gy,vz); stall.rotation.y=Math.atan2(-nx*sd,-nz*sd); scene.add(stall);
+      worldData.colliders.push({x:vx,z:vz,hw:1.1,hd:0.8,rot:stall.rotation.y});
+      const vendor=makePerson(THREE,3000+placed*77); vendor.position.set(vx-nx*sd*1.9,gy,vz-nz*sd*1.9); vendor.rotation.y=stall.rotation.y; scene.add(vendor); rankPeds.push(vendor);
+      const svx=vx,svz=vz; registerInspectable(stall,()=>({title:'Street vendor',short:'Fruit & snacks • township street edge',rows:[['Area',nearestPlace(svx,svz).name]],note:'Street-edge trading — vendors, spazas and pedestrians share the road reserve in township grids.',gpsPlaceId:nearestPlace(svx,svz).id,focusObj:stall}));
+      placed++; }
+    if(placed) logDispatch(placed+' street vendors trading at township street edges','good'); }
   // Tavern patrons gathered outside
   for(const tv of worldData.taverns||[]){ const fx=Math.sin(tv.ry),fz=Math.cos(tv.ry),px=Math.cos(tv.ry),pz=-Math.sin(tv.ry);
     for(let i=0;i<5;i++){ const p=makePerson(THREE,Math.floor(Math.random()*99999)); const of=5.8+Math.random()*3.4, ox=Math.random()*10-5;
@@ -1365,14 +1457,27 @@ function loop(now){
   for(const ped of peds) ped.update(dtSim,simElapsed);
   for(const bk of bikes) bk.update(dtSim,simElapsed);
   for(const rp of rankPeds) animatePerson(rp,elapsed,0.12);
+  for(const m of marshals){ animatePerson(m,elapsed,0.05); if(m.userData.armR) m.userData.armR.rotation.x=-2.7+Math.sin(elapsed*2.4)*0.25; }
   if(shift) for(const p of shift.passengers){
     if(p.state==='waiting'&&p.mesh){ animatePerson(p.mesh,elapsed,0.18);
       const arm=p.mesh.userData.armR; const g=shift.route.gesture||{raise:2.9,wave:true};
       if(arm){ arm.rotation.x=g.raise+(g.wave?Math.sin(elapsed*5+p.id*1.7)*0.35:0); arm.rotation.z=g.wave?Math.sin(elapsed*5+p.id*1.7)*0.28:0; } }
+    if(p.state==='onboard'){ const destP=PLACES[p.destId]; const dd=Math.hypot(playerVehicle.position.x-destP.x,playerVehicle.position.z-destP.z);
+      if(dd<170-(p.id%4)*35&&!p.calledStop){ p.calledStop=true; const ph=STOP_PHRASES[p.id%STOP_PHRASES.length]; speech(`${ph} (${p.name})`); logDispatch(`${p.name}: "${ph}" — stop coming up at ${p.destName}`,'good'); audio.beep(880,0.1,'sine',0.07); } }
     if(p.state==='boarding'&&p.mesh){ const dp=doorWorldPos(); const dx=dp.x-p.mesh.position.x,dz=dp.z-p.mesh.position.z,d=Math.hypot(dx,dz);
       if(d>2.3&&elapsed-p.boardT0<1.4){ const step=Math.min(d,7*dtSim); p.mesh.position.x+=dx/d*step; p.mesh.position.z+=dz/d*step; p.mesh.rotation.y=Math.atan2(dx,dz); p.x=p.mesh.position.x; p.z=p.mesh.position.z; animatePerson(p.mesh,elapsed,1); }
       else finalizeBoarding(p); }
   }
+  // Rank etiquette: full taxis leave first (bonus); leaving early draws the marshal's call
+  if(shift&&!shift.leftRank&&inVehicle){ const o=shift.origin;
+    if(Math.hypot(playerVehicle.position.x-o.x,playerVehicle.position.z-o.z)>38){ shift.leftRank=true;
+      if(onboardCount()>=capacity()){ S.xp+=20; toast('Ugcwele! Full taxi leaving the rank — sharp departure, +20 XP'); logDispatch('Full-load departure +20 XP','good'); spawnConfetti(); saveGame(true); }
+      else { const waitingLeft=shift.passengers.filter(p=>p.state==='waiting').length;
+        if(waitingLeft){ speech(`Marshal: taxi left before the queue loaded — ${waitingLeft} still waiting!`); logDispatch(`Departed ${o.name} rank with seats empty — ${waitingLeft} left in queue`,'alert'); } } } }
+  if(shift&&inVehicle&&elapsed>marshalSayAt){ const o=shift.origin; const waitingHere=shift.passengers.filter(p=>p.state==='waiting').length;
+    if(waitingHere&&Math.hypot(playerVehicle.position.x-o.x,playerVehicle.position.z-o.z)<32){ marshalSayAt=elapsed+14; speech(`Marshal: ${shift.route.name} — ${waitingHere} in the queue, fill up!`); } }
+  if(shift&&onboardCount()>0&&elapsed>chatterAt){ chatterAt=elapsed+16+Math.random()*14; speech(CHATTER[Math.floor(Math.random()*CHATTER.length)]+' — passenger'); }
+  updateFarePasses(dtSim);
   // Leaving passengers walk away from the taxi, then despawn
   for(let i=leavingPax.length-1;i>=0;i--){ const lp=leavingPax[i]; lp.mesh.position.x+=Math.sin(lp.dir)*lp.speed*dtSim; lp.mesh.position.z+=Math.cos(lp.dir)*lp.speed*dtSim;
     lp.mesh.position.y=worldData?.heightAt?worldData.heightAt(lp.mesh.position.x,lp.mesh.position.z):0; lp.mesh.rotation.y=lp.dir; animatePerson(lp.mesh,elapsed,1);

@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB } from '../src/logic.js';
-import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints } from '../src/world.js';
+import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, PLACES as PL } from '../src/world.js';
 import { leftOf } from '../src/systems.js';
 
 // Graph: all named Gauteng places reachable
@@ -49,4 +49,9 @@ laneEq(0,-1,-1,0,'northbound keeps LEFT (west side)');
 laneEq(0,1,1,0,'southbound keeps LEFT (east side)');
 laneEq(-1,0,0,1,'westbound keeps LEFT (south side)');
 for(const [ux,uz] of [[1,0],[0,-1],[0.6,0.8],[-0.8,0.6]]){ const l=leftOf(ux,uz); assert(Math.abs(l.x*ux+l.z*uz)<1e-12,'lane offset perpendicular'); assert(Math.abs(Math.hypot(l.x,l.z)-1)<1e-12,'lane offset unit'); }
+// Township street patterns: sections exist as leaf spurs off their place node, routes still resolve
+{ const g2=buildGraph(); assert.strictEqual(g2.sections.length,5,'five township sections');
+  for(const s of g2.sections){ assert(g2.graph[s.entry],'section entry node exists'); assert(g2.edges.some(e=>e.includes(s.placeId)&&e.includes(s.entry)),'section links to its place'); }
+  assert(g2.graph['kat7_2_2']&&g2.graph['alexinf_0_0'],'matchbox + informal grid nodes exist');
+  const p=shortestPath(g2.graph,g2.edges,'katlehong','germiston'); assert(p.length>=2,'routes unchanged through township spurs'); }
 console.log('ALL LOGIC TESTS PASSED');
