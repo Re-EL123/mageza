@@ -27,7 +27,7 @@
         <button id="btnSettingsMenu" class="btn"><i data-lucide="settings"></i> Settings</button>
         <button id="btnCredits" class="btn ghost"><i data-lucide="info"></i> Credits &amp; How to Play</button>
       </div>
-      <div class="save-line" id="menuSaveLine">New driver profile • R2,500 in wallet • Toyota Quantum ready</div>
+      <div class="save-line" id="menuSaveLine">Inherited: Uncle Sipho's white HiAce • R2,500 • Day 1</div>
       <div class="controls-hint"><b>W A S D</b> drive &nbsp; <b>Space</b> handbrake &nbsp; <b>E</b> enter/exit &nbsp; <b>F</b> interact (board / fuel / rank) &nbsp; <b>C</b> camera &nbsp; <b>M</b> map &nbsp; <b>L</b> lights &nbsp; <b>H</b> horn &nbsp; <b>Esc</b> pause</div>
       <p class="credit-note">Road data inspired by OpenStreetMap geography (ODbL). Original vehicles &amp; radio. Single-player release — multiplayer architecture documented in README.</p>
     </div>
@@ -122,6 +122,14 @@
     <button id="btnPauseHud" class="hud-btn"><i data-lucide="pause"></i> Pause</button>
   </section>
 
+  <!-- ORIGIN STORY INTRO -->
+  <div id="introModal" class="modal hidden"><div class="modal-card">
+    <div class="badge"><i data-lucide="flag"></i> MAGEZA ORIGIN STORY</div>
+    <h2 id="introTitle">The Keys</h2>
+    <p id="introText"></p>
+    <div class="row"><button id="btnIntroNext" class="btn primary">Continue</button></div>
+  </div></div>
+
   <!-- ROUTE BOARD -->
   <div id="routeModal" class="modal hidden"><div class="modal-card wide">
     <h2><i data-lucide="car-taxi-front"></i> Taxi Rank — Choose Your Route</h2><p id="routeFrom"></p>
@@ -187,6 +195,7 @@
   <div id="creditsModal" class="modal hidden"><div class="modal-card">
     <h2><i data-lucide="flag"></i> MAGEZA Credits &amp; How to Play</h2>
     <p><b>Goal:</b> Work routes between real Gauteng places. Stop at ranks, let passengers board (F when stopped), drop them at their destination, earn fares, buy better vehicles, keep your licence clean.</p>
+    <p><b>Your story:</b> You start with very little — R2,500 and a dream. Your friend Thabo's uncle, <b>Sipho "Mkhulu" Mavuso</b>, ran the Joburg–Tembisa road for 23 years in his white Toyota HiAce. When he retired, he left the taxi (and its rank connections) to you: <i>"The rank never sleeps, and neither does opportunity."</i> Look after his passengers, and his one taxi can become a fleet.</p>
     <ul>
       <li><b>W/S/A/D/arrows</b> — drive (left-hand traffic!) • <b>Space</b> handbrake • <b>E</b> enter/exit Quantum</li>
       <li><b>F</b> — board passengers / choose route at rank / refuel at pump</li>

@@ -14,6 +14,7 @@ const fmtR=n=>'R'+Math.round(n).toLocaleString('en-ZA');
 window.lucide?.createIcons?.();
 
 let S=loadSave(); // save state
+if(!S.seenIntro&&(S.xp>0||S.trips>0)) S.seenIntro=true; // existing drivers skip the origin intro
 if(!S.settings.trafficV2){ S.settings.trafficV2=24; if((S.settings.traffic||0)<24) S.settings.traffic=24; }
 let audio=new AudioEngine(); audio.muted=!!S.settings.muted; audio.soundBoost=!!S.soundSystem;
 let scene,camera,renderer,sun,hemi,worldData,world=null;
@@ -91,7 +92,15 @@ refreshMenuSaveLine();
 // ---------- Modals ----------
 function openModal(id){ $(id).classList.remove('hidden'); }
 function closeModal(id){ $(id).classList.add('hidden'); if(id==='pauseModal') paused=false; }
-function closeAllModals(){ ['routeModal','garageModal','careerModal','bizModal','mapModal','settingsModal','creditsModal','pauseModal'].forEach(id=>$(id).classList.add('hidden')); paused=false; }
+function closeAllModals(){ ['routeModal','garageModal','careerModal','bizModal','mapModal','settingsModal','creditsModal','pauseModal','introModal'].forEach(id=>$(id).classList.add('hidden')); paused=false; }
+const INTRO_PANELS=[
+  {title:'The Keys', text:`Last month, your friend Thabo's uncle — <b>Sipho "Mkhulu" Mavuso</b> — retired after twenty-three years on the Joburg–Tembisa road. The rank still calls him Mkhulu. Your whole childhood, you helped him load parcels at the rank and dreamed about it from the back seat.`},
+  {title:'An Inheritance', text:`Before he handed in his rank card, Mkhulu left a note with Thabo and a set of keys: <i>"The white HiAce goes to the kid who always helped me load. Tell him the rank never sleeps — and neither does opportunity."</i><br><br>The taxi is yours now: <b>Toyota HiAce Ses'fikile</b>, white as it always was, tank half-full, papers in order. No rental. No boss. Just you, the queue, and the long road.`},
+  {title:'Your Road', text:`Work the ranks. Look after your passengers. Mind the traffic cops — they remember every taxi by name. Pay for fuel, tyres and repairs, and grow Mkhulu's one white taxi into a fleet worthy of his name.<br><br><b>Welcome to Mageza.</b>`},
+];
+let introIdx=0;
+function showIntroPanel(){ const p=INTRO_PANELS[introIdx]; $('introTitle').textContent=p.title; $('introText').innerHTML=p.text; $('btnIntroNext').textContent=introIdx>=INTRO_PANELS.length-1?'Take the keys':'Continue'; }
+function openIntro(){ introIdx=0; showIntroPanel(); openModal('introModal'); }
 
 // ---------- Career / Garage UI ----------
 const BIZ_DEFS=[
@@ -122,7 +131,7 @@ function renderCareer(){ const c=careerForXp(S.xp); const prog=c.next?Math.round
    <div class="stat"><span>Trips completed</span><b>${S.trips}</b></div>
    <div class="stat"><span>Fines paid</span><b>${fmtR(S.fines)} (${S.fineCount||0})</b></div>
    <div class="stat"><span>Reputation</span><b>${Math.round(S.reputation)} / 100</b></div>
-   <div class="stat"><span>Employment</span><b>${ownsTaxi()?'Taxi owner':'Employee — rented taxi (R180/shift)'}</b></div>
+   <div class="stat"><span>Employment</span><b>${ownsTaxi()?(S.inheritedHiAce?'Owner — inherited HiAce from Uncle Sipho':'Taxi owner'):'Employee — rented taxi (R180/shift)'}</b></div>
    <div class="stat"><span>Businesses owned</span><b>${S.businesses.length?S.businesses.map(id=>BIZ_DEFS.find(b=>b.id===id)?.name||id).join(', '):'None yet'}</b></div>
    <div class="stat"><span>Regular passengers</span><b>${Object.keys(S.relationships||{}).length} know your name</b></div>
    <div class="stat"><span>Vehicles owned</span><b>${S.owned.length?S.owned.map(id=>VEHICLES[id]?.short||id).join(', '):'None — driving a rental'}</b></div>
@@ -633,7 +642,7 @@ async function buildGame(){
   await loadHeroGLB('assets/hero-sedan.glb',24,-438,0.15,'Toyota Corolla — Hero Sedan','Blender-modelled sedan (BlendRelay MCP) parked in Sandton. Your drivable Corollas are in the Garage.','sandton');
   await loadHeroGLB('assets/hero-bakkie.glb',-518,638,-0.4,'Toyota Hilux — Hero Bakkie','Blender-modelled double-cab bakkie on the gravel spur. Bullbar, bed liner and all.','katlehong');
   await loadHeroGLB('assets/hero-sprinter.glb',-524,-34,Math.PI/2+0.3,'Mercedes-Benz Sprinter 22 — Hero','Blender-modelled 22-seater at the Soweto rank. Long-distance workhorse.','soweto');
-  await loadHeroGLB('assets/hiace-hero.glb',322,-606,0.9,'Toyota HiAce Minibus — White Hero','Original Blender rebuild (BlendRelay MCP) matching the reference spec: plain white, steel wheels, Ses\'fikile board. The Meshy original was Pro-gated and 1.47M faces; this is the game-ready version.','tembisa');
+  await loadHeroGLB('assets/hiace-hero.glb',322,-606,0.9,'Uncle Sipho\'s HiAce — Your Inheritance','The white Toyota HiAce Ses\'fikile left to you by Thabo\'s uncle Sipho "Mkhulu" Mavuso after 23 years on the Joburg–Tembisa road — parked at his home rank in Tembisa. Blender-modelled via BlendRelay MCP (plain white, steel wheels, Ses\'fikile board). Your drivable career starts in this very taxi.','tembisa');
   try{ const mall=(worldData.pois||[]).find(p=>p.name==='Northgate Mall');
     if(mall){ const rs=await new GLTFLoader().loadAsync('assets/rank-set.glb').then(g=>g.scene);
       const rx=mall.x+30, rz2=mall.z+30, rrot=2.2;
@@ -1310,13 +1319,15 @@ async function startPlaying(continueGame=false){
   else if(playerVehicle){ /* keep pos */ }
   bindMouseOnce(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); if(pipOn) togglePip(true);
   if(S.settings.radio&&S.settings.radio!=='off'){ setTimeout(()=>audio.startRadio(S.settings.radio),400); }
-  toast(continueGame?'Welcome back, driver! Wallet '+fmtR(S.wallet):'Shift started! Drive to the yellow TAXI RANK (F) to choose a route.');
+  toast(continueGame?'Welcome back, driver! Wallet '+fmtR(S.wallet):(S.inheritedHiAce&&S.trips===0?"Uncle Sipho's white HiAce is yours. Drive to a rank and press F to choose a route.":'Shift started! Drive to the yellow TAXI RANK (F) to choose a route.'));
   updateObjective(); updateHUD();
 }
 let mouseBound=false; function bindMouseOnce(){ if(mouseBound) return; mouseBound=true; bindMouse(); }
 function wireUI(){
-  $('btnPlay').onclick=()=>startPlaying(false);
-  $('btnContinue').onclick=()=>startPlaying(true);
+  $('btnPlay').onclick=()=>{ if(!S.seenIntro) openIntro(); else startPlaying(false); };
+  $('btnContinue').onclick=()=>{ if(!S.seenIntro) openIntro(); else startPlaying(true); };
+  $('btnIntroNext').onclick=()=>{ if(introIdx<INTRO_PANELS.length-1){ introIdx++; showIntroPanel(); }
+    else { S.seenIntro=true; saveGame(true); closeModal('introModal'); $('menu').classList.remove('hidden'); startPlaying(false); toast("Inherited: Uncle Sipho's white Toyota HiAce Ses'fikile — it's yours."); } };
   $('btnCareerMenu').onclick=()=>{ renderCareer(); openModal('careerModal'); };
   $('btnGarageMenu').onclick=()=>{ renderGarage(); openModal('garageModal'); };
   $('btnSettingsMenu').onclick=()=>{ syncSettingsUI(); openModal('settingsModal'); };
