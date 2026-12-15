@@ -50,6 +50,21 @@ Surfaces: asphalt (full grip), **gravel spurs south/east (loose, dusty, bumpy)**
 dirt/veld, and rain (grip ↓, visibility ↓). Weather auto-cycles Highveld sun/cloud/
 rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana, Afrikaans.
 
+## Realism pass (v1.1)
+- **Topography:** displaced Highveld terrain (rolling veld, Magaliesberg ridge north of
+  Pretoria, West Rand rise) flattened along road corridors and damped in town centres;
+  vehicles pitch on slopes and lose speed uphill; terrain vertex-coloured by height.
+- **Buildings & art:** procedural facades (window grids, weather stains, doors, graffiti
+  tags) with night-lit emissive windows; 46 mural walls (protea, taxi, amapiano, Jozi
+  skyline… drawn in canvas), 5 highway billboards, bordered bilingual place/rank/street
+  signage, speed-limit roundels.
+- **Vehicles & NPCs:** GP plates, LED destination boards, side lettering (Mageza Taxi,
+  Metro Police, Mzansi Freight, Ubuntu Bank), tinted glass; traffic in varied colours with
+  working brake lights/indicators/headlights and terrain following; parked street cars;
+  pedestrians with caps, bags, dresses, backpacks walking roadside routes.
+- **Weather:** storm clouds lower/darken in rain, wet-road sheen, lightning + thunder
+  (procedural audio), bigger rain streaks, dust plumes on gravel/dirt.
+
 ## Architecture
 ```
 index.html          UI shell: menu / HUD / minimap / garage / career / map / pause

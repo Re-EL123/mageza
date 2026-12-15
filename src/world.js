@@ -64,26 +64,57 @@ export function nearestRoadSurface(world,x,z){
 }
 export function distToSegment(px,pz,a,b){ const vx=b.x-a.x,vz=b.z-a.z,L2=vx*vx+vz*vz||1; let t=((px-a.x)*vx+(pz-a.z)*vz)/L2; t=Math.max(0,Math.min(1,t)); return Math.hypot(px-(a.x+vx*t),pz-(a.z+vz*t)); }
 
+// --- Topography: Highveld rolling terrain + Magaliesberg ridge north of Pretoria ---
+export function rawTerrainHeight(x,z){
+  let h = Math.sin(x*0.004+1.7)*Math.cos(z*0.0035)*3.4
+        + Math.sin((x-z)*0.0021)*2.1
+        + Math.sin(x*0.011)*Math.sin(z*0.009)*0.7
+        + Math.cos((x+z)*0.0016)*1.8;
+  // Magaliesberg-style ridge running E-W north of Pretoria (z < -900)
+  const dzN=(z+1180)/210; h += Math.exp(-dzN*dzN)*13*(0.75+0.25*Math.sin(x*0.004));
+  // Western ridge (Soweto / West Rand higher ground)
+  const dxW=(x+780)/280; h += Math.exp(-dxW*dxW)*4.5;
+  // Southern gold-veld undulation
+  const dzS=(z-720)/300; h += Math.exp(-dzS*dzS)*2.5*Math.cos(x*0.003);
+  return h;
+}
+function smoothstep(a,b,v){ const t=Math.max(0,Math.min(1,(v-a)/(b-a))); return t*t*(3-2*t); }
+// Height flattened near roads (cuttings/embankments) and damped inside town centres.
+export function flattenedHeight(x,z,graph,edges){
+  let h=rawTerrainHeight(x,z);
+  let dMin=1e9;
+  for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue; const d=distToSegment(x,z,A,B); if(d<dMin)dMin=d; if(dMin<14) break; }
+  h *= smoothstep(13,85,dMin);
+  let dPlace=1e9; for(const p of Object.values(PLACES)){ const d=dist(p,{x,z}); if(d<dPlace)dPlace=d; }
+  h *= 0.3+0.7*smoothstep(120,330,dPlace);
+  return h;
+}
+
 let THREE_R=null;
-function canvasTexture(w,h,draw){ const c=document.createElement('canvas'); c.width=w;c.height=h; draw(c.getContext('2d'),w,h); const t=new THREE_R.Texture(c); t.colorSpace=THREE_R.SRGBColorSpace; return t; }
+function canvasTexture(w,h,draw){ const c=document.createElement('canvas'); c.width=w;c.height=h; draw(c.getContext('2d'),w,h); const t=new THREE_R.CanvasTexture(c); t.colorSpace=THREE_R.SRGBColorSpace; t.needsUpdate=true; return t; }
 
 export function buildWorld(THREE, scene){
   THREE_R=THREE;
   const worldBits={trafficLights:[],ranks:[],petrols:[],colliders:[],lamps:null,signs:[]};
   const rnd=seededRandom(20261215);
-  // --- Ground with procedural dry Highveld texture ---
-  const groundTex=canvasTexture(512,512,(g,w,h)=>{ g.fillStyle='#7d8f4e'; g.fillRect(0,0,w,h);
-    for(let i=0;i<9000;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a'][i%4]; g.fillRect(rnd()*w,rnd()*h,2+rnd()*4,2+rnd()*3);} });
-  groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(60,60);
-  const ground=new THREE.Mesh(new THREE.PlaneGeometry(3400,3400,64,64), new THREE.MeshStandardMaterial({map:groundTex,roughness:1}));
-  ground.rotation.x=-Math.PI/2; ground.position.set(0,0,-150); ground.receiveShadow=true; scene.add(ground);
-  // Farm / veld patches
-  const patchCols=[0xb7a06a,0x6d8a4a,0xc2b280,0x87a05e];
-  for(let i=0;i<40;i++){ const m=new THREE.Mesh(new THREE.PlaneGeometry(120+rnd()*260,90+rnd()*200), new THREE.MeshStandardMaterial({color:patchCols[i%4],roughness:1}));
-    m.rotation.x=-Math.PI/2; m.rotation.z=rnd()*Math.PI; m.position.set(-1400+rnd()*2800,0.02,-1250+rnd()*2300); m.receiveShadow=true; scene.add(m); }
-
   const {graph,edges,surface}=buildGraph(); const world={graph,edges,surface};
-  worldBits.world=world;
+  const heightAt=(x,z)=>flattenedHeight(x,z,graph,edges);
+  world.heightAt=heightAt; worldBits.heightAt=heightAt; worldBits.world=world;
+
+  // --- Ground: displaced Highveld terrain, vertex-coloured by height (dry highs, green dips, rocky ridge) ---
+  const groundTex=canvasTexture(512,512,(g,w,h)=>{ g.fillStyle='#7d8f4e'; g.fillRect(0,0,w,h);
+    for(let i=0;i<260;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a','#5f7440'][i%5]; g.globalAlpha=0.16; g.beginPath(); g.ellipse(rnd()*w,rnd()*h,6+rnd()*26,4+rnd()*14,rnd()*3,0,7); g.fill(); }
+    g.globalAlpha=1;
+    for(let i=0;i<9000;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a'][i%4]; g.fillRect(rnd()*w,rnd()*h,2+rnd()*4,2+rnd()*3);} });
+  groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(52,52);
+  const groundGeo=new THREE.PlaneGeometry(3400,3400,110,110); groundGeo.rotateX(-Math.PI/2);
+  { const pa=groundGeo.attributes.position; const cols=[]; const cDip=new THREE.Color(0x9fc184),cMid=new THREE.Color(0xffffff),cDry=new THREE.Color(0xe6d29a),cRock=new THREE.Color(0x9b938a),tmp=new THREE.Color();
+    for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)-150; const h=heightAt(wx,wz); pa.setY(i,h);
+      if(h<0.5) tmp.copy(cDip); else if(h<4) tmp.copy(cMid).lerp(cDry,(h-0.5)/3.5); else tmp.copy(cDry).lerp(cRock,Math.min(1,(h-4)/7));
+      cols.push(tmp.r,tmp.g,tmp.b); }
+    groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3)); groundGeo.computeVertexNormals(); }
+  const ground=new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({map:groundTex,vertexColors:true,roughness:1}));
+  ground.position.set(0,0,-150); ground.receiveShadow=true; scene.add(ground);
 
   // --- Roads as merged ribbons with vertex colours ---
   const pos=[],col=[],idx=[]; let vi=0;
@@ -105,18 +136,20 @@ export function buildWorld(THREE, scene){
     for(let s=0;s<segs;s++){ const t0=s/segs,t1=(s+1)/segs;
       const p0={x:A.x+dx*t0,z:A.z+dz*t0},p1={x:A.x+dx*t1,z:A.z+dz*t1};
       const c= type==='gravel'?cGravel: type==='highway'?cHighway:cAsphalt;
-      pos.push(p0.x+nx*w/2,0.06,p0.z+nz*w/2, p0.x-nx*w/2,0.06,p0.z-nz*w/2, p1.x+nx*w/2,0.06,p1.z+nz*w/2, p1.x-nx*w/2,0.06,p1.z-nz*w/2);
+      const y0=heightAt(p0.x,p0.z)+0.09, y1=heightAt(p1.x,p1.z)+0.09;
+      pos.push(p0.x+nx*w/2,y0,p0.z+nz*w/2, p0.x-nx*w/2,y0,p0.z-nz*w/2, p1.x+nx*w/2,y1,p1.z+nz*w/2, p1.x-nx*w/2,y1,p1.z-nz*w/2);
       for(let k=0;k<4;k++) col.push(c.r,c.g,c.b);
       idx.push(vi,vi+1,vi+2, vi+1,vi+3,vi+2); vi+=4;
       // centre line dashes
-      if(type!=='gravel' && s%2===0){ const mx=(p0.x+p1.x)/2,mz=(p0.z+p1.z)/2,lw=type==='highway'?0.5:0.35,ll=Math.min(14,len/segs*0.45);
-        linePos.push(mx+nx*lw,0.09,mz+nz*lw, mx-nx*lw,0.09,mz-nz*lw, mx+ux*ll+nx*lw,0.09,mz+uz*ll+nz*lw, mx+ux*ll-nx*lw,0.09,mz+uz*ll-nz*lw);
+      if(type!=='gravel' && s%2===0){ const mx=(p0.x+p1.x)/2,mz=(p0.z+p1.z)/2,lw=type==='highway'?0.5:0.35,ll=Math.min(14,len/segs*0.45); const ym=heightAt(mx,mz)+0.13;
+        linePos.push(mx+nx*lw,ym,mz+nz*lw, mx-nx*lw,ym,mz-nz*lw, mx+ux*ll+nx*lw,ym,mz+uz*ll+nz*lw, mx+ux*ll-nx*lw,ym,mz+uz*ll-nz*lw);
         const lc= type==='highway'?cLine:cWhite; for(let k=0;k<4;k++) lineCol.push(lc.r,lc.g,lc.b);
         lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; }
     }
   }
   const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(col,3)); roadGeo.setIndex(idx); roadGeo.computeVertexNormals();
-  const roads=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95,side:THREE.DoubleSide})); roads.receiveShadow=true; scene.add(roads);
+  worldBits.roadMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95,side:THREE.DoubleSide});
+  const roads=new THREE.Mesh(roadGeo,worldBits.roadMaterial); roads.receiveShadow=true; scene.add(roads);
   const lineGeo=new THREE.BufferGeometry(); lineGeo.setAttribute('position',new THREE.Float32BufferAttribute(linePos,3)); lineGeo.setAttribute('color',new THREE.Float32BufferAttribute(lineCol,3)); lineGeo.setIndex(lineIdx);
   scene.add(new THREE.Mesh(lineGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})));
 
@@ -143,30 +176,97 @@ export function buildWorld(THREE, scene){
     return {x,z,w:9+rnd()*6,d:8+rnd()*5,h:3.5+rnd()*3,rot:rnd()*Math.PI,district:'suburban'};
   }
   const buildings=scatter(900,clusterItem);
+  buildings.forEach(b=>{ b.gy=heightAt(b.x,b.z); });
+  // Procedural facades: weathered concrete + window grid (day map + night emissive windows).
+  function facadeTextures(tall){
+    const W=tall?256:256,Hh=tall?512:256;
+    const cols=tall?7:3, rows=tall?14:2;
+    const wins=[];
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) wins.push({r,c,lit:rnd()<0.38,shade:rnd()});
+    const map=canvasTexture(W,Hh,(g,w,h)=>{
+      g.fillStyle='#e6dfd0'; g.fillRect(0,0,w,h);
+      for(let i=0;i<2600;i++){ g.fillStyle=['#d8d0bf','#f0eadb','#c9bfa9'][(i%3)]; g.globalAlpha=0.35; g.fillRect(rnd()*w,rnd()*h,3+rnd()*8,2+rnd()*4); }
+      g.globalAlpha=0.5; g.fillStyle='#8a8272';
+      for(let i=0;i<22;i++){ const x=rnd()*w; g.fillRect(x,rnd()*h*0.4,2+rnd()*3,40+rnd()*120); } // rain stains
+      g.globalAlpha=1;
+      const cw=w/cols, chh=h/rows;
+      for(const wn of wins){ const x=wn.c*cw+cw*0.18,y=wn.r*chh+chh*0.2,ww=cw*0.64,hh2=chh*0.58;
+        g.fillStyle='#e8e4da'; g.fillRect(x-3,y-3,ww+6,hh2+6);
+        g.fillStyle=wn.lit?'#ffe1a1':(wn.shade<0.5?'#5b7d8f':'#7496a8'); g.fillRect(x,y,ww,hh2);
+        g.fillStyle='rgba(255,255,255,0.35)'; g.fillRect(x,y,ww*0.4,hh2*0.35);
+        g.fillStyle='#22303a'; g.fillRect(x+ww/2-1,y,2,hh2); }
+      if(!tall){ // door + graffiti strip for houses/shacks
+        g.fillStyle='#5b4632'; g.fillRect(w*0.42,h*0.52,w*0.16,h*0.48); g.fillStyle='#c9a227'; g.fillRect(w*0.46,h*0.72,5,5);
+        for(let i=0;i<26;i++){ g.fillStyle=['#dc2626','#2563eb','#16a34a','#f59e0b','#ec4899'][i%5]; g.beginPath(); g.arc(rnd()*w,h*0.94,2+rnd()*5,0,7); g.fill(); }
+        g.fillStyle='rgba(20,20,20,0.8)'; g.font='bold 17px Arial'; g.fillText(['MZANSI','KASI','JOZI','SOWETO'][Math.floor(rnd()*4)],14,h*0.93);
+      }
+    });
+    const emissiveMap=canvasTexture(W,Hh,(g,w,h)=>{
+      g.fillStyle='#000'; g.fillRect(0,0,w,h); const cw=w/cols,chh=h/rows;
+      for(const wn of wins){ if(!wn.lit) continue; const x=wn.c*cw+cw*0.18,y=wn.r*chh+chh*0.2; g.fillStyle=wn.shade<0.3?'#ffe9b8':'#ffc86b'; g.fillRect(x,y,cw*0.64,chh*0.58); }
+    });
+    map.wrapS=map.wrapT=THREE.RepeatWrapping; emissiveMap.wrapS=emissiveMap.wrapT=THREE.RepeatWrapping;
+    return {map,emissiveMap};
+  }
+  const tallTex=facadeTextures(true), lowTex=facadeTextures(false);
+  const mkBMat=t=>new THREE.MeshStandardMaterial({map:t.map,emissiveMap:t.emissiveMap,emissive:new THREE.Color(0xffc98a),emissiveIntensity:0,roughness:0.88,metalness:0.04});
+  const tallMat=mkBMat(tallTex), lowMat=mkBMat(lowTex);
+  worldBits.buildingMats=[tallMat,lowMat];
   const boxGeo=new THREE.BoxGeometry(1,1,1); boxGeo.translate(0,0.5,0);
-  const bMat=new THREE.MeshStandardMaterial({roughness:0.85,metalness:0.05});
-  const bMesh=new THREE.InstancedMesh(boxGeo,bMat,buildings.length); bMesh.castShadow=true; bMesh.receiveShadow=true;
-  const roofMesh=new THREE.InstancedMesh(new THREE.ConeGeometry(0.72,0.32,4),new THREE.MeshStandardMaterial({roughness:0.9}),buildings.length);
+  const tallB=buildings.filter(b=>b.h>11), lowB=buildings.filter(b=>b.h<=11);
+  const mkInst=(list,mat)=>{ const m=new THREE.InstancedMesh(boxGeo,mat,list.length); m.castShadow=true; m.receiveShadow=false; return m; };
+  const tallMesh=mkInst(tallB,tallMat), lowMesh=mkInst(lowB,lowMat);
+  const roofBox=new THREE.BoxGeometry(1,1,1); roofBox.translate(0,0.5,0);
+  const roofMesh=new THREE.InstancedMesh(roofBox,new THREE.MeshStandardMaterial({roughness:0.9}),buildings.length);
+  const roofMeshLow=new THREE.InstancedMesh(new THREE.ConeGeometry(0.74,0.4,4),new THREE.MeshStandardMaterial({roughness:0.85}),lowB.length);
   const palettes={
-    cbd:[0x9db4c8,0xb8c4cc,0x8fa3b5,0xc7b299,0x7e8fa3],
-    township:[0xd96c47,0xe0a458,0x7fb069,0x5b8e7d,0xf2cc8f,0xbc4749,0x8ecae6,0xe9c46a],
-    industrial:[0xa8a29e,0x9c8f7d,0x8d99ae,0xb5b0a1],
-    suburban:[0xf1e3c8,0xe6ccb2,0xffffff,0xf5d5a0,0xd9c7a7,0xc9ada7],
+    cbd:[0xbdd0e2,0xd6dee6,0xaec2d4,0xe2d2b2,0x9db0c4],
+    township:[0xf08a5d,0xf2bc74,0x93c47d,0x74b3a0,0xf7dc9f,0xd4655f,0xa8d8f0,0xf2d06b],
+    industrial:[0xcac4b8,0xbfae97,0xaebdcf,0xd3cec1],
+    suburban:[0xfaecd4,0xf2ddc0,0xffffff,0xf9e2b0,0xe7d4b2,0xdcc0ba],
   };
-  buildings.forEach((b,i)=>{ dummy.position.set(b.x,0,b.z); dummy.rotation.set(0,b.rot,0); dummy.scale.set(b.w,b.h,b.d); dummy.updateMatrix(); bMesh.setMatrixAt(i,dummy.matrix);
-    const pal=palettes[b.district]; bMesh.setColorAt(i,new THREE.Color(pal[Math.floor(rnd()*pal.length)]));
-    dummy.position.set(b.x,b.h,b.z); dummy.scale.set(b.w*1.25,b.h*0.22+2,b.d*1.25); dummy.updateMatrix(); roofMesh.setMatrixAt(i,dummy.matrix);
-    roofMesh.setColorAt(i,new THREE.Color(b.district==='township'?[0x8d0801,0x6a040f,0x370617][Math.floor(rnd()*3)]: b.district==='cbd'?0x495057:0x7f4f24));
-    addColliders(b.x,b.z,Math.max(b.w,b.d),Math.max(b.w,b.d));
-  });
-  scene.add(bMesh); scene.add(roofMesh); worldBits.colliders=colliders;
+  const fillInst=(list,mesh,roof)=>{ list.forEach((b,i)=>{ dummy.position.set(b.x,b.gy,b.z); dummy.rotation.set(0,b.rot,0); dummy.scale.set(b.w,b.h,b.d); dummy.updateMatrix(); mesh.setMatrixAt(i,dummy.matrix);
+    const pal=palettes[b.district]; mesh.setColorAt(i,new THREE.Color(pal[Math.floor(rnd()*pal.length)]));
+    if(roof){ dummy.position.set(b.x,b.gy+b.h,b.z); dummy.scale.set(b.w*0.8,3.0+b.h*0.4,b.d*0.8); dummy.updateMatrix(); roof.setMatrixAt(i,dummy.matrix);
+      roof.setColorAt(i,new THREE.Color(b.district==='township'?[0x8d0801,0x6a040f,0x370617][Math.floor(rnd()*3)]: b.district==='cbd'?0x495057:0x7f4f24)); }
+    addColliders(b.x,b.z,Math.max(b.w,b.d),Math.max(b.w,b.d)); }); };
+  fillInst(tallB,tallMesh,null); fillInst(lowB,lowMesh,roofMeshLow);
+  // Flat roofs for towers (parapets)
+  tallB.forEach((b,i)=>{ dummy.position.set(b.x,b.gy+b.h,b.z); dummy.rotation.set(0,b.rot,0); dummy.scale.set(b.w*1.06,1.4,b.d*1.06); dummy.updateMatrix(); roofMesh.setMatrixAt(i,dummy.matrix); roofMesh.setColorAt(i,new THREE.Color(0x5b6670)); });
+  scene.add(tallMesh,lowMesh,roofMesh,roofMeshLow); worldBits.colliders=colliders;
+
+  // --- Murals & graffiti walls (drawn canvas art on real building faces) ---
+  function muralTexture(kind){
+    return canvasTexture(512,288,(g,w,h)=>{
+      const grads={'protea':['#7c2d12','#431407'],'taxi':['#111827','#312e81'],'amapiano':['#581c87','#111827'],'heritage':['#7f1d1d','#451a03'],'joburg':['#0c4a6e','#082f49'],'graffiti':['#831843','#4c0519']};
+      const gr=g.createLinearGradient(0,0,w,h); gr.addColorStop(0,grads[kind][0]); gr.addColorStop(1,grads[kind][1]); g.fillStyle=gr; g.fillRect(0,0,w,h);
+      g.fillStyle='rgba(250,204,21,0.9)';
+      if(kind==='joburg'){ for(let i=0;i<16;i++){ const bw=22+rnd()*20,bh=60+rnd()*140; g.fillStyle=['#38bdf8','#facc15','#f8fafc','#fb923c'][i%4]; g.fillRect(18+i*30,h-bh,bw,bh);} g.beginPath(); g.arc(w*0.8,56,34,0,7); g.fillStyle='#facc15'; g.fill(); }
+      else if(kind==='taxi'){ g.fillStyle='#f8fafc'; g.fillRect(70,110,340,110); g.fillStyle='#2563eb'; g.fillRect(70,150,340,26); g.fillStyle='#111827'; for(let i=0;i<5;i++) g.fillRect(92+i*62,122,44,30); g.beginPath(); g.arc(140,222,26,0,7); g.arc(340,222,26,0,7); g.fill(); }
+      else if(kind==='protea'){ for(let p=0;p<12;p++){ const a=p/12*Math.PI*2; g.save(); g.translate(w/2,120); g.rotate(a); g.fillStyle=p%2?'#ec4899':'#fb7185'; g.beginPath(); g.ellipse(0,-62,20,52,0,0,7); g.fill(); g.restore(); } g.beginPath(); g.arc(w/2,120,34,0,7); g.fillStyle='#facc15'; g.fill(); }
+      else if(kind==='amapiano'){ g.fillStyle='#fff'; for(let i=0;i<14;i++){ g.fillRect(40+i*32,h-70,i%2?14:20,44);} g.fillStyle='#111827'; for(let i=0;i<9;i++) g.fillRect(62+i*46,h-70,12,28); g.font='70px Arial'; g.fillStyle='#facc15'; g.fillText('♪ ♫ ♪',60,90); }
+      else if(kind==='heritage'){ g.beginPath(); g.arc(w*0.78,66,40,0,7); g.fillStyle='#f97316'; g.fill(); g.fillStyle='#14532d'; g.beginPath(); g.moveTo(0,h); g.lineTo(w*0.35,h*0.45); g.lineTo(w*0.62,h*0.72); g.lineTo(w,h*0.4); g.lineTo(w,h); g.fill(); }
+      else { for(let i=0;i<90;i++){ g.fillStyle=['#22d3ee','#a3e635','#facc15','#f472b6','#fff'][i%5]; g.beginPath(); g.arc(rnd()*w,rnd()*h*0.7,3+rnd()*9,0,7); g.fill(); } }
+      g.fillStyle='rgba(255,255,255,0.95)'; g.strokeStyle='rgba(0,0,0,0.55)'; g.lineWidth=8; g.font='900 44px Arial'; g.textAlign='center';
+      const label={'protea':'MZANSI BLOOMS','taxi':'KASI TAXI','amapiano':'AMAPIANO FRIDAYS','heritage':'PROUDLY SA 🇿🇦','joburg':'JOZI — JHB','graffiti':'SOWETO!!'}[kind];
+      g.strokeText(label,w/2,h-26); g.fillText(label,w/2,h-26);
+      for(let i=0;i<26;i++){ g.fillStyle='rgba(255,255,255,0.5)'; g.fillRect(rnd()*w,0,2,10+rnd()*30); } // drips
+    });
+  }
+  const muralTex=['protea','taxi','amapiano','heritage','joburg','graffiti'].map(muralTexture);
+  { const youths=buildings.filter(b=>b.district!=='cbd'&&b.h>=2.8);
+    for(let i=0;i<46&&i<youths.length;i++){ const b=youths[Math.floor(rnd()*youths.length)];
+      const mw=Math.min(20,Math.max(6,b.w*0.85)), mh=Math.min(mw*0.55,b.h*0.66);
+      const dirx=Math.sin(b.rot),dirz=Math.cos(b.rot);
+      const m=new THREE.Mesh(new THREE.PlaneGeometry(mw,mh),new THREE.MeshStandardMaterial({map:muralTex[i%6],roughness:0.92}));
+      m.position.set(b.x+dirx*(b.d/2+0.16), b.gy+b.h*0.44, b.z+dirz*(b.d/2+0.16)); m.rotation.y=b.rot; scene.add(m); worldBits.signs.push(m); } }
 
   // Trees (instanced trunk+canopy merged via two instanced meshes)
   const trees=scatter(700,()=>({x:-1200+rnd()*2400,z:-1200+rnd()*2400,clear:14}));
   const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25,0.4,3,5),new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}),trees.length);
   const canopy=new THREE.InstancedMesh(new THREE.SphereGeometry(2.6,7,6),new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1}),trees.length);
-  trees.forEach((t,i)=>{ dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x,1.5,t.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); trunk.setMatrixAt(i,dummy.matrix);
-    dummy.position.set(t.x,4.4,t.z); const s=0.7+rnd()*0.9; dummy.scale.set(s,s*0.8,s); dummy.updateMatrix(); canopy.setMatrixAt(i,dummy.matrix); });
+  trees.forEach((t,i)=>{ const gy=heightAt(t.x,t.z); dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x,gy+1.5,t.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); trunk.setMatrixAt(i,dummy.matrix);
+    dummy.position.set(t.x,gy+4.4,t.z); const s=0.7+rnd()*0.9; dummy.scale.set(s,s*0.8,s); dummy.updateMatrix(); canopy.setMatrixAt(i,dummy.matrix); canopy.setColorAt(i,new THREE.Color([0x4a7038,0x5d8a44,0x6b7f3a,0x3f612f][Math.floor(rnd()*4)])); });
   canopy.castShadow=true; scene.add(trunk,canopy);
 
   // Streetlights along roads (instanced poles + lamp heads emissive at night)
@@ -176,38 +276,66 @@ export function buildWorld(THREE, scene){
   const poleMesh=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12,0.18,6,5),new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5}),lampPts.length);
   const lampMat=new THREE.MeshStandardMaterial({color:0xffd98a,emissive:0x000000});
   const lampMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(0.45,8,6),lampMat,lampPts.length);
-  lampPts.slice(0,4000).forEach((p,i)=>{ dummy.rotation.set(0,0,0); dummy.position.set(p.x,3,p.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); poleMesh.setMatrixAt(i%poleMesh.count,dummy.matrix); dummy.position.set(p.x,6.1,p.z); dummy.updateMatrix(); lampMesh.setMatrixAt(i%lampMesh.count,dummy.matrix); });
+  lampPts.slice(0,4000).forEach((p,i)=>{ const gy=heightAt(p.x,p.z); dummy.rotation.set(0,0,0); dummy.position.set(p.x,gy+3,p.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); poleMesh.setMatrixAt(i%poleMesh.count,dummy.matrix); dummy.position.set(p.x,gy+6.1,p.z); dummy.updateMatrix(); lampMesh.setMatrixAt(i%lampMesh.count,dummy.matrix); });
   scene.add(poleMesh,lampMesh); worldBits.lampMaterial=lampMat;
 
   // --- Signs, taxi ranks, petrol stations, traffic lights ---
   function signPlane(text,sub,w=18,h=5,bg='#0b6e2f',fg='#fff'){
-    const tex=canvasTexture(512,144,(g,cw,ch)=>{ g.fillStyle=bg; g.fillRect(0,0,cw,ch); g.fillStyle=fg; g.textAlign='center'; g.font='bold 52px Arial'; g.fillText(text,cw/2,62); g.font='28px Arial'; g.fillText(sub,cw/2,108); });
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide}));
+    const tex=canvasTexture(512,144,(g,cw,ch)=>{
+      g.fillStyle=bg; const r=18; g.beginPath(); g.roundRect(3,3,cw-6,ch-6,r); g.fill();
+      g.strokeStyle='rgba(255,255,255,0.95)'; g.lineWidth=6; g.beginPath(); g.roundRect(12,12,cw-24,ch-24,12); g.stroke();
+      g.fillStyle='#facc15'; g.fillRect(24,ch-24,cw-48,6);
+      g.fillStyle=fg; g.textAlign='center'; g.font='900 50px Arial'; g.fillText(text,cw/2,64);
+      g.font='700 27px Arial'; g.fillStyle='rgba(255,255,255,0.88)'; g.fillText(sub,cw/2,108); });
+    const back=new THREE.MeshStandardMaterial({color:0x374151,roughness:0.7,metalness:0.3});
+    const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,0.18),[back,back,back,back,new THREE.MeshBasicMaterial({map:tex}),new THREE.MeshBasicMaterial({map:tex})]);
     return m;
   }
+  function billboard(x,z,ry,title,sub,bg,fg){
+    const gy=heightAt(x,z);
+    const tex=canvasTexture(768,256,(g,cw,ch)=>{
+      g.fillStyle=bg; g.fillRect(0,0,cw,ch); g.strokeStyle='rgba(255,255,255,0.9)'; g.lineWidth=10; g.strokeRect(14,14,cw-28,ch-28);
+      g.fillStyle=fg; g.textAlign='center'; g.font='900 78px Arial'; g.fillText(title,cw/2,118); g.font='700 42px Arial'; g.fillText(sub,cw/2,192);
+      g.fillStyle='#facc15'; g.beginPath(); g.arc(cw-70,54,26,0,7); g.fill(); });
+    const panel=new THREE.Mesh(new THREE.BoxGeometry(30,9,0.4),[new THREE.MeshStandardMaterial({color:0x4b5563}),new THREE.MeshStandardMaterial({color:0x4b5563}),new THREE.MeshStandardMaterial({color:0x4b5563}),new THREE.MeshStandardMaterial({color:0x4b5563}),new THREE.MeshBasicMaterial({map:tex}),new THREE.MeshBasicMaterial({map:tex})]);
+    panel.position.set(x,gy+10,z); panel.rotation.y=ry; panel.castShadow=true; scene.add(panel); worldBits.signs.push(panel);
+    for(const s of [-9,9]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.45,10,7),new THREE.MeshStandardMaterial({color:0x6b7280,metalness:0.6,roughness:0.45}));
+      pole.position.set(x+Math.cos(ry)*s,gy+5,z-Math.sin(ry)*s); pole.castShadow=true; scene.add(pole); }
+  }
+  billboard(-160,-430,Math.PI/2,'MZANSI MOTORS','Drive the Kasi way • GP',' #14532d'.trim(),'#ffffff');
+  billboard(120,-700,-Math.PI/2,'KASI FM 87.9','Amampiano all day • Joburg',' #7c2d12'.trim(),'#fde68a');
+  billboard(-430,180,0.7,'UBUNTU BANK','Banking for every rank • SA','#1e3a8a','#ffffff');
+  billboard(240,-420,-0.8,'MAGEZA FUEL','Open 24h • Diesel • LPG','#991b1b','#ffffff');
+  billboard(-560,-320,1.2,'PROTEA INSURANCE','Third-party taxi cover','#5b21b6','#ffffff');
   for(const p of Object.values(PLACES)){
-    const s=signPlane(p.name, p.district==='cbd'?'GAUTENG':p.district.toUpperCase()+' • SOUTH AFRICA',22,6, p.district==='township'?'#b45309':'#14532d');
-    s.position.set(p.x+16,8,p.z-14); s.rotation.y=Math.atan2(p.x,p.z); scene.add(s); worldBits.signs.push(s);
+    const pgy=heightAt(p.x+16,p.z-14);
+    const s=signPlane(p.name, p.district==='cbd'?'GAUTENG • N1 / M1':p.district.toUpperCase()+' • SOUTH AFRICA',22,6, p.district==='township'?'#b45309':'#14532d');
+    s.position.set(p.x+16,pgy+8,p.z-14); s.rotation.y=Math.atan2(p.x,p.z); scene.add(s); worldBits.signs.push(s);
+    for(const dxSign of [-8,8]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.2,7,6),new THREE.MeshStandardMaterial({color:0x6b7280,metalness:0.5})); post.position.set(p.x+16+dxSign*Math.cos(s.rotation.y),pgy+3.5,p.z-14-dxSign*Math.sin(s.rotation.y)); scene.add(post); }
     // Rank for every named place
-    const rank={placeId:p.id,name:p.name,x:p.x+14,z:p.z+16};
+    const rank={placeId:p.id,name:p.name,x:p.x+14,z:p.z+16}; const rgy=heightAt(rank.x,rank.z); rank.y=rgy;
     const canopyM=new THREE.Mesh(new THREE.BoxGeometry(26,0.5,14),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.7}));
-    canopyM.position.set(rank.x,5.2,rank.z); canopyM.castShadow=true; scene.add(canopyM);
-    for(const [dx,dz] of [[-11,-6],[11,-6],[-11,6],[11,6]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5.2,6),new THREE.MeshStandardMaterial({color:0x374151})); pole.position.set(rank.x+dx,2.6,rank.z+dz); scene.add(pole); }
-    const rs=signPlane('TAXI RANK',p.name+' • ROUTES',20,4.5,'#111827','#facc15'); rs.position.set(rank.x,6.4,rank.z-7.2); scene.add(rs);
-    const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,0.8,rank.z+3); scene.add(bench);
+    canopyM.position.set(rank.x,rgy+5.2,rank.z); canopyM.castShadow=true; scene.add(canopyM);
+    for(const [dx,dz] of [[-11,-6],[11,-6],[-11,6],[11,6]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5.2,6),new THREE.MeshStandardMaterial({color:0x374151})); pole.position.set(rank.x+dx,rgy+2.6,rank.z+dz); scene.add(pole); }
+    const dests=ROUTES.filter(r=>r.from===p.id).map(r=>PLACES[r.to].name.split(' ')[0]).join(' • ')||'ALL ROUTES';
+    const rs=signPlane('TAXI RANK',p.name+' → '+dests,20,4.5,'#111827','#facc15'); rs.position.set(rank.x,rgy+6.4,rank.z-7.2); scene.add(rs);
+    const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,rgy+0.8,rank.z+3); scene.add(bench);
     worldBits.ranks.push(rank); addColliders(rank.x,rank.z,4,4);
   }
   const petrolDefs=[['joburg',-40],['germiston',30],['soweto',20],['pretoria',-30],['tembisa',10],['sandton',15],['katlehong',-15]];
-  for(const [pid,off] of petrolDefs){ const p=PLACES[pid]; const x=p.x+off,z=p.z-30;
-    const can=new THREE.Mesh(new THREE.BoxGeometry(20,0.6,12),new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.6})); can.position.set(x,5,z); can.castShadow=true; scene.add(can);
-    const ps=signPlane('PETROL ⛽','OPEN 24H • DIESEL • LPG',18,4,'#dc2626'); ps.position.set(x,6.8,z-6.2); scene.add(ps);
-    for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.6,1.2); }
-    for(const [dx,dz] of [[-9,-5],[9,-5],[-9,5],[9,5]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,6),new THREE.MeshStandardMaterial({color:0x374151})); pole.position.set(x+dx,2.5,z+dz); scene.add(pole); }
-    worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z}); }
+  for(const [pid,off] of petrolDefs){ const p=PLACES[pid]; const x=p.x+off,z=p.z-30; const gy=heightAt(x,z);
+    const can=new THREE.Mesh(new THREE.BoxGeometry(20,0.6,12),new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.6})); can.position.set(x,gy+5,z); can.castShadow=true; scene.add(can);
+    const ps=signPlane('MAGEZA FUEL ⛽','PETROL • DIESEL • LPG • 24H',18,4,'#dc2626'); ps.position.set(x,gy+6.8,z-6.2); scene.add(ps);
+    for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.6,1.2); }
+    for(const [dx,dz] of [[-9,-5],[9,-5],[-9,5],[9,5]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,6),new THREE.MeshStandardMaterial({color:0x374151})); pole.position.set(x+dx,gy+2.5,z+dz); scene.add(pole); }
+    worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z,y:gy}); }
   // Traffic lights at selected intersections
   const tlNodes=['joburg','germiston','soweto','pretoria','tembisa','sandton','g_0_0','g_-200_-200','g_200_200','g_-400_200','g_0_-400'];
-  tlNodes.forEach((nid,ti)=>{ const n=graph[nid]; if(!n) return;
-    const group=new THREE.Group(); group.position.set(n.x+9,0,n.z+9);
+  tlNodes.forEach((nid,ti)=>{ const n=graph[nid]; if(!n) return; const ngy=heightAt(n.x+9,n.z+9);
+    // Street-name board on the signal pole
+    const sn=signPlane(PLACES[nid]?PLACES[nid].name.split(' ')[0].toUpperCase():(nid.startsWith('g_')?'M1 • GAUTENG':nid.toUpperCase()), nid==='joburg'?'N1 SOUTH →':nid==='pretoria'?'N1 NORTH →':'KEEP LEFT • SA',8,2.1,'#14532d');
+    sn.position.set(n.x+9,ngy+8.4,n.z+9); sn.rotation.y=0.78; scene.add(sn);
+    const group=new THREE.Group(); group.position.set(n.x+9,ngy,n.z+9);
     const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.22,6.4,6),new THREE.MeshStandardMaterial({color:0x1f2937})); pole.position.y=3.2; group.add(pole);
     const box=new THREE.Mesh(new THREE.BoxGeometry(1,2.6,0.5),new THREE.MeshStandardMaterial({color:0x111827})); box.position.y=6.4; group.add(box);
     const cols=[0xff2222,0xffaa00,0x22ff44]; const lamps=cols.map((c,i)=>{ const l=new THREE.Mesh(new THREE.SphereGeometry(0.3,8,8),new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0})); l.position.set(0,7.3-i*0.85,0.3); group.add(l); return l; });
@@ -215,9 +343,11 @@ export function buildWorld(THREE, scene){
   });
   // Speed camera poles on highway
   worldBits.cameras=[{x:-180,z:-260,limitKmh:100},{x:180,z:-760,limitKmh:100},{x:-470,z:120,limitKmh:80}];
-  for(const cam of worldBits.cameras){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.25,7,6),new THREE.MeshStandardMaterial({color:0xf3f4f6})); pole.position.set(cam.x,3.5,cam.z); const box=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.6,0.6),new THREE.MeshStandardMaterial({color:0xfacc15})); box.position.set(cam.x,6.8,cam.z); scene.add(pole,box); }
+  for(const cam of worldBits.cameras){ const gy=heightAt(cam.x,cam.z); const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.25,7,6),new THREE.MeshStandardMaterial({color:0xf3f4f6})); pole.position.set(cam.x,gy+3.5,cam.z); const box=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.6,0.6),new THREE.MeshStandardMaterial({color:0xfacc15})); box.position.set(cam.x,gy+6.8,cam.z); scene.add(pole,box);
+    const limTex=canvasTexture(128,128,(g,w,h)=>{ g.fillStyle='#fff'; g.beginPath(); g.arc(64,64,60,0,7); g.fill(); g.strokeStyle='#dc2626'; g.lineWidth=14; g.beginPath(); g.arc(64,64,52,0,7); g.stroke(); g.fillStyle='#111827'; g.font='900 44px Arial'; g.textAlign='center'; g.fillText(String(cam.limitKmh),64,80); });
+    const lim=new THREE.Mesh(new THREE.CircleGeometry(1.3,20),new THREE.MeshBasicMaterial({map:limTex,transparent:true,side:THREE.DoubleSide})); lim.position.set(cam.x+2.2,gy+4.6,cam.z); lim.rotation.y=0.6; scene.add(lim); }
   // Roadblock cones on Joburg→Pretoria highway
   worldBits.roadblock={x:-30,z:-300};
-  for(let i=0;i<8;i++){ const cone=new THREE.Mesh(new THREE.ConeGeometry(0.55,1.3,8),new THREE.MeshStandardMaterial({color:0xf97316})); cone.position.set(worldBits.roadblock.x-7+i*2,0.65,worldBits.roadblock.z); scene.add(cone); }
+  for(let i=0;i<8;i++){ const cone=new THREE.Mesh(new THREE.ConeGeometry(0.55,1.3,8),new THREE.MeshStandardMaterial({color:0xf97316})); cone.position.set(worldBits.roadblock.x-7+i*2,heightAt(worldBits.roadblock.x-7+i*2,worldBits.roadblock.z)+0.65,worldBits.roadblock.z); scene.add(cone); }
   return {world,...worldBits};
 }

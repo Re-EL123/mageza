@@ -21,7 +21,7 @@ let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=
 let traffic=[], policeCars=[], peds=[], rankPeds=[];
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 let weather={mode:S.settings.weather||'auto',current:'sunny',timer:60,wet:false};
-let rainPoints=null, clouds=[];
+let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null, dustAcc=0, lightningTimer=0, lightningFlash=0;
 let shift=null, customDest=null;
 let gpsPath=null,gpsIdx=0,gpsDestId=null;
 let finesCooldown={}, cameraCooldown={};
@@ -108,7 +108,7 @@ function startShift(route){
     const paxPlace=PLACES[destId];
     const mesh=makePerson(THREE,1000+i*37+Math.floor(Math.random()*500));
     const angle=(i/n)*Math.PI*0.9-0.4;
-    mesh.position.set(origin.x+12+Math.sin(angle)*10+ (i%3)*2, 0, origin.z+10+Math.cos(angle)*5);
+    mesh.position.set(origin.x+12+Math.sin(angle)*10+ (i%3)*2, worldData?.heightAt?worldData.heightAt(origin.x+12,origin.z+10):0, origin.z+10+Math.cos(angle)*5);
     scene.add(mesh);
     passengers.push({id:i,name:pickName(),destId,destName:paxPlace.name,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,fareKm:routeKmBetween(route.from,destId),phrase:randomPhrase()});
   }
@@ -281,18 +281,26 @@ async function buildGame(){
   camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,0.1,4000); camera.position.set(-90,20,80);
   hemi=new THREE.HemisphereLight(0xbfe3ff,0x8a7a5a,0.9); scene.add(hemi);
   sun=new THREE.DirectionalLight(0xffffff,2.2); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
-  sun.shadow.camera.left=-220;sun.shadow.camera.right=220;sun.shadow.camera.top=220;sun.shadow.camera.bottom=-220;sun.shadow.camera.far=900; sun.shadow.bias=-0.0004;
-  scene.add(sun); scene.add(sun.target); scene.add(new THREE.AmbientLight(0xffffff,0.25));
+  sun.shadow.camera.left=-220;sun.shadow.camera.right=220;sun.shadow.camera.top=220;sun.shadow.camera.bottom=-220;sun.shadow.camera.far=900; sun.shadow.bias=-0.0005; sun.shadow.normalBias=2.2;
+  scene.add(sun); scene.add(sun.target); scene.add(new THREE.AmbientLight(0xffffff,0.42));
   // smog/mist particles far hills? clouds
   const cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1,transparent:true,opacity:0.85,flatShading:true});
+  cloudMatRef=cloudMat;
   const rnd=seededRandom(42);
-  for(let i=0;i<28;i++){ const cl=new THREE.Group(); for(let j=0;j<4;j++){ const s=new THREE.Mesh(new THREE.SphereGeometry(14+rnd()*22,7,6),cloudMat); s.position.set(j*18-27,rnd()*6,rnd()*16-8); s.scale.y=0.42; cl.add(s);} cl.position.set(-1400+rnd()*2800,150+rnd()*90,-1400+rnd()*2600); scene.add(cl); clouds.push(cl); }
+  for(let i=0;i<28;i++){ const cl=new THREE.Group(); for(let j=0;j<4;j++){ const s=new THREE.Mesh(new THREE.SphereGeometry(14+rnd()*22,7,6),cloudMat); s.position.set(j*18-27,rnd()*6,rnd()*16-8); s.scale.y=0.42; cl.add(s);} const cy=150+rnd()*90; cl.position.set(-1400+rnd()*2800,cy,-1400+rnd()*2600); cl.userData.baseY=cy; scene.add(cl); clouds.push(cl); }
   // rain
   const rainGeo=new THREE.BufferGeometry(); const rp=new Float32Array(1500*3);
   for(let i=0;i<1500;i++){ rp[i*3]=Math.random()*120-60; rp[i*3+1]=Math.random()*60; rp[i*3+2]=Math.random()*120-60; }
   rainGeo.setAttribute('position',new THREE.BufferAttribute(rp,3));
-  rainPoints=new THREE.Points(rainGeo,new THREE.PointsMaterial({color:0xaed6f1,size:0.55,transparent:true,opacity:0.75}));
+  rainPoints=new THREE.Points(rainGeo,new THREE.PointsMaterial({color:0xaed6f1,size:0.95,transparent:true,opacity:0.9}));
   rainPoints.visible=false; scene.add(rainPoints);
+  // Dust kicked up on gravel/dirt
+  { const dg=new THREE.BufferGeometry(); const dp=new Float32Array(240*3); dg.setAttribute('position',new THREE.BufferAttribute(dp,3));
+    dustData=[]; for(let i=0;i<240;i++) dustData.push({life:0,vx:0,vy:0,vz:0});
+    const dustCanvas=document.createElement('canvas'); dustCanvas.width=dustCanvas.height=64; { const g2=dustCanvas.getContext('2d'); const rg=g2.createRadialGradient(32,32,2,32,32,30); rg.addColorStop(0,'rgba(255,255,255,0.85)'); rg.addColorStop(1,'rgba(255,255,255,0)'); g2.fillStyle=rg; g2.fillRect(0,0,64,64); }
+    const dustTex=new THREE.CanvasTexture(dustCanvas);
+    dustPoints=new THREE.Points(dg,new THREE.PointsMaterial({color:0xc2a878,size:3.2,map:dustTex,transparent:true,opacity:0.3,depthWrite:false}));
+    dustPoints.visible=false; dustPoints.frustumCulled=false; scene.add(dustPoints); }
 
   $('loadText').textContent='Building townships, CBD towers & taxi ranks…';
   await new Promise(r=>setTimeout(r,30));
@@ -309,11 +317,22 @@ async function buildGame(){
   syncTrafficDensity();
   // Police cars
   for(let i=0;i<2;i++){ const pc=new TrafficCar(THREE,world,scene,'police',0xffffff); const node=Object.values(world.graph)[Math.floor(Math.random()*40)]; pc.setPos(node.x,node.z); pc.pos.y=0; pc.cruise=26; pc.pickRoute(node.id); traffic.push(pc); policeCars.push(pc); }
-  // Parked NPC taxis at ranks
-  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,Math.random()<0.7?'quantum':'hiace',{color:0xffffff,plain:true}); t.position.set(rank.x+8,0,rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); }
+  // Parked NPC taxis at ranks (varied liveries)
+  const taxiPalette=[0xffffff,0xf5f5f4,0xe7e5e4,0xfacc15,0xd6d3d1];
+  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,Math.random()<0.7?'quantum':'hiace',{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); }
+  // Parked street cars in suburbs / near places (off the carriageway)
+  { const carTypes=['corolla','polo','golf','hilux','ranger','quantum']; const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0x16a34a,0xfacc15,0x7c3aed];
+    let parked=0;
+    for(const [a,b] of world.edges){ if(parked>=18) break; const A=world.graph[a],B=world.graph[b]; if(!A||!B) continue;
+      const mx=(A.x+B.x)/2,mz=(A.z+B.z)/2; const near=Object.values(PLACES).some(p=>Math.hypot(p.x-mx,p.z-mz)<230); if(!near) continue;
+      if(Math.random()<0.55) continue;
+      const dx=B.x-A.x,dz=B.z-A.z,len=Math.hypot(dx,dz)||1,ux=dx/len,uz=dz/len,nx=-uz,nz=ux; const off=11+(Math.random()*3);
+      const sgn=Math.random()<0.5?-1:1; const px=mx+nx*off*sgn,pz=mz+nz*off*sgn;
+      const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true});
+      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(Math.random()<0.5?0:Math.PI); scene.add(car); parked++; } }
   // Pedestrians: walking + rank queues
-  for(let i=0;i<38;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); peds.push(ped); }
-  for(const rank of worldData.ranks){ for(let i=0;i<4;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-6+i*3.5,0,rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); } }
+  for(let i=0;i<38;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); }
+  for(const rank of worldData.ranks){ for(let i=0;i<4;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-6+i*3.5,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); } }
   // Mats? 
   applyGraphicsSetting(); built=true;
   $('loading').classList.add('hidden');
@@ -324,8 +343,9 @@ async function buildGame(){
 function syncTrafficDensity(){
   const want=clamp(parseInt(S.settings.traffic||14),0,30);
   const npc=traffic.filter(t=>!policeCars.includes(t));
-  if(npc.length<want){ const types=['corolla','polo','golf','hilux','quantum','hiace','ranger','bus','truck'];
-    for(let i=npc.length;i<want;i++){ const type=types[Math.floor(Math.random()*types.length)]; const car=new TrafficCar(THREE,world,scene,type); car.cruise=11+Math.random()*11; const nodes=Object.keys(world.graph); const node=world.graph[nodes[Math.floor(Math.random()*nodes.length)]]; car.setPos(node.x+(Math.random()*20-10),node.z+(Math.random()*20-10)); car.pickRoute(node.id); traffic.push(car); } }
+  if(npc.length<want){ const types=['quantum','hiace','corolla','corolla','polo','golf','hilux','ranger','nv350','bus','truck'];
+    const cols=[0xffffff,0xf5f5f4,0xc0c4cc,0x9aa3ad,0x111827,0x374151,0xdc2626,0x7f1d1d,0x2563eb,0x1e40af,0xf97316,0xfacc15,0x16a34a,0x0f766e,0x7c3aed,0xec4899];
+    for(let i=npc.length;i<want;i++){ const type=types[Math.floor(Math.random()*types.length)]; const col=cols[Math.floor(Math.random()*cols.length)]; const car=new TrafficCar(THREE,world,scene,type,col); car.cruise=11+Math.random()*11; const nodes=Object.keys(world.graph); const node=world.graph[nodes[Math.floor(Math.random()*nodes.length)]]; car.setPos(node.x+(Math.random()*20-10),node.z+(Math.random()*20-10)); car.pickRoute(node.id); traffic.push(car); } }
   else if(npc.length>want){ for(let i=0;i<npc.length-want;i++){ const car=npc[i]; scene.remove(car.mesh); traffic=traffic.filter(t=>t!==car); } }
 }
 
@@ -438,14 +458,20 @@ function updatePlayer(dt){
     const speedFactor=clamp(Math.abs(vehicleState.speed)/14,0,1);
     vehicleState.heading += vehicleState.steering * dt * (vehicleState.speed>=0?1:-1) * (1.9/(1+Math.abs(vehicleState.speed)*0.045)) * speedFactor * sp.grip * (hand?1.35:1);
     const fx=-Math.sin(vehicleState.heading), fz=-Math.cos(vehicleState.heading);
+    // Slope resistance + terrain following
+    const hAt=worldData?.heightAt; const specL=spec.len;
+    let grade=0, pitchT=0;
+    if(hAt){ const hF=hAt(playerVehicle.position.x+fx*specL*0.32,playerVehicle.position.z+fz*specL*0.32), hB=hAt(playerVehicle.position.x-fx*specL*0.32,playerVehicle.position.z-fz*specL*0.32);
+      grade=clamp((hF-hB)/(specL*0.64),-0.6,0.6); pitchT=Math.atan2(hF-hB,specL*0.64); vehicleState.speed-=grade*7*dt; }
     playerVehicle.position.x+=fx*vehicleState.speed*dt;
     playerVehicle.position.z+=fz*vehicleState.speed*dt;
     playerVehicle.position.x=clamp(playerVehicle.position.x,-1400,1400); playerVehicle.position.z=clamp(playerVehicle.position.z,-1350,950);
-    // gravel bounce + body roll/pitch
+    vehicleState.surface=surf;
+    // gravel bounce + body roll/pitch + terrain height
     const bump=sp.bump&&Math.abs(vehicleState.speed)>2? Math.sin(elapsed*26+playerVehicle.position.x*0.3)*sp.bump:0;
-    playerVehicle.position.y=bump;
+    playerVehicle.position.y=(hAt?hAt(playerVehicle.position.x,playerVehicle.position.z):0)+bump;
     playerVehicle.rotation.y=vehicleState.heading;
-    playerVehicle.rotation.x=(fwdIn?-0.012: backIn&&vehicleState.speed>2?0.014:0)+bump*0.4;
+    playerVehicle.rotation.x=pitchT*0.85+(fwdIn?-0.012: backIn&&vehicleState.speed>2?0.014:0)+bump*0.4;
     playerVehicle.rotation.z=-vehicleState.steering*clamp(Math.abs(vehicleState.speed)/40,0,1)*0.05;
     // wheels
     const spin=vehicleState.speed*dt/0.38;
@@ -480,7 +506,8 @@ function updatePlayer(dt){
     if(keyDown('KeyA','ArrowLeft')){ mx+=fz; mz-=fx; }
     if(keyDown('KeyD','ArrowRight')){ mx-=fz; mz+=fx; }
     const ml=Math.hypot(mx,mz); if(ml>0){ mx/=ml;mz/=ml; onFootPerson.position.x+=mx*7*dt; onFootPerson.position.z+=mz*7*dt; onFootPerson.rotation.y=Math.atan2(mx,mz)+Math.PI; vehicleState.heading=Math.atan2(mx,mz)+Math.PI; animatePerson(onFootPerson,elapsed,1); }
-    onFootPerson.position.y=0; playerVehicle.position.y=0;
+    onFootPerson.position.y=worldData?.heightAt?worldData.heightAt(onFootPerson.position.x,onFootPerson.position.z):0;
+    playerVehicle.position.y=worldData?.heightAt?worldData.heightAt(playerVehicle.position.x,playerVehicle.position.z):0; playerVehicle.rotation.x=0; playerVehicle.rotation.z=0;
     audio.setEngine(0,false,0);
   }
 }
@@ -498,6 +525,26 @@ function collideWorld(dt){
     toast(`💥 Collision! Damage ${Math.round(S.damage)}% — passengers are rattled. Repair at Garage/petrol.`);
     if(shift) speech('Haibo! Slow down, driver!');
   } else if(hit){ vehicleState.speed*=0.4; }
+}
+
+function updateDust(dt){
+  if(!dustPoints||!inVehicle||!playerVehicle) { if(dustPoints) dustPoints.visible=false; return; }
+  const surf=vehicleState.surface; const dusty=(surf==='gravel'||surf==='offroad')&&Math.abs(vehicleState.speed)>4;
+  dustPoints.visible=dusty||dustData.some(d=>d.life>0);
+  const arr=dustPoints.geometry.attributes.position;
+  if(dusty){ dustAcc+=dt*30;
+    const fx=-Math.sin(vehicleState.heading), fz=-Math.cos(vehicleState.heading);
+    let spawned=0;
+    for(let i=0;i<dustData.length&&spawned<dustAcc;i++){ const d=dustData[i]; if(d.life>0) continue;
+      d.life=0.7+Math.random()*0.7; const side=Math.random()<0.5?-1:1;
+      const bx=playerVehicle.position.x-fx*VEHICLES[S.vehicle].len*0.32 - fz*side*0.8, bz=playerVehicle.position.z-fz*VEHICLES[S.vehicle].len*0.32 + fx*side*0.8;
+      arr.setXYZ(i,bx,playerVehicle.position.y+0.35,bz);
+      d.vx=-fx*vehicleState.speed*0.25+(Math.random()-0.5)*2; d.vz=-fz*vehicleState.speed*0.25+(Math.random()-0.5)*2; d.vy=1+Math.random()*1.6; spawned++; }
+    dustAcc-=spawned; if(dustAcc>40)dustAcc=40;
+  }
+  for(let i=0;i<dustData.length;i++){ const d=dustData[i]; if(d.life<=0){ arr.setY(i,-50); continue; } d.life-=dt;
+    arr.setX(i,arr.getX(i)+d.vx*dt); arr.setY(i,arr.getY(i)+d.vy*dt); arr.setZ(i,arr.getZ(i)+d.vz*dt); d.vy-=dt*0.6; }
+  arr.needsUpdate=true;
 }
 
 // ---------- Environment ----------
@@ -524,8 +571,17 @@ function updateEnvironment(dt){
   hemi.intensity=sky.hi*(isRain?0.8:isCloud?0.9:1);
   const night=clock<6||clock>18.2;
   if(worldData.lampMaterial) worldData.lampMaterial.emissive.setHex(night?0xffb84d:0x000000), worldData.lampMaterial.emissiveIntensity=night?1.6:0;
-  // clouds drift
-  for(const c of clouds){ c.position.x+=dt*3; if(c.position.x>1600)c.position.x=-1600; c.visible=!isRain; }
+  if(worldData.buildingMats) for(const m of worldData.buildingMats) m.emissiveIntensity=night?(isRain?0.75:1.25):(isCloud?0.25:0);
+  if(worldData.roadMaterial){ worldData.roadMaterial.roughness=isRain?0.42:0.95; worldData.roadMaterial.color.setHex(isRain?0xb4bac2:0xffffff); }
+  // Lightning during storms
+  if(isRain&&Math.random()<dt*0.05&&lightningTimer<=0){ lightningTimer=0.16; lightningFlash=1; setTimeout(()=>audio.thunder(),350); }
+  if(lightningTimer>0){ lightningTimer-=dt; }
+  const flash=lightningTimer>0?1.6:0;
+  // clouds drift; storm clouds hang lower and darker in rain
+  if(cloudMatRef) cloudMatRef.color.setHex(isRain?0x5d6b7a:isFog?0xd7dde6:isCloud?0xb9c2cc:0xffffff);
+  for(const c of clouds){ c.position.x+=dt*(isRain?9:isFog?1.5:3); if(c.position.x>1600)c.position.x=-1600;
+    const ty=(c.userData.baseY||180)*(isRain?0.6:1); c.position.y+=(ty-c.position.y)*Math.min(1,dt*0.6); }
+  sun.intensity+=flash; hemi.intensity+=flash*0.5;
   if(rainPoints){ rainPoints.visible=isRain; if(isRain){ rainPoints.position.set(px,18,pz); const arr=rainPoints.geometry.attributes.position; for(let i=0;i<arr.count;i+=3){ let y=arr.getY(i)-dt*42; if(y<0)y=55; arr.setY(i,y);} arr.needsUpdate=true; } }
   // traffic lights
   for(const tl of worldData.trafficLights){ const st=lightState(tl,elapsed); tl.lamps[0].material.emissiveIntensity=st==='red'?2.2:0.08; tl.lamps[1].material.emissiveIntensity=st==='amber'?2.2:0.08; tl.lamps[2].material.emissiveIntensity=st==='green'?2.2:0.08; }
@@ -638,12 +694,13 @@ function loop(now){
       if(dP<170&&Math.abs(vehicleState.speed)*3>speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z)+15){ t.cruise=34; if(Math.random()<dt*0.5){ const nn=nearestNodeFor(world,playerVehicle.position.x,playerVehicle.position.z); t.path=shortestPath(world.graph,world.edges,nearestNodeFor(world,t.pos.x,t.pos.z),nn); t.pathIdx=1; } }
       else t.cruise=20;
     }
-    t.update(dt,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,others:traffic,time:elapsed});
+    t.update(dt,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,others:traffic,time:elapsed,night:(clock<6||clock>18.2)});
   }
   for(const ped of peds) ped.update(dt,elapsed);
   for(const rp of rankPeds) animatePerson(rp,elapsed,0.12);
   if(shift) for(const p of shift.passengers){ if(p.state==='waiting'&&p.mesh) animatePerson(p.mesh,elapsed,0.2); }
   checkOffences(dt);
+  updateDust(dt);
   try{ updateEnvironment(dt); }catch(err){ console.error('environment',err); }
   updateCamera(dt);
   hudTimer-=dt; if(hudTimer<=0){ hudTimer=0.12; updateHUD(); drawMinimap($('minimap'),false); updatePrompt(); }
@@ -710,4 +767,4 @@ function wireUI(){
 wireUI(); syncSettingsUI();
 requestAnimationFrame(loop);
 // expose for automated tests / debugging
-window.__mageza={getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } }};
+window.__mageza={getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.timer=120; },getWeather:()=>weather.current,debug:()=>({scene,worldData,renderer,camera,THREE}) };
