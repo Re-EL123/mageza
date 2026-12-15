@@ -17,6 +17,11 @@ export const PLACES = {
   boksburg:{id:'boksburg',name:'Boksburg',x:-190,z:340,district:'industrial'},
   kempton:{id:'kempton',name:'Kempton Park',x:210,z:-500,district:'suburban'},
   randburg:{id:'randburg',name:'Randburg',x:-360,z:-360,district:'suburban'},
+  // KwaZulu-Natal (second playable region, reached via the N3)
+  durban:{id:'durban',name:'Durban',x:680,z:1480,district:'cbd'},
+  umlazi:{id:'umlazi',name:'Umlazi',x:610,z:1620,district:'township'},
+  pietermaritzburg:{id:'pietermaritzburg',name:'Pietermaritzburg',x:300,z:1330,district:'suburban'},
+  richardsbay:{id:'richardsbay',name:'Richards Bay',x:1450,z:980,district:'industrial'},
 };
 export const ROUTES = [
   {id:'kat-germ',from:'katlehong',to:'germiston',name:'Katlehong → Germiston',farePerKm:9},
@@ -27,6 +32,9 @@ export const ROUTES = [
   {id:'job-pre',from:'joburg',to:'pretoria',name:'Johannesburg → Pretoria (Ben Schoeman)',farePerKm:10},
   {id:'kat-job',from:'katlehong',to:'joburg',name:'Katlehong → Johannesburg CBD',farePerKm:9},
   {id:'sow-pre',from:'soweto',to:'pretoria',name:'Soweto → Pretoria',farePerKm:10},
+  {id:'dur-um',from:'durban',to:'umlazi',name:'Durban CBD → Umlazi',farePerKm:9},
+  {id:'dur-pmb',from:'durban',to:'pietermaritzburg',name:'Durban → Pietermaritzburg',farePerKm:10},
+  {id:'job-dur',from:'joburg',to:'durban',name:'Johannesburg → Durban (N3 long-haul)',farePerKm:11},
 ];
 
 export function buildGraph(){
@@ -46,7 +54,7 @@ export function buildGraph(){
     if(j<zs.length-1) addEdge(`g_${xs[i]}_${zs[j]}`,`g_${xs[i]}_${zs[j+1]}`, xs[i]===-400&&zs[j]<0?'highway':'main', xs[i]===-400&&zs[j]<0?'N1':'local', xs[i]===-400&&zs[j]<0, xs[i]===-400&&zs[j]<0?'N1 Western Bypass':'');
   }
   // Junction / corridor nodes (ring-road interchanges + off-map route exits)
-  const extraNodes={midrand:[120,-720],roodepoort:[-700,-250],edenvale:[300,-380],diepsloot:[-180,-790],n1north:[520,-1300],n7west:[-1120,-330],r28west:[-1020,-60],n3exit:[280,760],r59south:[-380,800],n12east:[920,-430]};
+  const extraNodes={midrand:[120,-720],roodepoort:[-700,-250],edenvale:[300,-380],diepsloot:[-180,-790],n1north:[520,-1300],n7west:[-1120,-330],r28west:[-1020,-60],n3exit:[280,760],r59south:[-380,800],n12east:[920,-430],n3kzn:[470,1130],empangeni:[1120,1180]};
   for(const [id,[x,z]] of Object.entries(extraNodes)) graph[id]={id,x,z};
   // Named places connect to nearest grid nodes
   for(const p of Object.values(PLACES)){
@@ -90,6 +98,14 @@ export function buildGraph(){
     ['diepsloot','midrand','main','R512',false,'R512'],
     ['alberton','r59south','main','R59',false,'R59 to Vereeniging'],
     ['alexandra','tembisa','main','R101',false,'R101'],
+    // N3 into KwaZulu-Natal + N2 coastal corridor
+    ['n3exit','n3kzn','highway','N3',true,'N3'],
+    ['n3kzn','pietermaritzburg','highway','N3',true,'N3'],
+    ['pietermaritzburg','durban','highway','N3',true,'N3'],
+    ['n3kzn','durban','highway','N3',true,'N3 Coastal Link'],
+    ['durban','umlazi','main','local',false,''],
+    ['durban','empangeni','highway','N2',true,'N2 North'],
+    ['empangeni','richardsbay','highway','N2',true,'N2'],
   ];
   for(const [a,b,t,cls,fw,nm] of arterials) addEdge(a,b,t,cls,fw,nm);
   // Extra gravel spurs (township / rural driving)
@@ -130,6 +146,8 @@ export function rawTerrainHeight(x,z){
   const dxW=(x+780)/280; h += Math.exp(-dxW*dxW)*4.5;
   // Southern gold-veld undulation
   const dzS=(z-720)/300; h += Math.exp(-dzS*dzS)*2.5*Math.cos(x*0.003);
+  // Drakensberg wall along the N3 descent into KZN (segment 250,850 -> 560,1260)
+  { const vx=310,vz=410,L2=vx*vx+vz*vz,T=Math.max(0,Math.min(1,((x-250)*vx+(z-850)*vz)/L2)); const dx=x-(250+vx*T),dz=z-(850+vz*T); const dd=Math.hypot(dx,dz)/185; h+=Math.exp(-dd*dd)*11*(0.8+0.2*Math.sin(x*0.01)); }
   return h;
 }
 function smoothstep(a,b,v){ const t=Math.max(0,Math.min(1,(v-a)/(b-a))); return t*t*(3-2*t); }
@@ -160,15 +178,18 @@ export function buildWorld(THREE, scene){
     for(let i=0;i<260;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a','#5f7440'][i%5]; g.globalAlpha=0.16; g.beginPath(); g.ellipse(rnd()*w,rnd()*h,6+rnd()*26,4+rnd()*14,rnd()*3,0,7); g.fill(); }
     g.globalAlpha=1;
     for(let i=0;i<9000;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a'][i%4]; g.fillRect(rnd()*w,rnd()*h,2+rnd()*4,2+rnd()*3);} });
-  groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(52,52);
-  const groundGeo=new THREE.PlaneGeometry(3400,3400,110,110); groundGeo.rotateX(-Math.PI/2);
+  groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(85,85);
+  const groundGeo=new THREE.PlaneGeometry(5600,5600,120,120); groundGeo.rotateX(-Math.PI/2);
   { const pa=groundGeo.attributes.position; const cols=[]; const cDip=new THREE.Color(0x9fc184),cMid=new THREE.Color(0xffffff),cDry=new THREE.Color(0xe6d29a),cRock=new THREE.Color(0x9b938a),tmp=new THREE.Color();
     for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)-150; const h=heightAt(wx,wz); pa.setY(i,h);
       if(h<0.5) tmp.copy(cDip); else if(h<4) tmp.copy(cMid).lerp(cDry,(h-0.5)/3.5); else tmp.copy(cDry).lerp(cRock,Math.min(1,(h-4)/7));
       cols.push(tmp.r,tmp.g,tmp.b); }
     groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3)); groundGeo.computeVertexNormals(); }
   const ground=new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({map:groundTex,vertexColors:true,roughness:1}));
-  ground.position.set(0,0,-150); ground.receiveShadow=true; scene.add(ground);
+  ground.position.set(0,0,300); ground.receiveShadow=true; scene.add(ground);
+  // Indian Ocean off the KZN coast (east of Durban/Richards Bay)
+  { const sea=new THREE.Mesh(new THREE.PlaneGeometry(1500,2100),new THREE.MeshStandardMaterial({color:0x1d6fb8,roughness:0.14,metalness:0.05}));
+    sea.rotation.x=-Math.PI/2; sea.position.set(1850,-0.6,1350); scene.add(sea); }
 
   // --- Roads as merged ribbons with vertex colours ---
   const pos=[],col=[],idx=[]; let vi=0;
@@ -336,7 +357,7 @@ export function buildWorld(THREE, scene){
       m.position.set(b.x+dirx*(b.d/2+0.16), b.gy+b.h*0.44, b.z+dirz*(b.d/2+0.16)); m.rotation.y=b.rot; scene.add(m); worldBits.signs.push(m); } }
 
   // Trees (instanced trunk+canopy merged via two instanced meshes)
-  const trees=scatter(700,()=>({x:-1200+rnd()*2400,z:-1200+rnd()*2400,clear:14}));
+  const trees=scatter(700,()=>({x:-1400+rnd()*3000,z:-1300+rnd()*3100,clear:14}));
   const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22,0.42,3.6,6),new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}),trees.length);
   const canopy=new THREE.InstancedMesh(new THREE.SphereGeometry(2.5,8,6),new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1}),trees.length*3);
   const canopyCols=[0x4a7038,0x5d8a44,0x6b7f3a,0x3f612f,0x71863c];

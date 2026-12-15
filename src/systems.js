@@ -215,7 +215,7 @@ export class Bicycle{
 // Procedural WebAudio: engine, horn, siren, radio (original synth loops — no copyrighted music)
 export class AudioEngine{
   constructor(){ this.ctx=null; this.muted=false; this.radioOn=false; this.radioTimer=null; this.step=0; }
-  init(){ if(this.ctx) return; try{ this.ctx=new (window.AudioContext||window.webkitAudioContext)(); this.master=this.ctx.createGain(); this.master.gain.value=0.5; this.master.connect(this.ctx.destination);
+  init(){ if(this.ctx) return; try{ this.ctx=new (window.AudioContext||window.webkitAudioContext)(); this.master=this.ctx.createGain(); this.master.gain.value=this.soundBoost?0.85:0.5; this.master.connect(this.ctx.destination);
     this.engineOsc=this.ctx.createOscillator(); this.engineOsc.type='sawtooth'; this.engineFilter=this.ctx.createBiquadFilter(); this.engineFilter.type='lowpass'; this.engineFilter.frequency.value=420;
     this.engineGain=this.ctx.createGain(); this.engineGain.gain.value=0; this.engineOsc.connect(this.engineFilter).connect(this.engineGain).connect(this.master); this.engineOsc.start(); }catch(e){} }
   setEngine(rpm01,running,speedKmh){ if(!this.ctx||this.muted) return; const f=running?55+rpm01*165+(speedKmh||0)*0.4:0; this.engineOsc.frequency.setTargetAtTime(f,this.ctx.currentTime,0.06); this.engineGain.gain.setTargetAtTime(running?0.06+rpm01*0.05:0,this.ctx.currentTime,0.08); }

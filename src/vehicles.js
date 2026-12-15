@@ -191,8 +191,8 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const destTex=decalTex(THREE,'dest-'+destText,512,96,(ctx,w,h)=>{ ctx.fillStyle='#0a0a0a'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#ffb000'; ctx.font='900 50px monospace'; ctx.textAlign='center'; ctx.fillText(destText,w/2,66); });
     const boardY=Math.min(H-0.32,1.95);
     const dest=new THREE.Mesh(new THREE.PlaneGeometry(W*0.62,0.36),new THREE.MeshBasicMaterial({map:destTex})); dest.position.set(0,boardY,-L/2-0.1); dest.rotation.y=Math.PI; g.add(dest);
-    const sideLabel=spec.sideLabel||'MAGEZA TAXI';
-    const sideTex=decalTex(THREE,'side-'+typeId,1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 56px Arial'; ctx.textAlign='center'; ctx.fillText(sideLabel,w/2,58); ctx.fillStyle='#b45309'; ctx.font='700 38px Arial'; ctx.fillText('GP • RANK ROUTES DAILY',w/2,108); });
+    const sideLabel=opts.association||spec.sideLabel||'MAGEZA TAXI';
+    const sideTex=decalTex(THREE,'side-'+typeId+'-'+sideLabel,1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 56px Arial'; ctx.textAlign='center'; ctx.fillText(sideLabel,w/2,58); ctx.fillStyle='#b45309'; ctx.font='700 38px Arial'; ctx.fillText('GP • RANK ROUTES DAILY',w/2,108); });
     for(const sd of [-1,1]){ const sp=new THREE.Mesh(new THREE.PlaneGeometry(L*0.7,0.48),new THREE.MeshBasicMaterial({map:sideTex,transparent:true})); sp.position.set(sd*(W/2+0.06),0.74,0.4); sp.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(sp); }
     if(spec.kind==='bus'){
       const adTex=decalTex(THREE,'bus-ad2',1024,256,(ctx,w,h)=>{ ctx.fillStyle='#dcfce7'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#16a34a'; ctx.lineWidth=14; ctx.strokeRect(14,14,w-28,h-28); ctx.fillStyle='#111827'; ctx.font='900 92px Arial'; ctx.textAlign='center'; ctx.fillText('UBUNTU BANK',w/2,128); ctx.font='700 48px Arial'; ctx.fillStyle='#374151'; ctx.fillText('Everyday banking for SA',w/2,202); });
@@ -251,7 +251,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const outerR=bigWheel?0.55:0.39, tube=bigWheel?0.17:0.125, rimR=outerR-tube-0.02;
   const treadTex=decalTex(THREE,'tread',256,64,(ctx,w,h)=>{ ctx.fillStyle='#151515'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#262626'; for(let i=0;i<8;i++){ ctx.save(); ctx.translate(i*32+16,h/2); ctx.rotate(0.5); ctx.fillRect(-7,-h/2,14,h); ctx.restore(); } });
   treadTex.wrapS=THREE.RepeatWrapping; treadTex.repeat.set(3,1);
-  const spokeKey=spec.retro==='supert'?'chrome':spec.retro?'steel':'modern';
+  const spokeKey=opts.rimStyle==='chrome'?'chrome':opts.rimStyle==='steel'?'steel':opts.rimStyle==='modern'?'modern':spec.retro==='supert'?'chrome':spec.retro?'steel':'modern';
   const spokeTex=decalTex(THREE,'rim-'+spokeKey,256,256,(ctx,w,h)=>{ ctx.fillStyle=spokeKey==='chrome'?'#d5dbe2':'#2b2f36'; ctx.beginPath(); ctx.arc(128,128,126,0,7); ctx.fill();
     ctx.fillStyle=spokeKey==='steel'?'#8a929c':'#c8cfd6'; for(let i=0;i<5;i++){ ctx.save(); ctx.translate(128,128); ctx.rotate(i/5*Math.PI*2); ctx.fillRect(-13,-118,26,86); ctx.restore(); }
     ctx.beginPath(); ctx.arc(128,128,34,0,7); ctx.fillStyle='#9aa3ad'; ctx.fill(); ctx.beginPath(); ctx.arc(128,128,15,0,7); ctx.fillStyle='#3a4048'; ctx.fill(); });
@@ -296,8 +296,9 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const skirt=new THREE.Mesh(new RoundedBoxGeometry(W+0.03,0.3,L*0.94,2,0.08),dark); skirt.position.y=0.42; g.add(skirt);
   // interior: dash + RHD steering wheel (South Africa)
   const dashZ=(meta?.shieldBase?.z??-L*0.3)+0.42;
-  const dash=new THREE.Mesh(new RoundedBoxGeometry(W*0.82,0.32,0.55,2,0.1),dark); dash.position.set(0,(meta?.beltY||1)+0.08,dashZ); g.add(dash);
-  const wheelT=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.04,6,16),dark); wheelT.position.set(W*0.23,(meta?.beltY||1)+0.22,dashZ+0.28); wheelT.rotation.x=0.55; g.add(wheelT);
+  const trimMat=new THREE.MeshStandardMaterial({color:opts.trimColor??0x14181d,roughness:0.65,metalness:0.2});
+  const dash=new THREE.Mesh(new RoundedBoxGeometry(W*0.82,0.32,0.55,2,0.1),trimMat); dash.position.set(0,(meta?.beltY||1)+0.08,dashZ); g.add(dash);
+  const wheelT=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.04,6,16),trimMat); wheelT.position.set(W*0.23,(meta?.beltY||1)+0.22,dashZ+0.28); wheelT.rotation.x=0.55; g.add(wheelT);
   g.userData={spec,wheels,headLamps:[headL,headR],brakeLamps:[brakeL,brakeR],indicators:{FL:indFL,FR:indFR,RL:indRL,RR:indRR},dash,steeringWheel:wheelT,body:bodyMesh,policeLights};
   g.traverse(o=>{ if(o.isMesh){ o.geometry.computeBoundingSphere(); o.castShadow=(o.geometry.boundingSphere?.radius||0)>0.22; } });
   return g;

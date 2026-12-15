@@ -8,10 +8,11 @@ export class MagezaRoom {
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('MagezaRoom: upgrade required', {status:426});
     const pair = new WebSocketPair(); const [client, server] = Object.values(pair);
     server.accept(); this.clients.add(server);
+    server._pid = Math.random().toString(36).slice(2,8);
     server.addEventListener('message', async (e) => {
       try { const msg = JSON.parse(e.data);
         if (msg.type === 'move' && Number.isFinite(msg.x) && Number.isFinite(msg.z)) {
-          const out = JSON.stringify({type:'peer', from:'room', x:msg.x, z:msg.z, heading:msg.heading||0});
+          const out = JSON.stringify({type:'peer', id:server._pid, x:msg.x, z:msg.z, heading:msg.heading||0});
           for (const c of this.clients) if (c !== server) { try{c.send(out);}catch{} }
         }
       } catch {}

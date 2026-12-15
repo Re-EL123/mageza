@@ -65,6 +65,26 @@ rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana,
 - **Weather:** storm clouds lower/darken in rain, wet-road sheen, lightning + thunder
   (procedural audio), bigger rain streaks, dust plumes on gravel/dirt.
 
+## Career core loop & KwaZulu-Natal (v1.7)
+You now **start with very little**: no taxi of your own — you drive a rented Quantum at
+**R180/shift** (deducted at shift start) until you buy your first minibus, which triggers a
+small celebration and ends the rental fees. **Customisation** in the Garage: 10 paintwork
+colours, rim styles (modern/chrome/steel), interior trim, fictional taxi-association
+branding on the side panels, and an R8,000 sound-system upgrade (louder radio). **Passenger
+relationships** persist by name — regulars (3+ trips) leave loyalty bonuses, and ~16% of
+passengers are *urgent*: beat their expected time for a speed bonus. **Businesses**: buy a
+spaza franchise (R85k), tavern (R250k), Soweto house (R450k, +rep/day), mall unit (R950k)
+or petrol station (R1.2m) — daily takings land at midnight. **Parcel delivery jobs** (dock)
+pay by distance (trucks +60%, buses +30%) with a visible crate aboard. The world keeps
+running without a mission: traffic, pedestrians, weather and day cycle are autonomous.
+**KwaZulu-Natal is now reachable** — Durban, Umlazi, Pietermaritzburg and Richards Bay
+joined via the N3 (with a Drakensberg ridge) and N2 coastal corridor + sea; Joburg→Durban
+is a playable long-haul route. The other seven provinces follow the same PLACES/graph
+pattern (add nodes + places; ranks, buildings, signs and routes generate automatically).
+**Multiplayer client**: deploy the Worker (see Deployment), then open
+`?room=gauteng-1&ws=wss://<your-worker>.workers.dev` — your position streams to the room
+and other drivers appear as blue taxis. Single-player remains the default.
+
 ## Road classification & roadside furniture (v1.6)
 Every edge carries a South African route class used for rendering, speed limits and rules:
 **N-routes** (N1 Ben Schoeman/Western Bypass, N3, N12, N7 — freeways w/ concrete median,

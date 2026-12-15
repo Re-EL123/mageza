@@ -83,6 +83,8 @@
         <span class="dock-sep"></span>
         <button class="dock-btn" data-act="garage"><i data-lucide="wrench"></i><label>Garage</label></button>
         <button class="dock-btn" data-act="career"><i data-lucide="briefcase"></i><label>Career</label></button>
+        <button class="dock-btn" data-act="delivery"><i data-lucide="package"></i><label>Delivery</label></button>
+        <button class="dock-btn" data-act="biz"><i data-lucide="building-2"></i><label>Business</label></button>
         <button class="dock-btn" data-act="pause"><i data-lucide="pause-circle"></i><label>Pause</label><kbd>Esc</kbd></button>
       </div>
     </div>
@@ -132,6 +134,14 @@
     <h2><i data-lucide="wrench"></i> Garage — Vehicles, Repairs &amp; Fuel</h2>
     <p>Wallet: <b id="garageMoney">R2,500</b> • Repairs restore condition. Buy with earned fares — no fake money.</p>
     <div id="garageList"></div>
+    <div id="customiseBox">
+      <h3><i data-lucide="palette"></i> Customise your ride</h3>
+      <div class="cust-row"><span>Paintwork</span><div id="swatches"></div></div>
+      <div class="cust-row"><span>Rims</span><select id="setRim"><option value="modern">Modern alloys</option><option value="chrome">Chrome (Excalibur style)</option><option value="steel">Steelies</option></select></div>
+      <div class="cust-row"><span>Interior trim</span><select id="setTrim"><option value="14181d">Black</option><option value="1d4ed8">Blue</option><option value="991b1b">Red</option><option value="92400e">Tan</option></select></div>
+      <div class="cust-row"><span>Taxi association</span><select id="setAssoc"><option>MAGEZA UNITED</option><option>GOLDEN HIGHWAY TAXI ASSOC</option><option>IBHAYI TAXIS</option><option>KASI EXPRESS</option><option>SOWETO UNITED</option></select></div>
+      <div class="cust-row"><span>Sound system</span><button id="btnSound" class="mini-btn">Install sound system</button></div>
+    </div>
     <div class="row"><button id="btnRepair" class="btn">Repair vehicle</button><button id="btnGarageRefuel" class="btn">Refuel (full)</button><button id="btnCloseGarage" class="btn ghost">Close</button></div>
   </div></div>
 
@@ -139,6 +149,14 @@
   <div id="careerModal" class="modal hidden"><div class="modal-card">
     <h2><i data-lucide="briefcase"></i> Driver Career</h2><div id="careerBody"></div>
     <button id="btnCloseCareer" class="btn">Close</button>
+  </div></div>
+
+  <!-- BUSINESS -->
+  <div id="bizModal" class="modal hidden"><div class="modal-card wide">
+    <h2><i data-lucide="building-2"></i> Property &amp; Business</h2>
+    <p>Wallet: <b id="bizMoney">R2,500</b> • Businesses pay daily takings at midnight. Start small: a spaza franchise today, a petrol station empire tomorrow.</p>
+    <div id="bizList"></div>
+    <button id="btnCloseBiz" class="btn">Close</button>
   </div></div>
 
   <!-- MAP -->

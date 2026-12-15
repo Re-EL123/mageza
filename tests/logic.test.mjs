@@ -20,7 +20,7 @@ assert.strictEqual(careerForXp(0).title,'Taxi Employee');
 assert.strictEqual(careerForXp(2000).title,'Taxi Owner');
 assert.strictEqual(careerForXp(99999).level,6);
 // Places count = Gauteng core
-assert.strictEqual(Object.keys(PLACES).length,13);
+assert.strictEqual(Object.keys(PLACES).length,17); // 13 Gauteng + 4 KwaZulu-Natal
 // Topography: roads are flattened, veld/ridge away from roads rises
 assert(Math.abs(flattenedHeight(100,0,graph,edges))<0.6,'terrain flat on road corridor');
 assert(Math.abs(rawTerrainHeight(430,-1180))>6,'Magaliesberg ridge raises terrain north of Pretoria');

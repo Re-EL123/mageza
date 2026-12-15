@@ -56,6 +56,15 @@ h1::after{content:"";display:block;height:8px;width:280px;background:linear-grad
 .modal-card.wide{max-width:920px;width:min(920px,97vw)}.modal-card h2{margin-top:0}
 .modal-card label{display:block;margin:14px 0;font-weight:800}
 .set-note{display:inline-flex;align-items:center;gap:7px;color:#94a3b8;font-weight:700;font-size:13px;margin-left:8px}
+#customiseBox{background:#020617;border:1px solid #334155;border-radius:16px;padding:14px;margin-top:14px}
+#customiseBox h3{margin:0 0 8px;display:flex;align-items:center;gap:8px}
+#customiseBox h3 svg{width:20px;height:20px;color:#facc15}
+.cust-row{display:flex;align-items:center;gap:12px;margin:10px 0;font-weight:800}
+.cust-row>span{min-width:118px;color:#cbd5e1}
+.cust-row select{background:#020617;color:#fff;border:1px solid #475569;padding:9px;border-radius:10px;flex:1}
+#swatches{display:flex;gap:7px;flex-wrap:wrap}
+.swatch{width:30px;height:30px;border-radius:50%;border:2px solid #64748b;cursor:pointer;padding:0}
+.swatch.on{border-color:#facc15;transform:scale(1.16)}
 .set-note svg{width:17px;height:17px;color:#facc15}.modal-card select,.modal-card input[type=text]{width:100%;margin-top:6px;background:#020617;color:#fff;border:1px solid #475569;padding:11px;border-radius:10px}
 .modal-card input[type=range]{width:78%}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.col{display:grid;gap:10px}

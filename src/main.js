@@ -14,7 +14,7 @@ window.lucide?.createIcons?.();
 
 let S=loadSave(); // save state
 if(!S.settings.trafficV2){ S.settings.trafficV2=24; if((S.settings.traffic||0)<24) S.settings.traffic=24; }
-let audio=new AudioEngine(); audio.muted=!!S.settings.muted;
+let audio=new AudioEngine(); audio.muted=!!S.settings.muted; audio.soundBoost=!!S.soundSystem;
 let scene,camera,renderer,sun,hemi,worldData,world=null;
 let playerVehicle=null, playerMesh=null, onFootPerson=null;
 let inVehicle=true, vehicleState={speed:0,steering:0,heading:0,throttle:0,brakeLight:false};
@@ -43,6 +43,18 @@ let mouseNDC={x:0,y:0}, mouseClient={x:0,y:0}, mouseMovedAt=0, downInfo=null;
 let demandSprites=[], destBeacon=null, ghostPin=null, pipCam=null;
 let hitStop=0, shakeAmp=0, prevWallet=S.wallet, refuelChannel=null, leavingPax=[], hornEvent={x:0,z:0,at:-99}, lastHonkBack=0;
 let smokePoints=null, smokeData=null, smokeAcc=0;
+let mpWs=null, mpPeers=new Map(), mpTimer=0;
+function initMultiplayer(){
+  try{ const qs=new URLSearchParams(location.search); const room=qs.get('room'), wsBase=qs.get('ws'); if(!room||!wsBase||!built) return;
+    mpWs=new WebSocket(wsBase.replace(/\/$/,'')+'/room/'+encodeURIComponent(room));
+    mpWs.onmessage=(e)=>{ try{ const m=JSON.parse(e.data); if(m.type!=='peer'||!m.id) return;
+      let peer=mpPeers.get(m.id);
+      if(!peer){ const mesh=buildVehicleMesh(THREE,'quantum',{color:0x38bdf8,plain:true,envMap:envTex}); scene.add(mesh); peer={mesh,tx:m.x,tz:m.z,th:m.heading||0}; mpPeers.set(m.id,peer); logDispatch('Another driver joined the room','good'); }
+      peer.tx=m.x; peer.tz=m.z; peer.th=m.heading||0; }catch(err){} };
+    mpWs.onopen=()=>{ logDispatch('Multiplayer room joined: '+room,'good'); toast('Multiplayer room joined — other drivers will appear as blue taxis.'); };
+    mpWs.onerror=()=>{ logDispatch('Multiplayer connection failed','alert'); };
+  }catch(err){ console.error('mp',err); }
+}
 let padInput={up:false,down:false,left:false,right:false,hand:false}, padPrev={};
 const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 function floatText(txt,cls='good'){ if(reducedMotion) return; const el=document.createElement('div'); el.className='float-item '+cls; el.textContent=txt; $('floatLayer')?.appendChild(el); setTimeout(()=>el.remove(),1550); }
@@ -78,9 +90,27 @@ refreshMenuSaveLine();
 // ---------- Modals ----------
 function openModal(id){ $(id).classList.remove('hidden'); }
 function closeModal(id){ $(id).classList.add('hidden'); if(id==='pauseModal') paused=false; }
-function closeAllModals(){ ['routeModal','garageModal','careerModal','mapModal','settingsModal','creditsModal','pauseModal'].forEach(id=>$(id).classList.add('hidden')); paused=false; }
+function closeAllModals(){ ['routeModal','garageModal','careerModal','bizModal','mapModal','settingsModal','creditsModal','pauseModal'].forEach(id=>$(id).classList.add('hidden')); paused=false; }
 
 // ---------- Career / Garage UI ----------
+const BIZ_DEFS=[
+  {id:'spaza',name:'Kasi Mini Market franchise',desc:'Neighbourhood spaza shop — steady daily takings',price:85000,income:400},
+  {id:'tavern',name:'Soweto Gold Tavern',desc:'Shebeen with outdoor seating — busy evenings',price:250000,income:1200},
+  {id:'house',name:'Soweto family house',desc:'Your own home base — reputation +2/day, pride of the street',price:450000,income:0},
+  {id:'mallunit',name:'Mall retail unit',desc:'Food-court unit in a shopping centre',price:950000,income:1800},
+  {id:'petrol',name:'Petrol station',desc:'Fuel island + shop — drivers always need petrol',price:1200000,income:4000},
+];
+function renderBiz(){ $('bizMoney').textContent=fmtR(S.wallet);
+  $('bizList').innerHTML=BIZ_DEFS.map(b=>{ const owned=S.businesses.includes(b.id);
+    return `<div class="veh-item"><div><b>${b.name}${owned?' • OWNED':''}</b><span>${b.desc} • ${b.income?fmtR(b.income)+'/day':''} • ${owned?'<b style="color:#4ade80">Earning daily</b>':fmtR(b.price)}</span></div>${owned?'<span style="color:#94a3b8">Active</span>':`<button class="btn primary" data-biz="${b.id}">Buy ${fmtR(b.price)}</button>`}</div>`; }).join('');
+  $('bizList').querySelectorAll('[data-biz]').forEach(btn=>btn.onclick=()=>buyBiz(btn.dataset.biz)); }
+function buyBiz(id){ const b=BIZ_DEFS.find(x=>x.id===id); if(!b||S.businesses.includes(id)) return;
+  if(S.wallet<b.price){ pulseMoney(true); toast(`Not enough for ${b.name} — need ${fmtR(b.price-S.wallet)} more.`); return; }
+  S.wallet-=b.price; S.businesses.push(id); audio.cash(); spawnConfetti();
+  toast(`Purchased ${b.name}! ${b.income?fmtR(b.income)+' paid into your wallet every day.':b.desc}`); logDispatch('Bought '+b.name,'good'); saveGame(true); renderBiz(); }
+function applyBusinessIncome(){ let inc=0; for(const id of S.businesses){ const d=BIZ_DEFS.find(b=>b.id===id); if(d) inc+=d.income||0; }
+  if(S.businesses.includes('house')) S.reputation=clamp(S.reputation+2,0,100);
+  if(inc>0){ S.wallet+=inc; toast(`Business takings: +${fmtR(inc)} paid into your wallet`); logDispatch(`Business income +${fmtR(inc)}`,'good'); } }
 function renderCareer(){ const c=careerForXp(S.xp); const prog=c.next?Math.round((S.xp-c.xp)/(c.next.xp-c.xp)*100):100;
   $('careerBody').innerHTML=`
    <div class="stat"><span>Career level</span><b>${c.level}. ${c.title}</b></div>
@@ -91,36 +121,80 @@ function renderCareer(){ const c=careerForXp(S.xp); const prog=c.next?Math.round
    <div class="stat"><span>Trips completed</span><b>${S.trips}</b></div>
    <div class="stat"><span>Fines paid</span><b>${fmtR(S.fines)} (${S.fineCount||0})</b></div>
    <div class="stat"><span>Reputation</span><b>${Math.round(S.reputation)} / 100</b></div>
-   <div class="stat"><span>Vehicles owned</span><b>${S.owned.map(id=>VEHICLES[id]?.short||id).join(', ')}</b></div>
+   <div class="stat"><span>Employment</span><b>${ownsTaxi()?'Taxi owner':'Employee — rented taxi (R180/shift)'}</b></div>
+   <div class="stat"><span>Businesses owned</span><b>${S.businesses.length?S.businesses.map(id=>BIZ_DEFS.find(b=>b.id===id)?.name||id).join(', '):'None yet'}</b></div>
+   <div class="stat"><span>Regular passengers</span><b>${Object.keys(S.relationships||{}).length} know your name</b></div>
+   <div class="stat"><span>Vehicles owned</span><b>${S.owned.length?S.owned.map(id=>VEHICLES[id]?.short||id).join(', '):'None — driving a rental'}</b></div>
    <p style="color:#94a3b8;line-height:1.55">Levels: Employee → Independent Driver (500 XP) → Taxi Owner (2,000) → Multiple Taxi Owner (6,000) → Business Operator (15,000) → Transport Company Owner (40,000). Earn XP per satisfied passenger.</p>`;
+}
+const PAINTS=[['White',0xf5f5f4],['Silver',0xc0c4cc],['Black',0x17191d],['Red',0xdc2626],['Blue',0x2563eb],['Gold',0xfacc15],['Orange',0xf97316],['Green',0x16a34a],['Purple',0x7c3aed],['Pink',0xec4899]];
+function isRental(){ return !S.owned.includes(S.vehicle); }
+function ownsTaxi(){ return S.owned.some(id=>VEHICLES[id]?.kind==='minibus'); }
+function playerVehicleOpts(){ const spec=VEHICLES[S.vehicle]; return {envMap:envTex, color:(S.colorFor===S.vehicle?S.vehicleColor:spec.color), rimStyle:S.rimStyle, trimColor:S.trimColor, association:S.association}; }
+function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=playerVehicle.position.clone(), h=vehicleState.heading, sp=vehicleState.speed;
+  scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel(); }
+function syncCustomiseUI(){
+  $('setRim').value=S.rimStyle||'modern'; $('setTrim').value=(S.trimColor??0x14181d).toString(16).padStart(6,'0'); $('setAssoc').value=S.association||'MAGEZA UNITED';
+  const sw=$('swatches'); if(sw){ sw.innerHTML=PAINTS.map(([nm,hex])=>`<button class="swatch ${S.colorFor===S.vehicle&&S.vehicleColor===hex?'on':''}" data-paint="${hex}" title="${nm}" style="background:#${hex.toString(16).padStart(6,'0')}"></button>`).join('');
+    sw.querySelectorAll('[data-paint]').forEach(b=>b.onclick=()=>{ S.vehicleColor=parseInt(b.dataset.paint); S.colorFor=S.vehicle; rebuildPlayerVehicle(); syncCustomiseUI(); saveGame(true); toast('Paintwork updated'); }); }
+  const bs=$('btnSound'); if(bs) bs.textContent=S.soundSystem?'Sound system installed — bass boosted':'Install sound system — R8,000';
 }
 function renderGarage(){
   $('garageMoney').textContent=fmtR(S.wallet);
   $('garageList').innerHTML=Object.values(VEHICLES).map(v=>{
     const owned=S.owned.includes(v.id), active=S.vehicle===v.id;
     const note= v.note || (v.kind==='minibus'?`${v.seats}-seater minibus • rank workhorse`: v.kind==='bakkie'?'Bakkie • gravel hero': v.kind==='police'?'NPC enforcement demo/owned only via garage events': v.kind==='bus'?'Township bus • 40 pax (playable)': v.kind==='truck'?'Delivery truck': 'Family hatch/sedan');
-    return `<div class="veh-item"><div><b>${v.name}${active?' • CURRENT':''}</b><span>${note} • ${v.seats} seats • Top ${v.topKmh} km/h • ${owned?'<b style="color:#4ade80">Owned</b>':fmtR(v.price)}</span></div>
-    ${v.id==='police'?'<span style="color:#94a3b8">Metro fleet</span>': owned?`<button class="btn" data-sel="${v.id}" ${active?'disabled':''}>${active?'In use':'Select'}</button>`:`<button class="btn primary" data-buy="${v.id}">Buy ${fmtR(v.price)}</button>`}</div>`;
+    const action=v.id==='police'?'<span style="color:#94a3b8">Metro fleet</span>': owned?`<button class="btn" data-sel="${v.id}" ${active?'disabled':''}>${active?'In use':'Select'}</button>`: v.id==='quantum'?`<button class="btn" data-rent="quantum">Rent R180/shift</button>`:`<button class="btn primary" data-buy="${v.id}">Buy ${fmtR(v.price)}</button>`;
+    return `<div class="veh-item"><div><b>${v.name}${active?' • CURRENT':''}</b><span>${note} • ${v.seats} seats • Top ${v.topKmh} km/h • ${owned?'<b style="color:#4ade80">Owned</b>':(v.id==='quantum'?'Rental taxi':fmtR(v.price))}</span></div>
+    ${action}</div>`;
   }).join('');
   $('garageList').querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>buyVehicle(b.dataset.buy));
   $('garageList').querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>selectVehicle(b.dataset.sel));
+  $('garageList').querySelectorAll('[data-rent]').forEach(b=>b.onclick=()=>rentVehicle(b.dataset.rent));
+  syncCustomiseUI();
 }
-function buyVehicle(id){ const v=VEHICLES[id]; if(S.wallet<v.price){ toast(`Not enough money for ${v.short}. You need ${fmtR(v.price-S.wallet)} more — finish trips first.`); audio.beep(220,0.2); return; }
-  S.wallet-=v.price; S.owned.push(id); audio.cash(); toast(`Purchased ${v.name} for ${fmtR(v.price)}!`); selectVehicle(id,true); }
-function selectVehicle(id,announce=true){ S.vehicle=id; if(playerVehicle&&built){ const p=playerVehicle.position.clone(), h=vehicleState.heading, sp=vehicleState.speed;
-    scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,id,{envMap:envTex}); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); }
-  renderGarage(); saveGame(true); if(announce) toast('Vehicle ready: '+VEHICLES[id].name); updateCapacityLabel(); }
+function rentVehicle(id){ S.vehicle=id; S.vehicleColor=VEHICLES[id].color; S.colorFor=id; rebuildPlayerVehicle(); renderGarage(); saveGame(true); toast(`Rented ${VEHICLES[id].short} — R180 deducted per shift until you buy your own taxi.`); }
+function buyVehicle(id){ const v=VEHICLES[id]; const hadTaxi=ownsTaxi(); if(S.wallet<v.price){ pulseMoney(true); toast(`Not enough money for ${v.short}. You need ${fmtR(v.price-S.wallet)} more — finish trips first.`); audio.beep(220,0.2); return; }
+  S.wallet-=v.price; S.owned.push(id); audio.cash();
+  if(!hadTaxi&&v.kind==='minibus'){ spawnConfetti(); toast(`You now own your first taxi — no more rental fees! (${v.name})`,5200); logDispatch('First taxi purchased: '+v.short,'good'); }
+  else toast(`Purchased ${v.name} for ${fmtR(v.price)}!`);
+  selectVehicle(id,true); }
+function selectVehicle(id,announce=true){ const changed=S.vehicle!==id; S.vehicle=id; if(changed){ S.vehicleColor=VEHICLES[id].color; S.colorFor=id; }
+  rebuildPlayerVehicle(); renderGarage(); saveGame(true); if(announce) toast('Vehicle ready: '+VEHICLES[id].name); updateCapacityLabel(); }
 function repairCost(){ return Math.round((100-Math.max(0,100-S.damage)) * 22 / 10)*10; } // damage field is 0..100 accumulated; condition=100-damage
 function condition(){ return clamp(100-(S.damage||0),0,100); }
 function refuelCostFull(){ const need=clamp(100-S.fuel,0,100); const litres=need/100*65; return {cost:fuelCost(litres),litres}; }
 function doRepair(){ const c=repairCost(); if(S.damage<=0.5){ toast('Vehicle is already in good condition.'); return; } if(S.wallet<c){ toast(`Repair costs ${fmtR(c)} — you have ${fmtR(S.wallet)}.`); return; } S.wallet-=c; S.damage=0; toast(`Repaired for ${fmtR(c)}. Roadworthy again.`); audio.cash(); saveGame(true); }
 function doRefuel(){ const {cost,litres}=refuelCostFull(); if(S.fuel>97){ toast('Tank is already full.'); return; } if(S.wallet<cost){ toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; } S.wallet-=cost; S.fuel=100; toast(`Filled ${litres.toFixed(1)}L for ${fmtR(cost)} @ R24.50/L`); audio.cash(); saveGame(true); }
 
+// ---------- Parcel delivery jobs ----------
+let delivery=null, parcelMesh=null;
+function attachParcel(){ detachParcel(); if(!delivery||!playerVehicle) return; const spec=VEHICLES[S.vehicle];
+  parcelMesh=new THREE.Group();
+  const box=new THREE.Mesh(new THREE.BoxGeometry(0.95,0.65,0.95),new THREE.MeshStandardMaterial({color:0xb08954,roughness:0.9})); box.castShadow=true; parcelMesh.add(box);
+  const tape=new THREE.Mesh(new THREE.BoxGeometry(0.97,0.67,0.18),new THREE.MeshStandardMaterial({color:0x8a6a3e,roughness:0.9})); parcelMesh.add(tape);
+  const y=spec.kind==='bakkie'?1.05:(spec.kind==='car'||spec.kind==='police')?spec.h+0.42:1.25;
+  parcelMesh.position.set(0,y,spec.len*0.16); playerVehicle.add(parcelMesh); }
+function detachParcel(){ if(parcelMesh){ parcelMesh.parent?.remove(parcelMesh); parcelMesh=null; } }
+function startDelivery(){
+  if(shift){ toast('Finish your taxi shift first — drop passengers (F at destination).'); return; }
+  if(delivery){ toast('Parcel already on board → '+PLACES[delivery.destId].name); return; }
+  const from=nearestPlace(playerVehicle.position.x,playerVehicle.position.z);
+  const opts=Object.values(PLACES).filter(p=>p.id!==from.id); const dest=opts[Math.floor(Math.random()*opts.length)];
+  const km=routeKmBetween(from.id,dest.id); let pay=Math.round(180+km*38);
+  const k=VEHICLES[S.vehicle].kind; if(k==='truck') pay=Math.round(pay*1.6); else if(k==='bus') pay=Math.round(pay*1.3);
+  delivery={destId:dest.id,pay,km}; attachParcel(); setGps(dest.id);
+  toast(`Parcel loaded → ${dest.name} (${km.toFixed(1)} km). Pay ${fmtR(pay)} on delivery.${k==='truck'?' Trucks earn +60%.':''}`);
+  updateObjective(); }
+function completeDelivery(){ const pay=delivery.pay, nm=PLACES[delivery.destId].name;
+  S.wallet+=pay; S.earnings+=pay; S.xp+=35; detachParcel(); delivery=null; audio.cash(); pulseMoney(false);
+  toast(`Delivered to ${nm} — ${fmtR(pay)} paid (+35 XP)`); logDispatch(`Delivery complete ${fmtR(pay)} → ${nm}`,'good'); saveGame(true); updateObjective(); }
+
 // ---------- Routes ----------
 function nearestPlace(x,z){ let best=null,bd=1e18; for(const p of Object.values(PLACES)){ const d=(p.x-x)**2+(p.z-z)**2; if(d<bd){bd=d;best=p;} } return best; }
 function routesFrom(placeId){ return ROUTES.filter(r=>r.from===placeId); }
 function renderRoutes(place){
-  $('routeFrom').innerHTML=`You are at <b>${place.name}</b> rank. Pick a route — passengers will be waiting at the rank.`;
+  $('routeFrom').innerHTML=`You are at <b>${place.name}</b> rank. Pick a route — passengers will be waiting at the rank.${isRental()?`<br><span style="color:#fbbf24">Owner's taxi: R180 rental deducted per shift. Buy your own minibus in the Garage to stop the fees.</span>`:''}`;
   const list=routesFrom(place.id);
   const all=list.length?list:ROUTES;
   $('routeList').innerHTML=all.map(r=>{ const km=routeKm(r); const fare=Math.round(fareForDistanceKm(km,1,100));
@@ -132,6 +206,8 @@ function routeKm(r){ const path=shortestPath(world.graph,world.edges,r.from,r.to
 function dist(a,b){ return Math.hypot(a.x-b.x,a.z-b.z); }
 function startShift(route){
   if(!route) return;
+  if(isRental()){ const fee=180; if(S.wallet<fee){ pulseMoney(true); toast(`Need the R180 rental fee for this shift — you have ${fmtR(S.wallet)}. Take a delivery job first (dock).`); return; }
+    S.wallet-=fee; S.rentalPaid=(S.rentalPaid||0)+fee; toast(`Rental paid ${fmtR(fee)} for the owner's ${VEHICLES[S.vehicle].short}`); logDispatch('Taxi rental −'+fmtR(fee),'alert'); }
   clearShiftMeshes();
   stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0};
   const origin=PLACES[route.from], dest=PLACES[route.to];
@@ -145,7 +221,7 @@ function startShift(route){
     const angle=(i/n)*Math.PI*0.9-0.4;
     mesh.position.set(origin.x+12+Math.sin(angle)*10+ (i%3)*2, worldData?.heightAt?worldData.heightAt(origin.x+12,origin.z+10):0, origin.z+10+Math.cos(angle)*5);
     scene.add(mesh);
-    passengers.push({id:i,name:pickName(),destId,destName:paxPlace.name,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,fareKm:routeKmBetween(route.from,destId),phrase:randomPhrase()});
+    passengers.push({id:i,name:pickName(),destId,destName:paxPlace.name,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,fareKm:routeKmBetween(route.from,destId),phrase:randomPhrase(),urgent:Math.random()<0.16});
     { const px2=passengers[passengers.length-1]; registerPedInspector(mesh,()=>px2.state==='waiting'?('Waiting → '+px2.destName):px2.state==='onboard'?'On board your taxi':'Delivered'); }
   }
   shift={route,passengers,origin,dest,startedAt:elapsed};
@@ -180,7 +256,7 @@ function boardPassenger(p,quiet=false){
 }
 function finalizeBoarding(p){
   p.state='onboard'; if(p.mesh) p.mesh.visible=false;
-  speech(p.phrase.text); toast(`${p.name} boarded → ${p.destName} (${p.phrase.lang})`);
+  speech(p.phrase.text); toast(`${p.name} boarded → ${p.destName} (${p.phrase.lang})${p.urgent?' — in a hurry! Quick delivery earns a bonus':''}`);
   if(onboardCount()===capacity()) toast('Full taxi! Head to the destination — follow GPS');
   updateObjective(); updateCapacityLabel();
 }
@@ -198,17 +274,22 @@ function dropAllAt(destId){
   for(const p of alighting){ const f=fareForDistanceKm(p.fareKm,1,sat); total+=f; xp+=Math.round(18+sat/4); p.state='leaving';
     if(p.mesh){ p.mesh.visible=true; p.mesh.position.set(doorPos.x+(Math.random()*2-1),worldData?.heightAt?worldData.heightAt(doorPos.x,doorPos.z):0,doorPos.z+(Math.random()*2-1));
       leavingPax.push({mesh:p.mesh,t0:elapsed,dir:Math.random()*Math.PI*2,speed:2+Math.random()*1.4,name:p.name}); } }
+  // Relationships: repeat passengers remember you (loyalty bonus); urgent pax pay a speed bonus
+  let loyaltyBonus=0, urgentBonus=0;
+  for(const p of alighting){ const rel=S.relationships[p.name]||(S.relationships[p.name]={trips:0,sat:0}); const before=rel.trips; rel.trips++; rel.sat+=sat;
+    if(before>=2) loyaltyBonus+=8;
+    if(p.urgent){ const expP=Math.max(3,p.fareKm/28*60); if(durMins<=expP*1.15) urgentBonus+=40; } }
   // Variable rewards: gratitude tip on great trips + hot-streak bonus (Peak-End summary below)
   let tip=0; if(sat>=88&&Math.random()<0.75) tip=Math.round(total*(0.1+Math.random()*0.12));
   S.streak=sat>=85?(S.streak||0)+1:0;
   const streakBonus=S.streak>=3?Math.round(total*0.1):0;
-  total+=tip+streakBonus;
+  total+=tip+streakBonus+loyaltyBonus+urgentBonus;
   S.wallet+=total; S.xp+=xp; S.earnings+=total; S.trips+=alighting.length;
   S.reputation=clamp(S.reputation + (sat>=70?3: sat>=45?0:-6) + alighting.length,0,100);
   audio.cash(); pulseMoney(false);
   const lvl=careerForXp(S.xp);
-  const extras=[tip?`tip ${fmtR(tip)}`:'',streakBonus?`hot-streak bonus ${fmtR(streakBonus)} (x${S.streak})`:''].filter(Boolean).join(' + ');
-  toast(`Trip complete: fares ${fmtR(total-tip-streakBonus)}${extras?` + ${extras}`:''} • Satisfaction ${sat}% • +${xp} XP`,5600);
+  const extras=[tip?`tip ${fmtR(tip)}`:'',streakBonus?`hot-streak bonus ${fmtR(streakBonus)} (x${S.streak})`:'',loyaltyBonus?`loyal regulars ${fmtR(loyaltyBonus)}`:'',urgentBonus?`urgent bonus ${fmtR(urgentBonus)}`:''].filter(Boolean).join(' + ');
+  toast(`Trip complete: fares ${fmtR(total-tip-streakBonus-loyaltyBonus-urgentBonus)}${extras?` + ${extras}`:''} • Satisfaction ${sat}% • +${xp} XP`,5600);
   speech(alighting[0].phrase.lang==='English'?'Ngiyabonga! Sharp.': randomPhrase().text);
   logDispatch(`Trip complete ${fmtR(total)} • ${sat}% satisfaction • ${lvl.title}`,'good');
   if(lvl.level>lvlBefore.level) setTimeout(()=>showLevelUp(lvl),450);
@@ -241,7 +322,7 @@ function updateObjective(){
   let title='',text='',destId=null;
   if(shift){
     const waiting=shift.passengers.filter(p=>p.state==='waiting').length;
-    const onboard=shift.passengers.filter(p=>p.state==='onboard');
+    const onboard=shift.passengers.filter(p=>p.state==='onboard'||p.state==='boarding');
     if(onboard.length){
       // nearest onboard dest
       let bd=1e18; for(const p of onboard){ const d=dist({x:px,z:pz},PLACES[p.destId]); if(d<bd){bd=d;destId=p.destId;} }
@@ -252,7 +333,9 @@ function updateObjective(){
       text=`${waiting} passenger(s) waiting. Stop next to a person and press <b>F</b> to board them.`;
       destId=shift.origin.id;
     }
-    $('passengerLine').textContent=shift.passengers.map(p=>`${p.name}→${p.destName.split(' ')[0]}:${p.state==='onboard'?'on board':p.state==='waiting'?'waiting':''}`).join(' · ');
+    $('passengerLine').textContent=shift.passengers.map(p=>`${p.name}→${p.destName.split(' ')[0]}:${p.state==='onboard'||p.state==='boarding'?'on board':p.state==='waiting'?'waiting':''}${p.urgent?' (hurry)':''}`).join(' · ');
+  } else if(delivery){
+    title='Delivery → '+PLACES[delivery.destId].name; text=`Parcel on board — pay ${fmtR(delivery.pay)} on arrival. Stop at the destination and press <b>F</b> to offload.`; destId=delivery.destId; $('passengerLine').textContent='';
   } else if(customDest){
     title='Free drive → '+PLACES[customDest].name; text='Custom destination from map. Follow GPS. Press M to change.'; destId=customDest; $('passengerLine').textContent='';
   } else {
@@ -388,6 +471,8 @@ function dockAction(act){
   else if(act==='radio'){ const sel=$('radioSelect'); const vals=['off','kasi','yfm','metro']; sel.value=vals[(vals.indexOf(sel.value)+1)%vals.length]; sel.dispatchEvent(new Event('change')); }
   else if(act==='garage'){ renderGarage(); openModal('garageModal'); }
   else if(act==='career'){ renderCareer(); openModal('careerModal'); }
+  else if(act==='delivery') startDelivery();
+  else if(act==='biz'){ renderBiz(); openModal('bizModal'); }
   else if(act==='pause') togglePause(true);
 }
 function updateBeacon(){
@@ -478,10 +563,11 @@ async function buildGame(){
   await new Promise(r=>setTimeout(r,30));
   // Player vehicle at saved pos or Joburg rank
   const start=S.pos&&S.pos.x?S.pos:{x:-90,z:20,heading:0};
-  playerVehicle=buildVehicleMesh(THREE,S.vehicle||'quantum',{envMap:envTex});
+  playerVehicle=buildVehicleMesh(THREE,S.vehicle||'quantum',playerVehicleOpts());
   playerVehicle.position.set(start.x,0,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();
   registerVehicleInspector(playerVehicle,{player:true});
+  initMultiplayer();
   // Diegetic GPS beacon (vertical light pillar + pulsing ground ring at destination)
   { const beam=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,80,14,1,true),new THREE.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.16,side:THREE.DoubleSide,depthWrite:false}));
     beam.position.y=40; const ring=new THREE.Mesh(new THREE.RingGeometry(5,7,28),new THREE.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.75,side:THREE.DoubleSide,depthWrite:false}));
@@ -610,7 +696,7 @@ function bindMouse(){
     if(!dragging) return; const dx=e.clientX-lastMouse.x, dy=e.clientY-lastMouse.y; lastMouse={x:e.clientX,y:e.clientY}; camOrbit.yaw-=dx*0.005; camOrbit.pitch=clamp(camOrbit.pitch+dy*0.003,0.06,1.2); });
   // Big-map click: snap GPS to nearest rank with a ghost ring preview
   $('bigMap')?.addEventListener('click',e=>{ const r=e.currentTarget.getBoundingClientRect();
-    const wx=((e.clientX-r.left)/r.width)*1700-850, wz=((e.clientY-r.top)/r.height)*1750-1050;
+    const wx=((e.clientX-r.left)/r.width)*2300-1150, wz=((e.clientY-r.top)/r.height)*3150-1400;
     const np=nearestPlace(wx,wz); ghostPin=np.id;
     if(shift){ toast('GPS shift target stays active — ghost pin shows '+np.name+' (snapped, '+(Math.hypot(wx-np.x,wz-np.z)*0.012).toFixed(1)+' km off-click)'); }
     else { customDest=np.id; setGps(np.id); toast('GPS snapped to '+np.name+' rank'); updateObjective(); }
@@ -656,6 +742,8 @@ function interact(){
   // board passenger
   const wp=waitingNear(px,pz,16);
   if(wp&&inVehicle){ if(speed<1.5){ boardPassenger(wp); return; } toast('Stop next to the passenger to board (F).'); return; }
+  // parcel delivery drop-off
+  if(delivery&&inVehicle){ const dp=PLACES[delivery.destId]; if(Math.hypot(px-dp.x,pz-dp.z)<30){ if(speed<1.5){ completeDelivery(); return; } toast('Stop to offload the parcel.'); return; } }
   // petrol
   for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16){ if(!inVehicle){ toast('Get in your vehicle to refuel at the pump.'); return; } if(speed>1.5){ toast('Stop at the pump to refuel.'); return; } startRefuelChannel(); return; } }
   // rank routes
@@ -711,7 +799,7 @@ function updatePlayer(dt){
       grade=clamp((hF-hB)/(specL*0.64),-0.6,0.6); pitchT=Math.atan2(hF-hB,specL*0.64); vehicleState.speed-=grade*7*dt; }
     playerVehicle.position.x+=fx*vehicleState.speed*dt;
     playerVehicle.position.z+=fz*vehicleState.speed*dt;
-    playerVehicle.position.x=clamp(playerVehicle.position.x,-1400,1400); playerVehicle.position.z=clamp(playerVehicle.position.z,-1350,950);
+    playerVehicle.position.x=clamp(playerVehicle.position.x,-1700,1700); playerVehicle.position.z=clamp(playerVehicle.position.z,-1500,2150);
     vehicleState.surface=surf;
     // gravel bounce + body roll/pitch + terrain height
     const bump=sp.bump&&Math.abs(vehicleState.speed)>2? Math.sin(elapsed*26+playerVehicle.position.x*0.3)*sp.bump:0;
@@ -865,7 +953,7 @@ function pickAutoWeather(){
 const _wxAmt=k=>((weather.prev===k?1:0)*(1-weather.mix))+((weather.current===k?1:0)*weather.mix);
 const _colWhite=new THREE.Color(0xffffff), _colWetRoad=new THREE.Color(0xb4bac2);
 function updateEnvironment(dt){
-  clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in Gauteng`); }
+  clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in Gauteng`); applyBusinessIncome(); }
   const sky=skyAt(clock);
   const amtRain=_wxAmt('rain'), amtFog=_wxAmt('fog'), amtCloud=_wxAmt('cloudy');
   const isRain=weather.current==='rain', isFog=weather.current==='fog', isCloud=weather.current==='cloudy';
@@ -955,7 +1043,7 @@ function updateCamera(dt){
   camera.lookAt(lx,ly,lz);
 }
 // ---------- Minimaps ----------
-function worldToMap(x,z,w,h){ const mx=(x+850)/1700*w; const my=(z+1050)/1750*h; return [mx,my]; }
+function worldToMap(x,z,w,h){ const mx=(x+1150)/2300*w; const my=(z+1400)/3150*h; return [mx,my]; }
 function drawMinimap(canvas,big=false){
   if(!world||!canvas) return; const ctx=canvas.getContext('2d'); const W=canvas.width,H=canvas.height;
   ctx.fillStyle=big?'#13241a':'#0d2018'; ctx.fillRect(0,0,W,H);
@@ -1088,6 +1176,9 @@ function loop(now){
   objTimer-=dt; if(objTimer<=0){ objTimer=0.4; updateObjective(); updateBeacon(); refreshInspector(); }
   demandTimer-=dt; if(demandTimer<=0){ demandTimer=2.5; if(overlayMode==='demand') updateDemandSprites(); }
   // Traffic recycling: cars that wander far away respawn on the road network near the player
+  // Multiplayer presence: stream own position; glide remote drivers toward their last update
+  mpTimer-=dt; if(mpWs&&mpWs.readyState===1&&mpTimer<=0&&playerVehicle){ mpTimer=0.4; try{ mpWs.send(JSON.stringify({type:'move',x:+playerVehicle.position.x.toFixed(1),z:+playerVehicle.position.z.toFixed(1),heading:+vehicleState.heading.toFixed(2)})); }catch(e){} }
+  for(const peer of mpPeers.values()){ peer.mesh.position.x+=(peer.tx-peer.mesh.position.x)*0.18; peer.mesh.position.z+=(peer.tz-peer.mesh.position.z)*0.18; peer.mesh.position.y=worldData.heightAt(peer.mesh.position.x,peer.mesh.position.z); peer.mesh.rotation.y+=(normAngle(peer.th-peer.mesh.rotation.y))*0.18; }
   recycleTimer-=dt; if(recycleTimer<=0){ recycleTimer=2;
     for(const t of traffic){ if(policeCars.includes(t)) continue;
       if(Math.hypot(t.pos.x-playerVehicle.position.x,t.pos.z-playerVehicle.position.z)>950){
@@ -1142,6 +1233,7 @@ function wireUI(){
   $('btnSettingsMenu').onclick=()=>{ syncSettingsUI(); openModal('settingsModal'); };
   $('btnCredits').onclick=()=>openModal('creditsModal');
   $('btnCloseCareer').onclick=()=>closeModal('careerModal');
+  $('btnCloseBiz').onclick=()=>closeModal('bizModal');
   $('btnCloseCredits').onclick=()=>closeModal('creditsModal');
   $('btnCloseGarage').onclick=()=>{ closeModal('garageModal'); paused=false; };
   $('btnCloseRoute').onclick=()=>{ closeModal('routeModal'); paused=false; };
@@ -1155,6 +1247,12 @@ function wireUI(){
   $('btnQuitMenu').onclick=()=>{ saveGame(true); paused=false; closeAllModals(); $('hud').classList.add('hidden'); $('menu').classList.remove('hidden'); playing=false; refreshMenuSaveLine(); };
   $('btnMapHud').onclick=toggleMap; $('btnPauseHud').onclick=()=>togglePause(true);
   $('setTraffic').oninput=e=>$('trafficVal').textContent=e.target.value;
+  $('setRim').onchange=e=>{ S.rimStyle=e.target.value; rebuildPlayerVehicle(); saveGame(true); toast('Rims fitted: '+e.target.selectedOptions[0].text); };
+  $('setTrim').onchange=e=>{ S.trimColor=parseInt(e.target.value,16); rebuildPlayerVehicle(); saveGame(true); toast('Interior trim updated'); };
+  $('setAssoc').onchange=e=>{ S.association=e.target.value; rebuildPlayerVehicle(); saveGame(true); toast('Association branding: '+e.target.value); };
+  $('btnSound').onclick=()=>{ if(S.soundSystem){ toast('Sound system already installed — taxi rank approved.'); return; }
+    if(S.wallet<8000){ pulseMoney(true); toast(`Sound system costs R8,000 — you have ${fmtR(S.wallet)}.`); return; }
+    S.wallet-=8000; S.soundSystem=true; audio.soundBoost=true; if(audio.master) audio.master.gain.value=0.85; audio.cash(); syncCustomiseUI(); saveGame(true); toast('Sound system installed — radio thumps through the rank.'); };
   $('btnSaveSettings').onclick=()=>{
     S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera;
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
