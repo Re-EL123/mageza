@@ -22,7 +22,7 @@ h1::after{content:"";display:block;height:8px;width:280px;background:linear-grad
 .hud-chip{background:rgba(3,7,18,.78);border:1px solid #ffffff2a;padding:8px 13px;border-radius:999px;font-weight:800;font-size:13px;backdrop-filter:blur(8px)}
 .hud-chip.money{color:#fde68a}.hud-chip select{background:#111827;color:#fff;border:0;font-weight:800}
 .panel{background:rgba(3,7,18,.78);border:1px solid #ffffff2a;border-radius:20px;backdrop-filter:blur(10px);box-shadow:0 16px 50px rgba(0,0,0,.45)}
-#objective{position:absolute;top:64px;left:14px;width:330px;padding:16px;pointer-events:auto}
+#objective{position:absolute;top:104px;left:14px;width:330px;padding:16px;pointer-events:auto}
 .obj-title{font-weight:950;font-size:17px;display:flex;gap:8px;align-items:center}.obj-title i{color:#4ade80}
 #objText{color:#e2e8f0;line-height:1.45;margin-top:8px;font-size:14px}.obj-dist{color:#4ade80;font-weight:900;margin-top:8px}
 .obj-bar{height:8px;background:#374151;border-radius:99px;overflow:hidden;margin-top:8px}#routeProgress{height:100%;background:linear-gradient(90deg,#22c55e,#facc15);width:0%}
@@ -31,7 +31,7 @@ h1::after{content:"";display:block;height:8px;width:280px;background:linear-grad
 #minimapWrap{position:absolute;top:64px;right:14px;padding:8px;pointer-events:auto}
 #minimap{border-radius:14px;background:#0f172a}
 .mm-legend{font-size:11px;text-align:center;padding-top:4px;color:#cbd5e1}.k{color:#facc15;font-weight:900}.p{color:#60a5fa}.c{color:#f87171}
-#speedo{position:absolute;right:16px;bottom:16px;width:280px;padding:16px 18px;pointer-events:auto}
+#speedo{position:absolute;right:16px;bottom:118px;width:280px;padding:16px 18px;pointer-events:auto}
 .speed-num{font-size:46px;font-weight:950;line-height:1}.speed-num small{font-size:15px;color:#94a3b8}
 .speed-sub{color:#cbd5e1;font-weight:800;margin-top:4px}.gauges{display:grid;gap:6px;margin-top:10px;font-size:12px;color:#cbd5e1}
 .gauges .bar{height:9px;background:#1f2937;border-radius:99px;overflow:hidden;display:inline-block;width:130px;vertical-align:middle;margin:0 6px}
@@ -44,9 +44,9 @@ h1::after{content:"";display:block;height:8px;width:280px;background:linear-grad
 #speechBubble{position:absolute;left:50%;bottom:240px;transform:translateX(-50%);background:#fff;color:#111827;padding:12px 16px;border-radius:18px;font-weight:800;max-width:420px;text-align:center}
 #speechBubble::after{content:"";position:absolute;left:50%;bottom:-10px;transform:translateX(-50%);border:10px solid transparent;border-top-color:#fff;border-bottom:0}
 #fineBanner{position:absolute;top:150px;right:16px;background:#7f1d1d;border:3px solid #ef4444;padding:16px;border-radius:16px;font-weight:900;max-width:320px}
-#dispatch{position:absolute;left:14px;bottom:16px;color:#cbd5e1;background:rgba(3,7,18,.65);padding:10px 12px;border-radius:12px;font-size:12px;max-width:340px;line-height:1.5}
+#dispatch{position:absolute;left:14px;bottom:16px;color:#cbd5e1;background:rgba(3,7,18,.65);padding:10px 12px;border-radius:12px;font-size:12px;width:265px;line-height:1.5}
 .hud-btn{position:absolute;pointer-events:auto;background:rgba(3,7,18,.8);color:#fff;border:1px solid #ffffff33;padding:10px 14px;border-radius:12px;font-weight:800;cursor:pointer}
-#btnMapHud{right:16px;bottom:210px}#btnPauseHud{left:14px;bottom:150px}
+#btnMapHud{right:16px;bottom:330px}#btnPauseHud{display:none}
 #touchControls{display:none;position:absolute;inset:auto 0 0 0;justify-content:space-between;padding:12px;pointer-events:none}
 #touchControls button{pointer-events:auto;width:64px;height:64px;border-radius:50%;background:rgba(3,7,18,.75);color:#fff;border:1px solid #ffffff55;font-size:22px;font-weight:900;margin:4px}
 @media(pointer:coarse){#touchControls{display:flex}#objective{width:250px}#minimapWrap{transform:scale(.75);transform-origin:top right}}
@@ -64,4 +64,39 @@ h1::after{content:"";display:block;height:8px;width:280px;background:linear-grad
 .stat{display:flex;justify-content:space-between;background:#020617;border:1px solid #334155;padding:12px;border-radius:12px;margin:8px 0}
 #loading{position:absolute;inset:0;background:#020617cc;z-index:60;display:flex;align-items:center;justify-content:center;text-align:center}
 .spinner{width:56px;height:56px;border:6px solid #334155;border-top-color:#22c55e;border-radius:50%;margin:0 auto 14px;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
-@media(max-width:760px){h1{font-size:64px}.menu-panel{margin:0 14px;padding:18px}#objective{top:110px;width:250px}#speedo{width:220px;bottom:90px}}
+/* --- HUD patterns: time controls, dock, inspector, tooltip, log, PiP --- */
+#timeControls{margin-left:6px;white-space:nowrap}
+.tc-btn{background:#1f2937;color:#e5e7eb;border:1px solid #4b5563;border-radius:8px;padding:2px 8px;margin-left:3px;cursor:pointer;font-size:12px}
+.tc-btn.active{background:#16a34a;border-color:#4ade80;color:#fff}
+.mm-overlay-btn{margin-top:6px;width:100%;background:#1f2937;color:#fde68a;border:1px solid #facc15;border-radius:10px;padding:6px;font-weight:800;cursor:pointer;font-size:12px}
+#inspector{position:absolute;left:14px;bottom:96px;width:275px;max-height:46vh;overflow:auto;padding:12px 14px;pointer-events:auto;z-index:12;border-color:#facc15}
+.insp-head{display:flex;justify-content:space-between;align-items:center;font-weight:950;font-size:15px}
+.insp-head button{background:#374151;color:#fff;border:0;border-radius:8px;width:26px;height:26px;cursor:pointer}
+#inspBody{font-size:13px;line-height:1.55;color:#e2e8f0;margin-top:6px}
+#inspBody .stat{background:#020617;border-color:#334155;padding:7px 9px;margin:5px 0;font-size:12px}
+.insp-actions{display:flex;gap:8px;margin-top:8px}
+.mini-btn{flex:1;background:#14532d;border:1px solid #22c55e;color:#fff;border-radius:10px;padding:7px;font-weight:800;cursor:pointer;font-size:12px}
+#entityTooltip{position:absolute;z-index:30;pointer-events:none;background:rgba(3,7,18,.92);border:1px solid #facc15;color:#fff;padding:7px 10px;border-radius:10px;font-size:12px;font-weight:800;max-width:240px}
+#pipFrame{position:absolute;right:14px;top:376px;width:270px;height:158px;border:2px solid #38bdf8;border-radius:14px;pointer-events:none;z-index:5}
+#pipFrame span{position:absolute;top:6px;left:10px;background:rgba(3,7,18,.75);padding:3px 8px;border-radius:8px;font-size:11px;font-weight:900;color:#bae6fd}
+#pipFrame.on{outline:2px solid rgba(56,189,248,.35)}
+#inspector.pip-shift{bottom:96px}
+#dock{position:absolute;left:calc(50% + 70px);bottom:12px;transform:translateX(-50%);pointer-events:auto;z-index:11;text-align:center}
+#dockToggle{background:rgba(3,7,18,.85);color:#facc15;border:1px solid #facc15;border-bottom:0;border-radius:12px 12px 0 0;padding:3px 16px;cursor:pointer;font-weight:900}
+#dockBar{display:flex;gap:6px;align-items:stretch;background:rgba(3,7,18,.85);border:1px solid #ffffff33;border-radius:18px;padding:8px}
+#dock.collapsed #dockBar{display:none}
+.dock-btn{display:flex;flex-direction:column;align-items:center;gap:2px;background:#1f2937;color:#fff;border:1px solid #4b5563;border-radius:12px;padding:7px 10px;cursor:pointer;min-width:62px}
+.dock-btn:hover{background:#374151}.dock-btn.on{border-color:#facc15;color:#fde68a}
+.dock-btn i{width:19px;height:19px}.dock-btn label{font-size:11px;font-weight:800;cursor:pointer}
+.dock-btn kbd{font-size:10px;background:#020617;border:1px solid #64748b;border-radius:5px;padding:0 5px;color:#cbd5e1}
+.dock-sep{width:1px;background:#475569;margin:4px 2px}
+.log-head{display:flex;justify-content:space-between;font-weight:900;color:#fde68a;margin-bottom:4px}
+.log-head button{background:#374151;color:#fff;border:0;border-radius:6px;width:22px;height:22px;cursor:pointer}
+#dispatchList{line-height:1.5}
+#dispatchList .log-item{border-left:3px solid #64748b;padding-left:7px;margin:3px 0}
+#dispatchList .log-item.good{border-color:#22c55e}#dispatchList .log-item.alert{border-color:#ef4444;color:#fecaca}
+.overlay-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0;font-weight:800;font-size:13px}
+.ov-btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:999px;padding:6px 11px;cursor:pointer;font-weight:800}
+.ov-btn.active{background:#b45309;border-color:#facc15;color:#fff}
+.ov-hint{color:#94a3b8;font-weight:600}
+@media(max-width:760px){h1{font-size:64px}.menu-panel{margin:0 14px;padding:18px}#objective{top:110px;width:250px}#speedo{width:220px;bottom:150px}#dockBar{flex-wrap:wrap;justify-content:center;max-width:96vw}#inspector{top:auto;bottom:190px}#pipFrame{display:none}}

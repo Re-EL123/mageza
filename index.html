@@ -37,7 +37,8 @@
   <section id="hud" class="hidden">
     <div id="topbar">
       <div class="hud-chip money">💰 <span id="hudMoney">R2,500</span></div>
-      <div class="hud-chip">🕐 <span id="hudTime">08:00</span> Day <span id="hudDay">1</span></div>
+      <div class="hud-chip">🕐 <span id="hudTime">08:00</span> Day <span id="hudDay">1</span>
+        <span id="timeControls" title="Simulation speed (T)"><button class="tc-btn" data-tc="0" title="Pause world (1)">⏸</button><button class="tc-btn active" data-tc="1" title="Normal speed (2)">▶</button><button class="tc-btn" data-tc="2" title="Fast (3)">⏩</button><button class="tc-btn" data-tc="4" title="Very fast (4)">⏭</button></span></div>
       <div class="hud-chip" id="hudWeather">☀️ Sunny • 24°C</div>
       <div class="hud-chip">⭐ <span id="hudRep">70</span> rep • <span id="hudLevel">Taxi Employee</span></div>
       <div class="hud-chip" id="hudRadioChip">📻 <select id="radioSelect"><option value="off">Radio Off</option><option value="kasi">Kasi FM 87.9</option><option value="yfm">Mzansi Youth Radio</option><option value="metro">Joburg Metro FM (fictional)</option></select></div>
@@ -54,6 +55,36 @@
 
     <div id="minimapWrap" class="panel"><canvas id="minimap" width="230" height="230"></canvas>
       <div class="mm-legend"><span class="k">Q</span> rank &nbsp;<span class="p">⛽</span> petrol &nbsp;<span class="c">🚔</span> cop</div>
+      <button id="btnOverlayMm" class="mm-overlay-btn" title="Cycle map data layer">🔥 Overlay: Off</button>
+    </div>
+
+    <div id="inspector" class="panel hidden">
+      <div class="insp-head"><span id="inspTitle">Inspector</span><button id="btnCloseInsp" title="Close (Esc)">✕</button></div>
+      <div id="inspBody"></div>
+      <div class="insp-actions"><button id="btnInspGps" class="mini-btn">🧭 GPS here</button><button id="btnInspFocus" class="mini-btn">🎯 Focus</button></div>
+    </div>
+    <div id="entityTooltip" class="hidden"></div>
+    <div id="pipFrame" class="hidden"><span>🎥 DASH PiP</span></div>
+
+    <div id="dock">
+      <button id="dockToggle" title="Collapse toolbar">⌄</button>
+      <div id="dockBar">
+        <button class="dock-btn" data-act="camera"><i data-lucide="video"></i><label>Camera</label><kbd>C</kbd></button>
+        <button class="dock-btn" data-act="lights"><i data-lucide="lightbulb"></i><label>Lights</label><kbd>L</kbd></button>
+        <button class="dock-btn" data-act="horn"><i data-lucide="megaphone"></i><label>Horn</label><kbd>H</kbd></button>
+        <span class="dock-sep"></span>
+        <button class="dock-btn" data-act="rank"><i data-lucide="flag"></i><label>Rank</label><kbd>F</kbd></button>
+        <button class="dock-btn" data-act="map"><i data-lucide="map"></i><label>Map</label><kbd>M</kbd></button>
+        <button class="dock-btn" data-act="pip"><i data-lucide="picture-in-picture-2"></i><label>PiP</label><kbd>P</kbd></button>
+        <span class="dock-sep"></span>
+        <button class="dock-btn" data-act="overlay"><i data-lucide="flame"></i><label>Overlay</label><kbd>O</kbd></button>
+        <button class="dock-btn" data-act="weather"><i data-lucide="cloud-rain"></i><label>Weather</label><kbd>W</kbd></button>
+        <button class="dock-btn" data-act="radio"><i data-lucide="radio"></i><label>Radio</label><kbd>R</kbd></button>
+        <span class="dock-sep"></span>
+        <button class="dock-btn" data-act="garage"><i data-lucide="wrench"></i><label>Garage</label></button>
+        <button class="dock-btn" data-act="career"><i data-lucide="briefcase"></i><label>Career</label></button>
+        <button class="dock-btn" data-act="pause"><i data-lucide="pause-circle"></i><label>Pause</label><kbd>Esc</kbd></button>
+      </div>
     </div>
 
     <div id="speedo" class="panel">
@@ -70,7 +101,10 @@
     <div id="toast"></div>
     <div id="speechBubble" class="hidden"></div>
     <div id="fineBanner" class="hidden"></div>
-    <div id="dispatch"></div>
+    <div id="dispatch">
+      <div class="log-head"><span>📋 Radio log</span><span><button id="btnLogToggle" title="Expand log">▴</button> <button id="btnLogClear" title="Clear log">✕</button></span></div>
+      <div id="dispatchList"></div>
+    </div>
 
     <div id="touchControls">
       <div class="tc-left"><button data-k="left">◀</button><button data-k="right">▶</button></div>
@@ -105,6 +139,9 @@
   <div id="mapModal" class="modal hidden"><div class="modal-card wide">
     <h2>🗺️ Gauteng — Mageza World Map</h2>
     <canvas id="bigMap" width="820" height="560"></canvas>
+    <div class="overlay-row">Data layer:
+      <button class="ov-btn" data-ov="off">Off</button><button class="ov-btn" data-ov="traffic">🚗 Traffic heat</button><button class="ov-btn" data-ov="demand">🚕 Passenger demand</button><button class="ov-btn" data-ov="police">🚔 Police cover</button><button class="ov-btn" data-ov="weather">🌦 Weather</button>
+      <span class="ov-hint">Click the map to snap GPS to the nearest rank (ghost ring).</span></div>
     <div id="mapLegend">Yellow Q = taxi rank • Red ⛽ = petrol • Green = destination • Blue/red = police • You are the white arrow. Nine provinces planned — Gauteng is playable now.</div>
     <div id="mapPlaces"></div>
     <button id="btnCloseMap" class="btn">Close (M)</button>
@@ -117,7 +154,7 @@
     <label>Traffic density <input id="setTraffic" type="range" min="2" max="30" value="14"><span id="trafficVal">14</span> vehicles</label>
     <label>Weather <select id="setWeather"><option value="auto">Auto (SA weather)</option><option value="sunny">Sunny</option><option value="cloudy">Cloudy</option><option value="rain">Rain</option><option value="fog">Fog / mist</option></select></label>
     <label><input id="setMute" type="checkbox"> Mute audio</label>
-    <label>Camera mode <select id="setCamera"><option value="0">Third person</option><option value="1">Bonnet</option><option value="2">Dashboard</option></select></label>
+    <label>Camera mode <select id="setCamera"><option value="0">Third person chase</option><option value="1">Bonnet</option><option value="2">Dashboard</option><option value="3">God view (aerial)</option></select></label>
     <div class="row"><button id="btnSaveSettings" class="btn primary">Save</button><button id="btnCloseSettings" class="btn ghost">Close</button></div>
     <hr><button id="btnResetSave" class="btn danger">Reset save progress</button>
   </div></div>

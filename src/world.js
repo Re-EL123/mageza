@@ -234,6 +234,7 @@ export function buildWorld(THREE, scene){
   // Flat roofs for towers (parapets)
   tallB.forEach((b,i)=>{ dummy.position.set(b.x,b.gy+b.h,b.z); dummy.rotation.set(0,b.rot,0); dummy.scale.set(b.w*1.06,1.4,b.d*1.06); dummy.updateMatrix(); roofMesh.setMatrixAt(i,dummy.matrix); roofMesh.setColorAt(i,new THREE.Color(0x5b6670)); });
   scene.add(tallMesh,lowMesh,roofMesh,roofMeshLow); worldBits.colliders=colliders;
+  worldBits.tallBuildings=tallB; worldBits.lowBuildings=lowB; worldBits.tallMesh=tallMesh; worldBits.lowMesh=lowMesh;
 
   // --- Murals & graffiti walls (drawn canvas art on real building faces) ---
   function muralTexture(kind){

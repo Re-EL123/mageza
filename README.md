@@ -65,6 +65,21 @@ rain/mist. Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana,
 - **Weather:** storm clouds lower/darken in rain, wet-road sheen, lightning + thunder
   (procedural audio), bigger rain streaks, dust plumes on gravel/dirt.
 
+## HUD & camera patterns (v1.2)
+Peripheral anchoring (money/clock/weather top, speedo bottom-right, objective top-left),
+**time controls by the clock** (⏸/▶/⏩/⏭ = ×0/1/2/4, keys `1–4`/`T` — scales traffic,
+pedestrians, signals and clock; your driving stays real-time), a **collapsible bottom-center
+dock** with icon buttons + shortcut badges (`C L H F M P O W R Esc`), **click-to-inspect**
+panels for vehicles, buildings, ranks, petrol, signals, cameras and pedestrians (GPS +
+camera-focus actions), **hover tooltips**, a **dismissible radio-log ticker** (expand/clear,
+severity colours; only fines use interruptive banners), **map data overlays**
+(traffic heat, passenger demand by time-of-day, police coverage, weather wash) on both
+minimap and big map, **diegetic indicators** (floating "🚕 N waiting" sprites at ranks,
+a pulsing GPS beacon pillar at your destination), and **big-map click-to-snap GPS** with a
+ghost ring. Cameras: chase/bonnet/dashboard plus **god-view aerial orbit** (`C` cycles) —
+all chase rigs are terrain-clamped so they never clip hills — and a toggleable **PiP
+dash-cam** (`P`) rendered as a secondary viewport in the corner. Settings persist.
+
 ## Architecture
 ```
 index.html          UI shell: menu / HUD / minimap / garage / career / map / pause
