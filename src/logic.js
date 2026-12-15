@@ -76,6 +76,28 @@ export function circleOBB(o,cx,cz,r){
   }
   return {depth:r-d, nx:nx/d, nz:nz/d};
 }
+// --- Spatial index for static colliders (2,500+ entries: scanning all of them per car/pedestrian
+// per frame was a top CPU hotspot). Each collider is bucketed into every grid cell its bounding
+// circle overlaps; query(x,z,r,cb) visits each candidate once and stops early if cb returns true.
+export function makeColliderIndex(list, cell=24){
+  const grid=new Map(); const stamp=new Int32Array(list.length); let qid=0;
+  list.forEach((c,i)=>{
+    c._bound=c.circle?(c.r||0):Math.sqrt((c.hw||0)*(c.hw||0)+(c.hd||0)*(c.hd||0));
+    const h=c._bound;
+    const x0=Math.floor((c.x-h)/cell), x1=Math.floor((c.x+h)/cell), z0=Math.floor((c.z-h)/cell), z1=Math.floor((c.z+h)/cell);
+    for(let cx=x0;cx<=x1;cx++) for(let cz=z0;cz<=z1;cz++){ const k=cx+','+cz; let a=grid.get(k); if(!a){a=[];grid.set(k,a);} a.push(i); } });
+  return { list, count:list.length, cell,
+    query(x,z,r,cb){ qid++; if(qid>=2**30){ stamp.fill(0); qid=1; }
+      const x0=Math.floor((x-r)/cell), x1=Math.floor((x+r)/cell), z0=Math.floor((z-r)/cell), z1=Math.floor((z+r)/cell);
+      for(let cx=x0;cx<=x1;cx++) for(let cz=z0;cz<=z1;cz++){ const a=grid.get(cx+','+cz); if(!a) continue;
+        for(const i of a){ if(stamp[i]===qid) continue; stamp[i]=qid; if(cb(list[i])===true) return true; } }
+      return false; } };
+}
+export function colliderIndexFor(list){
+  if(!list) return null;
+  if(list._cidx && list._cidx.count===list.length) return list._cidx;
+  list._cidx=makeColliderIndex(list); return list._cidx;
+}
 // Push a point out of an OBB (expanded by margin). Returns corrected {x,z} or null if clear.
 export function resolvePointOBB(x,z,o,margin=0.4){
   const [ax,az]=obbAxes(o); const dx=x-o.x, dz=z-o.z;

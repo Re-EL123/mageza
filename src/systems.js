@@ -1,5 +1,5 @@
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
-import { shortestPath, seededRandom, dist, resolvePointOBB } from './logic.js';
+import { shortestPath, seededRandom, dist, resolvePointOBB, colliderIndexFor } from './logic.js';
 import { nearestRoadInfo, curvePoints } from './world.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
@@ -111,8 +111,8 @@ export class TrafficCar{
     this.pos.z += Math.cos(this.heading)*this.speed*dt;
     // Buildings are solid for traffic too: resolve the centre out of any OBB entered
     if(this.world.colliders){ const specO=this.mesh.userData.spec; const margin=specO?specO.len*0.3:1.5;
-      for(const c of this.world.colliders){ if(c.circle) continue; const dx=c.x-this.pos.x,dz=c.z-this.pos.z; const bound=Math.hypot(c.hw,c.hd)+margin+1; if(Math.abs(dx)>bound||Math.abs(dz)>bound) continue;
-        const rp=resolvePointOBB(this.pos.x,this.pos.z,c,margin); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.speed*=0.7; break; } } }
+      colliderIndexFor(this.world.colliders).query(this.pos.x,this.pos.z,margin+2,c=>{ if(c.circle) return false;
+        const rp=resolvePointOBB(this.pos.x,this.pos.z,c,margin); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.speed*=0.7; return true; } return false; }); }
     const hAt=this.world.heightAt;
     if(hAt){ const fx=Math.sin(this.heading),fz=Math.cos(this.heading); const hC=hAt(this.pos.x,this.pos.z), hF=hAt(this.pos.x+fx*2.2,this.pos.z+fz*2.2), hB=hAt(this.pos.x-fx*2.2,this.pos.z-fz*2.2);
       this.pos.y=hC; this.mesh.rotation.x=Math.atan2(hF-hB,4.4)*0.8; this.mesh.rotation.z=clamp(-diff*Math.abs(this.speed)*0.004,-0.06,0.06); }
@@ -156,8 +156,8 @@ export class Pedestrian{
       const hop=Math.sin((1-this.startle)*Math.PI)*0.22; this.pos.y=(this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0)+hop;
       animatePerson(this.mesh,t,0.25); this.waitTime=Math.max(this.waitTime,0.3); return; }
     if(this.waitTime>0){ this.waitTime-=dt; animatePerson(this.mesh,t,0.15); return; }
-    // Freeways are no-pedestrian zones: step off the carriageway immediately
-    { const info=nearestRoadInfo(this.world,this.pos.x,this.pos.z);
+    // Freeways are no-pedestrian zones: step off the carriageway immediately (checked at 2.5 Hz)
+    if(t-(this._fwT||0)>0.4){ this._fwT=t; const info=nearestRoadInfo(this.world,this.pos.x,this.pos.z);
       if(info.freeway&&info.dist<13){ const sx=this.pos.x-info.px, sz=this.pos.z-info.pz, sl=Math.hypot(sx,sz)||1;
         this.pos.x+=sx/sl*7*dt; this.pos.z+=sz/sl*7*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
         this.mesh.rotation.y=Math.atan2(sx,sz); this.target=null; animatePerson(this.mesh,t,1); return; } }
@@ -168,8 +168,8 @@ export class Pedestrian{
     this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
     this.mesh.rotation.y=this.heading;
     // Buildings are solid for pedestrians too
-    if(this.world.colliders){ for(const c of this.world.colliders){ if(c.circle) continue; const dx=c.x-this.pos.x,dz=c.z-this.pos.z; const bound=Math.hypot(c.hw,c.hd)+1.5; if(Math.abs(dx)>bound||Math.abs(dz)>bound) continue;
-      const rp=resolvePointOBB(this.pos.x,this.pos.z,c,0.45); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.pos.y=this.world.heightAt?this.world.heightAt(rp.x,rp.z):0; break; } } }
+    if(this.world.colliders){ colliderIndexFor(this.world.colliders).query(this.pos.x,this.pos.z,2.5,c=>{ if(c.circle) return false;
+      const rp=resolvePointOBB(this.pos.x,this.pos.z,c,0.45); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.pos.y=this.world.heightAt?this.world.heightAt(rp.x,rp.z):0; return true; } return false; }); }
     animatePerson(this.mesh,t,1);
   }
 }

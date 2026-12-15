@@ -82,6 +82,19 @@ rank with an oriented collider and inspector entry. OpenCode MCP config is in
 `blendrelay` → `uvx blendrelay-mcp mcp`; keep Blender open with the BlendRelay add-on
 connected (`blendrelay.refresh`) for the agent tools to reach the scene.
 
+## Performance pass (v2.4)
+Profiling (CPU samples in-browser) showed the lag was mostly JS, not the GPU: road/height
+queries rescanned every edge with fresh allocations hundreds of times per frame, and every
+car/pedestrian scanned 2,500+ colliders. Roads and terrain now use a **spatial segment index**
+(exact results, fallback scan only beyond 120 units), colliders use a **grid index**, the player
+makes **one** road query per frame, and pedestrians check freeways at 2.5 Hz. On the render side,
+whole-map instanced layers (trees, lamps, cat's-eye studs) are now **chunked into 700-unit cells**
+so off-view chunks cull properly instead of submitting ~250k triangles every frame; distant
+people/traffic/parked vehicles are visibility-culled, static world matrices are frozen, and an
+**adaptive quality governor** sheds load on slow devices (post-FX → resolution → shadows) with a
+radio-log note. Measured in a software-GL browser: ~5 fps → ~20 fps at full quality, ~43 fps
+after auto-quality, submitted triangles down ~14×.
+
 ## Amateksi culture pass (v2.3)
 The taxi way of life, in systems: fixed routes load at ranks where a **hi-vis queue marshal**
 calls the destination and taxis **wait to fill up** — a full-load departure pays a bonus XP and

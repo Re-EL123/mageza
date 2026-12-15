@@ -1,6 +1,6 @@
 import assert from 'node:assert';
-import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB } from '../src/logic.js';
-import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, PLACES as PL } from '../src/world.js';
+import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
+import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
 import { leftOf } from '../src/systems.js';
 
 // Graph: all named Gauteng places reachable
@@ -54,4 +54,18 @@ for(const [ux,uz] of [[1,0],[0,-1],[0.6,0.8],[-0.8,0.6]]){ const l=leftOf(ux,uz)
   for(const s of g2.sections){ assert(g2.graph[s.entry],'section entry node exists'); assert(g2.edges.some(e=>e.includes(s.placeId)&&e.includes(s.entry)),'section links to its place'); }
   assert(g2.graph['kat7_2_2']&&g2.graph['alexinf_0_0'],'matchbox + informal grid nodes exist');
   const p=shortestPath(g2.graph,g2.edges,'katlehong','germiston'); assert(p.length>=2,'routes unchanged through township spurs'); }
+// Spatial indexes: indexed road query must match brute force; collider index finds only neighbours
+{ const gw=buildGraph(); const brute=(x,z)=>{ let best=1e18;
+    for(const [a,b] of gw.edges){ const pts=curvePoints(gw,a,b);
+      for(let i=0;i<pts.length-1;i++){ const A=pts[i],B=pts[i+1]; const vx=B.x-A.x,vz=B.z-A.z,L2=vx*vx+vz*vz||1;
+        let tt=((x-A.x)*vx+(z-A.z)*vz)/L2; tt=Math.max(0,Math.min(1,tt));
+        const d=Math.hypot(x-(A.x+vx*tt),z-(A.z+vz*tt)); if(d<best) best=d; } }
+    return best; };
+  for(const [x,z] of [[-100,0],[218,-590],[900,1300],[-450,330],[5000,5000],[-620,470]]){
+    const got=nearestRoadInfo(gw,x,z).dist, want=brute(x,z);
+    assert(Math.abs(got-want)<1e-6,`indexed nearestRoadInfo == brute at ${x},${z}: ${got} vs ${want}`); }
+  const cols=[{x:0,z:0,hw:2,hd:2,rot:0},{x:100,z:0,hw:2,hd:2,rot:0},{circle:true,x:5,z:5,r:0.4}];
+  const idx=colliderIndexFor(cols); let seen=0; idx.query(0,0,3,()=>{seen++;return false;});
+  assert.strictEqual(seen,2,'collider index returns only near colliders (box + circle)');
+  seen=0; idx.query(1000,1000,3,()=>{seen++;return false;}); assert.strictEqual(seen,0,'collider index empty far away'); }
 console.log('ALL LOGIC TESTS PASSED');

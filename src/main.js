@@ -5,7 +5,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
 import { buildVehicleMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
-import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB } from './logic.js';
+import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
 
@@ -23,7 +23,7 @@ let playerVehicle=null, playerMesh=null, onFootPerson=null;
 let inVehicle=true, vehicleState={speed:0,steering:0,heading:0,throttle:0,brakeLight:false};
 let keys={}, touch={};
 let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=false,lastMouse={x:0,y:0};
-let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[];
+let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[], parkedMeshes=[];
 let farePasses=[], chatterAt=0, marshalSayAt=0;
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 S.settings.weather='auto'; // weather is always automatic (migrates any old manual save)
@@ -31,6 +31,7 @@ let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
 let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null, dustAcc=0, lightningTimer=0, lightningFlash=0;
 let envTex=null, skyDome=null, skyUniforms=null;
 let composer=null, postfxWanted=false;
+let perfLevel=0, perfFrames=0, perfTime=0, lastPerfNow=0, visTimer=0;
 let shift=null, customDest=null;
 let gpsPath=null,gpsIdx=0,gpsDestId=null;
 let finesCooldown={}, cameraCooldown={};
@@ -472,9 +473,9 @@ function updateObjective(){
 function computeGpsDestTitle(x,z){ const np=nearestPlace(x,z); return 'Find a Taxi Rank — '+np.name; }
 
 // ---------- Fines / Police ----------
-function speedLimitKmh(x,z){
+function speedLimitKmh(x,z,infoIn){
   if(!world) return 80;
-  const info=nearestRoadInfo(world,x,z);
+  const info=infoIn||nearestRoadInfo(world,x,z);
   if(info.freeway) return info.cls[0]==='N'?120:100;              // freeways: N-routes 120, M-freeways 100
   const np=nearestPlace(x,z); const urban=np&&dist({x,z},np)<170;
   if(info.cls.startsWith('R')) return urban?80:100;               // provincial routes
@@ -627,7 +628,7 @@ async function initPostFX(){
   if(composer||!renderer||!scene||!camera) return;
   try{
     const pp = await import('postprocessing');
-    if(!postfxWanted) return; // user dropped to Medium/Low while the CDN loaded
+    if(!postfxWanted||perfLevel>=1) return; // user dropped quality (or auto-quality shed load) while the CDN loaded
     composer = new pp.EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 4 });
     composer.setSize(innerWidth, innerHeight); // pmndrs sizes in CSS px x renderer pixelRatio internally
     composer.addPass(new pp.RenderPass(scene, camera));
@@ -754,7 +755,7 @@ async function buildGame(){
   // Parked NPC taxis at ranks (varied liveries)
   const taxiPalette=[0xffffff,0xf5f5f4,0xe7e5e4,0xfacc15,0xd6d3d1];
   const rankTypes=['quantum','quantum','hiace','nv350','foton','siyaya','supert','zolabudd','sprinter'];
-  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,rankTypes[Math.floor(Math.random()*rankTypes.length)],{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true,envMap:envTex}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); registerVehicleInspector(t,{parked:true}); worldData.colliders.push({x:t.position.x,z:t.position.z,hw:t.userData.spec.wid/2,hd:t.userData.spec.len/2,rot:t.rotation.y}); }
+  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,rankTypes[Math.floor(Math.random()*rankTypes.length)],{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true,envMap:envTex}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); parkedMeshes.push(t); registerVehicleInspector(t,{parked:true}); worldData.colliders.push({x:t.position.x,z:t.position.z,hw:t.userData.spec.wid/2,hd:t.userData.spec.len/2,rot:t.rotation.y}); }
   // Parked street cars in suburbs / near places (off the carriageway)
   { const carTypes=['corolla','polo','golf','hilux','ranger','quantum']; const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0x16a34a,0xfacc15,0x7c3aed];
     let parked=0;
@@ -767,7 +768,7 @@ async function buildGame(){
       const nx=-uz,nz=ux; const off=11+(Math.random()*3);
       const sgn=Math.random()<0.5?-1:1; const px=mx+nx*off*sgn,pz=mz+nz*off*sgn;
       const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true,envMap:envTex});
-      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(sgn>0?Math.PI:0); /* left side faces A->B, right side faces B->A */ scene.add(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
+      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(sgn>0?Math.PI:0); /* left side faces A->B, right side faces B->A */ scene.add(car); parkedMeshes.push(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
   // Pedestrians: walking + rank queues
   for(let i=0;i<44;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
   // Bicycles on local/gravel roads in townships (never freeways)
@@ -889,6 +890,7 @@ async function buildGame(){
     addHitProxy(cam.x,worldData.heightAt(cam.x,cam.z)+4,cam.z,3,8,3,()=>({title:' Speed camera', short:'Limit '+cam.limitKmh+' km/h',
       rows:[['Limit',cam.limitKmh+' km/h'],['Fine','R750 speeding']], note:'Over the limit +12 km/h through the beam triggers the fine.', gpsPlaceId:nearestPlace(cam.x,cam.z).id, focusObj:null})); }
   // Mats? 
+  for(const m of [...rankPeds,...marshals]){ m.updateMatrix(); m.matrixAutoUpdate=false; } // static people: skip per-frame matrix work
   applyGraphicsSetting(); built=true;
   $('loading').classList.add('hidden');
   toast('Welcome to Mageza!  Your Quantum is at the rank. Go to the yellow TAXI RANK and press F to start a shift.');
@@ -1014,11 +1016,11 @@ function surfaceParams(surf){
 }
 function updatePlayer(dt){
   const spec=VEHICLES[S.vehicle];
-  const surf=nearestRoadSurface(world,playerVehicle.position.x,playerVehicle.position.z);
+  const info0=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
+  const surf=info0.dist<11?(info0.surf||'asphalt'):'offroad';
   const sp=surfaceParams(surf);
-  { const info=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
-    if(info.freeway) sp.label=info.cls+' Freeway'; else if(info.cls.startsWith('R')) sp.label=info.cls+' Road'; else if(info.cls.startsWith('M')) sp.label=info.cls+' Metro'; }
-  $('surfaceVal').textContent=sp.label; $('limitVal').textContent='limit '+speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z);
+  { if(info0.freeway) sp.label=info0.cls+' Freeway'; else if(info0.cls.startsWith('R')) sp.label=info0.cls+' Road'; else if(info0.cls.startsWith('M')) sp.label=info0.cls+' Metro'; }
+  $('surfaceVal').textContent=sp.label; $('limitVal').textContent='limit '+speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z,info0);
   if(inVehicle){
     const fwdIn=keyDown('KeyW','ArrowUp'), backIn=keyDown('KeyS','ArrowDown');
     const leftIn=keyDown('KeyA','ArrowLeft'), rightIn=keyDown('KeyD','ArrowRight');
@@ -1113,16 +1115,16 @@ function collideWorld(dt){
     if(vn>impactVn) impactVn=vn;
     hit=true; return share;
   };
-  // Static world: oriented boxes (buildings/canopies) and circles (posts/poles/trunks)
+  // Static world: oriented boxes (buildings/canopies) and circles (posts/poles/trunks), indexed
+  const pob=playerOBB(); const cidx=colliderIndexFor(worldData.colliders);
   for(let iter=0;iter<2;iter++){
     let any=false;
-    for(const c of worldData.colliders){
+    cidx.query(p.x,p.z,10,c=>{
       const dx=c.x-p.x, dz=c.z-p.z;
-      if(c.circle){ if(Math.abs(dx)>6||Math.abs(dz)>6) continue;
-        const mtv=circleOBB(playerOBB(),c.x,c.z,c.r); if(mtv){ registerHit(mtv.nx,mtv.nz,mtv.depth); any=true; break; } }
-      else { const bound=Math.hypot(c.hw,c.hd)+5; if(Math.abs(dx)>bound||Math.abs(dz)>bound) continue;
-        const mtv=satOBB(playerOBB(),c); if(mtv){ registerHit(mtv.nx,mtv.nz,mtv.depth); any=true; break; } }
-    }
+      if(c.circle){ if(Math.abs(dx)>6||Math.abs(dz)>6) return false;
+        const mtv=circleOBB(pob,c.x,c.z,c.r); if(mtv){ pob.x=p.x; pob.z=p.z; registerHit(mtv.nx,mtv.nz,mtv.depth); any=true; return true; } return false; }
+      const bound=(c._bound||0)+5; if(Math.abs(dx)>bound||Math.abs(dz)>bound) return false;
+      const mtv=satOBB(pob,c); if(mtv){ registerHit(mtv.nx,mtv.nz,mtv.depth); pob.x=p.x; pob.z=p.z; any=true; return true; } return false; });
     if(any) continue;
     // Moving traffic: OBB vs OBB with mass-based push + impulse along the contact normal
     const spec=VEHICLES[S.vehicle], pm=vehicleMass(spec);
@@ -1437,6 +1439,9 @@ let lastT=performance.now(), hudTimer=0, autosaveTimer=0, objTimer=0, hoverTimer
 function loop(now){
   requestAnimationFrame(loop);
   const dt=Math.min(0.05,(now-lastT)/1000); lastT=now;
+  { const rdt=lastPerfNow?(now-lastPerfNow)/1000:0.016; lastPerfNow=now; perfFrames++; perfTime+=rdt;
+    if(perfTime>=2.5){ const fps=perfFrames/Math.max(0.001,perfTime); perfFrames=0; perfTime=0; if(fps<40&&built&&perfLevel<3) stepDownQuality(fps); }
+    visTimer-=dt; if(visTimer<=0&&built){ visTimer=0.5; updateVisibilityCulling(); } }
   if(!built||paused){ if(renderer&&scene&&camera&&!paused) renderer.render(scene,camera); return; }
   elapsed+=dt;
   let frameScale=1; if(hitStop>0){ hitStop-=dt; frameScale=0.18; } // micro hit-stop on impacts (juice)
@@ -1516,6 +1521,24 @@ function loop(now){
   }
   else if(composer){ try{ composer.render(); }catch(err){ composer=null; console.warn('composer failed - direct render',err); renderer.render(scene,camera); } }
   else renderer.render(scene,camera);
+}
+function stepDownQuality(fps){
+  perfLevel++;
+  if(perfLevel===1&&composer){ composer=null; postfxWanted=false; logDispatch(`Auto quality: post-processing off (${fps.toFixed(0)} fps)`,'alert'); toast('Performance mode: post-processing off for smoother driving'); return; }
+  if(perfLevel<=3){ const pr=Math.max(1,(renderer.getPixelRatio()||1)-0.3); renderer.setPixelRatio(pr);
+    if(perfLevel===3&&sun){ sun.castShadow=false; toast('Performance mode: shadows off, resolution lowered'); }
+    logDispatch(`Auto quality: resolution x${pr.toFixed(2)} (${fps.toFixed(0)} fps)`,'alert'); }
+}
+function updateVisibilityCulling(){
+  if(!playerVehicle) return; const px=playerVehicle.position.x, pz=playerVehicle.position.z;
+  const vis=(m,range)=>{ if(!m) return; const dx=m.position.x-px, dz=m.position.z-pz; m.visible=(dx*dx+dz*dz)<range*range; };
+  for(const ped of peds) vis(ped.mesh,340);
+  for(const t of traffic) vis(t.mesh,380);
+  for(const m of parkedMeshes) vis(m,380);
+  for(const bk of bikes) vis(bk.mesh,340);
+  for(const rp of rankPeds) vis(rp,300);
+  for(const m of marshals) vis(m,300);
+  if(shift) for(const p of shift.passengers) if(p.state==='waiting'&&p.mesh) vis(p.mesh,420);
 }
 function updateHoverTooltip(){
   const tip=$('entityTooltip');

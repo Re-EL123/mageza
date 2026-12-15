@@ -157,21 +157,50 @@ export function curvePoints(world,fromId,toId){
 }
 
 export function nearestNode(graph,x,z){ let best=null,bd=1e18; for(const n of Object.values(graph)){ const d=(n.x-x)**2+(n.z-z)**2; if(d<bd){bd=d;best=n.id;} } return best; }
+// --- Spatial index over road segments (120-unit cells, segments bucketed by bbox+24). Queries
+// check the 3x3 cells around the point: any segment closer than 120 units is guaranteed to be
+// among them, so results under 120 are exact; farther queries fall back to a flat scan. This
+// replaces per-call curvePoints() scans (the #1 CPU hotspot: hundreds of calls per frame). ---
+const _roadIdxCache=new WeakMap();
+function buildRoadIndex(graph,edges,curves){
+  const segs=[], cell=120, grid=new Map(); const fake={graph,edges,curves};
+  for(const [a,b] of edges){ const pts=curves?curvePoints(fake,a,b):[graph[a],graph[b]]; if(!pts) continue;
+    const ek=[a,b].sort().join('|');
+    for(let i=0;i<pts.length-1;i++){ const A=pts[i],B=pts[i+1]; if(!A||!B) continue;
+      const si=segs.length; segs.push({ax:A.x,az:A.z,bx:B.x,bz:B.z,a,b,ek});
+      const x0=Math.floor((Math.min(A.x,B.x)-24)/cell), x1=Math.floor((Math.max(A.x,B.x)+24)/cell);
+      const z0=Math.floor((Math.min(A.z,B.z)-24)/cell), z1=Math.floor((Math.max(A.z,B.z)+24)/cell);
+      for(let cx=x0;cx<=x1;cx++) for(let cz=z0;cz<=z1;cz++){ const k=cx+','+cz; let arr=grid.get(k); if(!arr){arr=[];grid.set(k,arr);} arr.push(si); } } }
+  return {segs,grid,cell,stamp:new Int32Array(segs.length),qid:0};
+}
+function roadIndexFor(keyObj,graph,edges,curves){
+  let ix=_roadIdxCache.get(keyObj);
+  if(!ix){ ix=buildRoadIndex(graph,edges,curves); _roadIdxCache.set(keyObj,ix); }
+  return ix;
+}
+function nearestSeg(ix,x,z,fullScanIfFar){
+  let best=1e18,bs=null,bpx=0,bpz=0;
+  const consider=s=>{ const vx=s.bx-s.ax,vz=s.bz-s.az,L2=vx*vx+vz*vz||1; let t=((x-s.ax)*vx+(z-s.az)*vz)/L2; t=t<0?0:t>1?1:t;
+    const px=s.ax+vx*t,pz=s.az+vz*t,dx=x-px,dz=z-pz,d=dx*dx+dz*dz; if(d<best){best=d;bs=s;bpx=px;bpz=pz;} };
+  ix.qid++; if(ix.qid>=2**30){ ix.stamp.fill(0); ix.qid=1; }
+  const cx=Math.floor(x/ix.cell), cz=Math.floor(z/ix.cell);
+  for(let gx=cx-1;gx<=cx+1;gx++) for(let gz=cz-1;gz<=cz+1;gz++){ const arr=ix.grid.get(gx+','+gz); if(!arr) continue;
+    for(const si of arr){ if(ix.stamp[si]===ix.qid) continue; ix.stamp[si]=ix.qid; consider(ix.segs[si]); } }
+  if(fullScanIfFar&&best>=120*120){ for(const s of ix.segs) consider(s); }
+  return {bs,best,bpx,bpz};
+}
 export function nearestRoadSurface(world,x,z){
   const info=nearestRoadInfo(world,x,z);
   return info.dist<11 ? (info.surf||'asphalt') : 'offroad';
 }
 export function distToSegment(px,pz,a,b){ const vx=b.x-a.x,vz=b.z-a.z,L2=vx*vx+vz*vz||1; let t=((px-a.x)*vx+(pz-a.z)*vz)/L2; t=Math.max(0,Math.min(1,t)); return Math.hypot(px-(a.x+vx*t),pz-(a.z+vz*t)); }
-// Full road info at a point: surface, SA route class, freeway flag, closest point + normal (over curved alignments).
+// Full road info at a point: surface, SA route class, freeway flag, closest point + normal (over curved alignments). Indexed.
 export function nearestRoadInfo(world,x,z){
-  let best=1e18,out=null;
-  for(const [a,b] of world.edges){
-    const pts=curvePoints(world,a,b); const key=[a,b].sort().join('|'); const m=world.meta?.[key]||{};
-    for(let i=0;i<pts.length-1;i++){ const A=pts[i],B=pts[i+1];
-      const vx=B.x-A.x,vz=B.z-A.z,L2=vx*vx+vz*vz||1; let t=((x-A.x)*vx+(z-A.z)*vz)/L2; t=Math.max(0,Math.min(1,t));
-      const px=A.x+vx*t,pz=A.z+vz*t,dx=x-px,dz=z-pz,d=dx*dx+dz*dz;
-      if(d<best){ best=d; const il=1/Math.sqrt(L2); out={dist:Math.sqrt(d),surf:world.surface[key]||'main',cls:m.cls||'local',freeway:!!m.freeway,name:m.name||'',px,pz,nx:-(vz*il),nz:(vx*il),a,b}; } } }
-  return out||{dist:1e9,surf:'offroad',cls:'local',freeway:false,name:'',px:x,pz:z,nx:0,nz:1};
+  const ix=roadIndexFor(world,world.graph,world.edges,world.curves);
+  const r=nearestSeg(ix,x,z,true); const s=r.bs;
+  if(!s) return {dist:1e9,surf:'offroad',cls:'local',freeway:false,name:'',px:x,pz:z,nx:0,nz:1};
+  const vx=s.bx-s.ax,vz=s.bz-s.az,il=1/Math.sqrt(vx*vx+vz*vz||1); const m=world.meta?.[s.ek]||{};
+  return {dist:Math.sqrt(r.best),surf:world.surface[s.ek]||'main',cls:m.cls||'local',freeway:!!m.freeway,name:m.name||'',px:r.bpx,pz:r.bpz,nx:-(vz*il),nz:(vx*il),a:s.a,b:s.b};
 }
 
 // --- Topography: Highveld rolling terrain + Magaliesberg ridge north of Pretoria ---
@@ -194,12 +223,11 @@ function smoothstep(a,b,v){ const t=Math.max(0,Math.min(1,(v-a)/(b-a))); return 
 // Height flattened near roads (cuttings/embankments) and damped inside town centres.
 export function flattenedHeight(x,z,graph,edges,curves){
   let h=rawTerrainHeight(x,z);
-  let dMin=1e9;
-  const fakeWorld={graph,edges,curves};
-  for(const [a,b] of edges){ const pts=curves?curvePoints(fakeWorld,a,b):null;
-    if(pts){ for(let i=0;i<pts.length-1;i++){ const d=distToSegment(x,z,pts[i],pts[i+1]); if(d<dMin)dMin=d; } }
-    else { const A=graph[a],B=graph[b]; if(A&&B) dMin=Math.min(dMin,distToSegment(x,z,A,B)); }
-    if(dMin<14) break; }
+  // Indexed nearest-road distance, capped: smoothstep(16,100,d) is saturated at 1 for d>=100,
+  // and any road within 120 units is guaranteed found in the 3x3 cells, so the cap is exact.
+  const ix=roadIndexFor(curves||edges,graph,edges,curves);
+  const r=nearestSeg(ix,x,z,false);
+  let dMin=r.bs?Math.sqrt(r.best):200; if(dMin>=120) dMin=200;
   h *= smoothstep(16,100,dMin);
   let dPlace=1e9; for(const p of Object.values(PLACES)){ const d=dist(p,{x,z}); if(d<dPlace)dPlace=d; }
   h *= 0.3+0.7*smoothstep(120,330,dPlace);
@@ -351,9 +379,12 @@ export function buildWorld(THREE, scene){
         for(let dd=d0;dd<dl;dd+=20){ const tt=dd/dl; const cx=P0.x+(P1.x-P0.x)*tt, cz=P0.z+(P1.z-P0.z)*tt;
           studPts.push({x:cx+nx*1.35,z:cz+nz*1.35}); studPts.push({x:cx-nx*1.35,z:cz-nz*1.35}); }
         cum+=dl; } }
-    const studMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(0.09,6,5),new THREE.MeshBasicMaterial({color:0xdfe9f5}),Math.max(1,studPts.length));
-    studMesh.count=studPts.length; studPts.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.31,pt.z); dummyI.scale.set(1,0.6,1); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); studMesh.setMatrixAt(i,dummyI.matrix); });
-    scene.add(studMesh); }
+    const studGeo=new THREE.SphereGeometry(0.09,6,5), studMat=new THREE.MeshBasicMaterial({color:0xdfe9f5});
+    const studChunks=new Map();
+    for(const pt of studPts){ const k=Math.floor(pt.x/700)+','+Math.floor(pt.z/700); if(!studChunks.has(k)) studChunks.set(k,[]); studChunks.get(k).push(pt); }
+    for(const list of studChunks.values()){ const studMesh=new THREE.InstancedMesh(studGeo,studMat,list.length);
+      list.forEach((pt,i)=>{ dummyI.position.set(pt.x,heightAt(pt.x,pt.z)+0.31,pt.z); dummyI.scale.set(1,0.6,1); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); studMesh.setMatrixAt(i,dummyI.matrix); });
+      scene.add(studMesh); } }
   worldBits.potholes=[];
   { const potPts=[];
     for(const [a,b] of edges){ const ek=[a,b].sort().join('|'); const em=meta[ek]||{}; if(em.freeway) continue;
@@ -408,7 +439,8 @@ export function buildWorld(THREE, scene){
   const addColliders=(x,z,w,d,rot=0)=>colliders.push({x,z,hw:w/2,hd:d/2,rot});
   const addCircleCollider=(x,z,r)=>colliders.push({circle:true,x,z,r});
   const dummy=new THREE.Object3D();
-  function roadDistC(x,z){ let m=1e9; for(const [a,b] of edges){ const pts=curvePoints(world,a,b); for(let i=0;i<pts.length-1;i++) m=Math.min(m,distToSegment(x,z,pts[i],pts[i+1])); } return m; }
+  const _roadIx=roadIndexFor(world,graph,edges,curves);
+  function roadDistC(x,z){ const r=nearestSeg(_roadIx,x,z,true); return r.bs?Math.sqrt(r.best):1e9; }
   function scatter(count, placer){
     const items=[]; let guard=0;
     while(items.length<count && guard<count*30){ guard++;
@@ -540,16 +572,21 @@ export function buildWorld(THREE, scene){
       const m=new THREE.Mesh(new THREE.PlaneGeometry(mw,mh),new THREE.MeshStandardMaterial({map:muralTex[i%6],roughness:0.92}));
       m.position.set(b.x+dirx*(b.d/2+0.16), b.gy+b.h*0.44, b.z+dirz*(b.d/2+0.16)); m.rotation.y=b.rot; scene.add(m); worldBits.signs.push(m); } }
 
-  // Trees (instanced trunk+canopy merged via two instanced meshes)
+  // Trees (instanced trunk+canopy, chunked into 700-unit cells so off-view chunks cull properly)
   const trees=scatter(700,()=>({x:-1400+rnd()*3000,z:-1300+rnd()*3100,clear:14}));
-  const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22,0.42,3.6,6),new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}),trees.length);
-  const canopy=new THREE.InstancedMesh(new THREE.SphereGeometry(2.5,8,6),new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1}),trees.length*3);
+  const trunkGeo=new THREE.CylinderGeometry(0.22,0.42,3.6,6), trunkMat=new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1});
+  const canopyGeo=new THREE.SphereGeometry(2.5,8,6), canopyMat=new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1});
   const canopyCols=[0x4a7038,0x5d8a44,0x6b7f3a,0x3f612f,0x71863c];
-  trees.forEach((t,i)=>{ addCircleCollider(t.x,t.z,0.4); const gy=heightAt(t.x,t.z); dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x,gy+1.8,t.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); trunk.setMatrixAt(i,dummy.matrix);
-    const s=0.75+rnd()*0.85;
-    const blobs=[[0,4.7,0,1],[1.5,4.0,0.6,0.72],[-1.4,4.15,-0.55,0.78]];
-    blobs.forEach(([ox,oy,oz,bs],bi)=>{ dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x+ox*s,gy+oy*s,t.z+oz*s); dummy.scale.set(s*bs,s*bs*0.82,s*bs); dummy.updateMatrix(); canopy.setMatrixAt(i*3+bi,dummy.matrix); canopy.setColorAt(i*3+bi,new THREE.Color(canopyCols[Math.floor(rnd()*canopyCols.length)])); }); });
-  canopy.castShadow=true; scene.add(trunk,canopy);
+  const treeChunks=new Map();
+  for(const t of trees){ addCircleCollider(t.x,t.z,0.4); const k=Math.floor(t.x/700)+','+Math.floor(t.z/700); if(!treeChunks.has(k)) treeChunks.set(k,[]); treeChunks.get(k).push(t); }
+  for(const list of treeChunks.values()){
+    const trunk=new THREE.InstancedMesh(trunkGeo,trunkMat,list.length);
+    const canopy=new THREE.InstancedMesh(canopyGeo,canopyMat,list.length*3);
+    list.forEach((t,i)=>{ const gy=heightAt(t.x,t.z); dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x,gy+1.8,t.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); trunk.setMatrixAt(i,dummy.matrix);
+      const s=0.75+rnd()*0.85;
+      const blobs=[[0,4.7,0,1],[1.5,4.0,0.6,0.72],[-1.4,4.15,-0.55,0.78]];
+      blobs.forEach(([ox,oy,oz,bs],bi)=>{ dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x+ox*s,gy+oy*s,t.z+oz*s); dummy.scale.set(s*bs,s*bs*0.82,s*bs); dummy.updateMatrix(); canopy.setMatrixAt(i*3+bi,dummy.matrix); canopy.setColorAt(i*3+bi,new THREE.Color(canopyCols[Math.floor(rnd()*canopyCols.length)])); }); });
+    canopy.castShadow=true; scene.add(trunk,canopy); }
 
   // Streetlights along roads (instanced poles + lamp heads emissive at night)
   const lampPts=[];
@@ -562,16 +599,22 @@ export function buildWorld(THREE, scene){
       while(d<dl){ const tt=d/dl, bx=P0.x+(P1.x-P0.x)*tt, bz=P0.z+(P1.z-P0.z)*tt, side=lampSide;
         lampPts.push({x:bx+nx*side*(hw+1.6),z:bz+nz*side*(hw+1.6),dx:-nx*side,dz:-nz*side}); lampSide*=-1; nextAt+=85; d=nextAt-acc; }
       acc+=dl; } }
-  const poleMesh=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12,0.18,6,5),new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5}),lampPts.length);
+  const poleGeo=new THREE.CylinderGeometry(0.12,0.18,6,5), steelLampMat=new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5});
   const armGeo=new THREE.BoxGeometry(3.4,0.12,0.12); armGeo.translate(1.7,0,0);
-  const armMesh=new THREE.InstancedMesh(armGeo,new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5}),lampPts.length);
   const lampMat=new THREE.MeshStandardMaterial({color:0xffd98a,emissive:0x000000});
-  const lampMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(0.42,8,6),lampMat,lampPts.length);
-  lampPts.forEach((p,i)=>{ addCircleCollider(p.x,p.z,0.35); const gy=heightAt(p.x,p.z); const ry=Math.atan2(-p.dz,p.dx);
-    dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.position.set(p.x,gy+3,p.z); dummy.updateMatrix(); poleMesh.setMatrixAt(i,dummy.matrix);
-    dummy.rotation.set(0,ry,0); dummy.position.set(p.x,gy+5.95,p.z); dummy.updateMatrix(); armMesh.setMatrixAt(i,dummy.matrix);
-    dummy.position.set(p.x+p.dx*3.3,gy+5.9,p.z+p.dz*3.3); dummy.updateMatrix(); lampMesh.setMatrixAt(i,dummy.matrix); });
-  scene.add(poleMesh,armMesh,lampMesh); worldBits.lampMaterial=lampMat;
+  const lampGeoHead=new THREE.SphereGeometry(0.42,8,6);
+  const lampChunks=new Map();
+  for(const p of lampPts){ addCircleCollider(p.x,p.z,0.35); const k=Math.floor(p.x/700)+','+Math.floor(p.z/700); if(!lampChunks.has(k)) lampChunks.set(k,[]); lampChunks.get(k).push(p); }
+  for(const list of lampChunks.values()){
+    const poleMesh=new THREE.InstancedMesh(poleGeo,steelLampMat,list.length);
+    const armMesh=new THREE.InstancedMesh(armGeo,steelLampMat,list.length);
+    const lampMesh=new THREE.InstancedMesh(lampGeoHead,lampMat,list.length);
+    list.forEach((p,i)=>{ const gy=heightAt(p.x,p.z); const ry=Math.atan2(-p.dz,p.dx);
+      dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.position.set(p.x,gy+3,p.z); dummy.updateMatrix(); poleMesh.setMatrixAt(i,dummy.matrix);
+      dummy.rotation.set(0,ry,0); dummy.position.set(p.x,gy+5.95,p.z); dummy.updateMatrix(); armMesh.setMatrixAt(i,dummy.matrix);
+      dummy.position.set(p.x+p.dx*3.3,gy+5.9,p.z+p.dz*3.3); dummy.updateMatrix(); lampMesh.setMatrixAt(i,dummy.matrix); });
+    scene.add(poleMesh,armMesh,lampMesh); }
+  worldBits.lampMaterial=lampMat;
 
   // Sign placement: keep signs OFF the carriageway, on physical posts with colliders.
   const steelMat=new THREE.MeshStandardMaterial({color:0x6b7280,roughness:0.55,metalness:0.55});
@@ -808,7 +851,8 @@ export function buildWorld(THREE, scene){
   // Roadblock cones on Joburg→Pretoria highway
   worldBits.roadblock={x:-30,z:-300};
   for(let i=0;i<8;i++){ const cone=new THREE.Mesh(new THREE.ConeGeometry(0.55,1.3,8),new THREE.MeshStandardMaterial({color:0xf97316})); cone.position.set(worldBits.roadblock.x-7+i*2,heightAt(worldBits.roadblock.x-7+i*2,worldBits.roadblock.z)+0.65,worldBits.roadblock.z); scene.add(cone); }
-  scene.traverse(o=>{ if(o.isInstancedMesh) o.frustumCulled=false; }); // instanced world layers span the whole map: always draw
+  scene.traverse(o=>{ if(o.isInstancedMesh){ o.computeBoundingSphere(); o.frustumCulled=true; } }); // exact counts now: real bounds mean real culling (was: disappearing at origin)
+  scene.traverse(o=>{ if(o.isMesh&&!o.isInstancedMesh){ o.updateMatrix(); o.matrixAutoUpdate=false; } }); // static world furniture: freeze local matrices
   world.colliders=colliders;
   return {world,...worldBits};
 }
