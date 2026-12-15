@@ -82,6 +82,16 @@ rank with an oriented collider and inspector entry. OpenCode MCP config is in
 `blendrelay` → `uvx blendrelay-mcp mcp`; keep Blender open with the BlendRelay add-on
 connected (`blendrelay.refresh`) for the agent tools to reach the scene.
 
+## Quantum accuracy pass (v2.0)
+The hero Quantum was rebuilt in Blender (via BlendRelay MCP) from photographic references
+(CC0/Wikimedia HiAce imagery; the linked Meshy/Sketchfab/3dmodels pages were bot-walled, so
+no third-party model files were used or redistributed): true **wheel-arch cutouts** in the
+body profile, longer H200-style hood, swept headlight housings with DRL strips and fog-lamp
+pods, chrome grille bar + badge, black A-pillar wedges, window frames, door/sliding-rail
+panel gaps, body crease line, tailgate outline, roof marker lights, shark-fin aerial, rim
+lug holes, mudflaps, fuel flap and a lit instrument cluster. `assets-src/build_quantum.py`
+is the regenerating script; the Cycles render is the menu artwork.
+
 ## Hero fleet (v1.9)
 More Blender/BlendRelay modelling (`assets-src/build_fleet.py` → `assets-src/fleet.blend`):
 a hero **sedan**, hero **bakkie** (bullbar, bed liner, tailgate lettering) and hero

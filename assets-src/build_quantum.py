@@ -97,8 +97,13 @@ def text_obj(body, loc, size, material, rot=(0,0,0), coll=None, extrude=0.012):
 
 # ================= HERO QUANTUM (forward = +X, up = +Z, right side = -Y) =================
 # Body from side profile, extruded across width, bevelled
-profile = [(2.45,0.35),(2.78,0.62),(2.80,1.05),(2.50,1.28),(1.78,2.20),(1.40,2.42),
-           (-2.15,2.45),(-2.62,2.28),(-2.80,1.15),(-2.72,0.50),(-2.45,0.34),(2.20,0.33)]
+profile = [(2.82,0.60),(2.84,0.98),(2.55,1.24),(1.85,2.18),(1.42,2.42),
+           (-2.15,2.45),(-2.62,2.28),(-2.80,1.15),(-2.72,0.50),(-2.45,0.34)]
+for _cx in (-1.85, 1.85):
+    for _k in range(7):
+        _a = math.pi * (1 - _k/6)
+        profile.append((_cx + 0.52*math.cos(_a), 0.40 + 0.52*math.sin(_a)))
+    profile.append((_cx + 0.66, 0.34))
 W2 = 0.93
 verts = [(x,-W2,z) for x,z in profile] + [(x,W2,z) for x,z in profile]
 n = len(profile)
@@ -267,6 +272,54 @@ bpy.context.scene.render.engine = 'CYCLES'
 bpy.context.scene.cycles.samples = 64
 bpy.context.scene.render.resolution_x = 1280; bpy.context.scene.render.resolution_y = 720
 bpy.context.scene.render.filepath = "/home/akani/mageza/assets/hero-rank.png"
+
+# ---- v2 accuracy details (from H200 HiAce/Quantum references) ----
+# window frames (dark border behind each side glass)
+for s in (-1,1):
+    for wx in (1.55,0.45,-0.65,-1.75):
+        box(f"WinFrame_{s}_{wx}", (wx, s*0.955, 1.7), (1.14,0.04,0.72), DARK, bevel=0.04, coll=hero)
+    # body-side crease line + sliding-door rail (rear half)
+    box(f"Crease_{s}", (-0.2, s*0.985, 1.32), (4.6,0.03,0.045), DARK, coll=hero)
+    box(f"SlideRail_{s}", (-1.15, s*0.985, 1.58), (2.7,0.03,0.06), DARK, coll=hero)
+    # front door outline
+    box(f"DoorSeamV_{s}", (1.08, s*0.985, 1.3), (0.045,0.03,1.45), DARK, coll=hero)
+    box(f"DoorHandle_{s}", (0.92, s*0.995, 1.42), (0.22,0.04,0.05), CHROME, coll=hero)
+    box(f"SlideHandle_{s}", (0.28, s*0.995, 1.42), (0.2,0.04,0.05), CHROME, coll=hero)
+    # A-pillar black wedge along windshield edge
+    tube(f"APillar_{s}", (2.5,s*0.9,1.3), (1.9,s*0.9,2.15), 0.05, DARK, hero)
+    # bonnet seams
+    box(f"BonnetSeam_{s}", (2.28, s*0.62, 1.3), (0.85,0.035,0.04), DARK, rot=(0,-0.18,0), coll=hero)
+    # fog lamp pods in bumper corners
+    box(f"FogPod_{s}", (2.82, s*0.82, 0.62), (0.12,0.3,0.52), DARK, bevel=0.04, coll=hero)
+    cyl(f"FogLens_{s}", (2.89, s*0.82, 0.52), 0.085, 0.06, LENS_W, rot=(0,math.pi/2,0), coll=hero)
+    # swept headlight DRL strip
+    box(f"DRL_{s}", (2.83, s*0.68, 1.14), (0.05,0.5,0.05), LENS_W, rot=(0,0,0.18*s), coll=hero)
+    # mudflaps behind rear wheels
+    box(f"Mudflap_{s}", (-2.42, s*0.92, 0.32), (0.06,0.34,0.42), DARK, coll=hero)
+# chrome grille bar + badge
+box("GrilleBar", (2.86,0,1.14), (0.06,1.5,0.18), CHROME, bevel=0.02, coll=hero)
+cyl("Badge", (2.9,0,1.14), 0.09, 0.05, CHROME, rot=(0,math.pi/2,0), coll=hero)
+# tailgate outline + taller rear clusters extra segments
+for s in (-1,1):
+    box(f"TailgateSeamV_{s}", (-2.84, s*0.82, 1.35), (0.03,0.045,1.7), DARK, coll=hero)
+box("TailgateSeamT", (-2.84,0,2.2), (0.03,1.64,0.045), DARK, coll=hero)
+box("TailgateSeamB", (-2.84,0,0.55), (0.03,1.64,0.045), DARK, coll=hero)
+# fuel flap (right side, -Y)
+cyl("FuelFlap", (-2.2,-0.99,1.15), 0.11, 0.04, DARK, rot=(math.pi/2,0,0), coll=hero)
+# roof marker lights + shark fin antenna
+for my in (-0.5,0,0.5):
+    box(f"RoofMarker_{my}", (2.15,my,2.42), (0.12,0.16,0.06), LENS_A, coll=hero)
+bpy.ops.mesh.primitive_cone_add(radius1=0.09, depth=0.3, location=(0.9,0,2.52), rotation=(0,0,0))
+fin = bpy.context.active_object; fin.name="SharkFin"; fin.scale=(1.6,0.45,1.0); fin.data.materials.append(PAINT); put(fin, hero)
+# instrument cluster glow dots on dash (RHD side)
+for ci,cy in enumerate((-0.58,-0.45,-0.32)):
+    cyl(f"Cluster_{ci}", (2.02,cy,1.32), 0.045, 0.03, AMBER_T, rot=(0,math.pi/2,0), coll=hero)
+# rim lug holes (dark dots on outer rim faces)
+for (wx,wy) in [(1.85,-1.0),(1.85,1.0),(-1.85,-1.0),(-1.85,1.0)]:
+    sgn = 1 if wy>0 else -1
+    for k in range(4):
+        a = k*math.pi/2 + 0.4
+        cyl(f"Lug_{wx}_{wy}_{k}", (wx+math.sin(a)*0.11, wy+sgn*0.13, 0.4+math.cos(a)*0.11), 0.032, 0.05, DARK, rot=(math.pi/2,0,0), coll=hero)
 
 # Convert text objects to meshes so glTF export keeps lettering
 for o in list(bpy.data.objects):
