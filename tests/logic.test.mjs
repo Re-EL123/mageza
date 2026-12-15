@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
-import { leftOf } from '../src/systems.js';
+import { leftOf, threatAt } from '../src/systems.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges}=buildGraph();
@@ -68,4 +68,11 @@ for(const [ux,uz] of [[1,0],[0,-1],[0.6,0.8],[-0.8,0.6]]){ const l=leftOf(ux,uz)
   const idx=colliderIndexFor(cols); let seen=0; idx.query(0,0,3,()=>{seen++;return false;});
   assert.strictEqual(seen,2,'collider index returns only near colliders (box + circle)');
   seen=0; idx.query(1000,1000,3,()=>{seen++;return false;}); assert.strictEqual(seen,0,'collider index empty far away'); }
+// Awareness threat prediction: swept path vs point
+{ const east=[{x:0,z:0,vx:10,vz:0}];
+  assert(threatAt(east,15,1,1.3,3),'vehicle path passes through point -> threat');
+  assert.strictEqual(threatAt(east,15,9,1.3,3),null,'vehicle passes 9u away -> no threat');
+  assert.strictEqual(threatAt(east,-20,0,1.3,3),null,'vehicle moving away -> no threat');
+  const selfRef={}; const withSelf=[{x:15,z:1,vx:0,vz:0,ref:selfRef},{x:0,z:0,vx:10,vz:0}];
+  assert.strictEqual(threatAt(withSelf,15,1,1.3,3,selfRef)?.v?.vx,10,'skip excludes own entry'); }
 console.log('ALL LOGIC TESTS PASSED');

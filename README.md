@@ -82,6 +82,18 @@ rank with an oriented collider and inspector entry. OpenCode MCP config is in
 `blendrelay` → `uvx blendrelay-mcp mcp`; keep Blender open with the BlendRelay add-on
 connected (`blendrelay.refresh`) for the agent tools to reach the scene.
 
+## Busy streets & aware NPCs (v2.5)
+Streets are busier: traffic defaults to **36 vehicles** (slider to 60) spawned near the player
+and near places instead of random veld nodes, **64 walkers**, 10 township cyclists, 6-strong
+rank queues, and 17+ ambient commuters at roadside stops with route hand-sign boards, arms
+raised, who turn to face an approaching taxi. Drivers are aware: they keep a **following gap**
+(scaled with speed, predicted player position), **give way at junctions** to crossing traffic
+that will arrive first, brake for **pedestrians in the lane** and ease for cyclists, **overtake
+on the right** only when the oncoming lane is verifiably clear, roll to stop lines at reds, and
+give a short hoot when blocked. Pedestrians and cyclists watch vehicle paths (`threatAt` swept-
+path prediction): pedestrians step clear of an approaching vehicle's line, cyclists ease off.
+Waiting shift passengers face their incoming taxi and shuffle to the kerb as it approaches.
+
 ## Performance pass (v2.4)
 Profiling (CPU samples in-browser) showed the lag was mostly JS, not the GPU: road/height
 queries rescanned every edge with fresh allocations hundreds of times per frame, and every

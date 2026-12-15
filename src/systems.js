@@ -61,11 +61,21 @@ export function animatePerson(g,t,speedFactor=1){
   u.legL.rotation.x=s; u.legR.rotation.x=-s; u.armL.rotation.x=-s*0.7; u.armR.rotation.x=s*0.7;
 }
 
+// Earliest vehicle whose swept path comes within minD of (x,z) within lookT seconds.
+// list entries: {x,z,vx,vz,ref?}; skip = own entry to ignore (bicycles are in the list too).
+export function threatAt(list,x,z,lookT=1.3,minD=3,skip=null){
+  let worst=null;
+  for(const v of list||[]){ if(skip&&v.ref===skip) continue; const sp2=v.vx*v.vx+v.vz*v.vz; if(sp2<1) continue;
+    const rx=x-v.x, rz=z-v.z; let tt=(rx*v.vx+rz*v.vz)/sp2; tt=tt<0?0:tt>lookT?lookT:tt; // time of closest approach in [0,lookT]
+    const cxp=v.x+v.vx*tt, czp=v.z+v.vz*tt; const d=Math.hypot(x-cxp,z-czp);
+    if(d<minD&&(!worst||tt<worst.tt)) worst={tt,d,v}; }
+  return worst;
+}
 export class TrafficCar{
   constructor(THREE,world,scene,typeId,color){
     this.mesh=buildVehicleMesh(THREE,typeId,{color,plain:true,envMap:world.envMap||null}); scene.add(this.mesh);
     this.world=world; this.speed=0; this.heading=0; this.pos=this.mesh.position;
-    this.path=[]; this.pathIdx=0; this.cruise=11+Math.random()*10; this.wait=0;
+    this.path=[]; this.pathIdx=0; this.cruise=11+Math.random()*10; this.wait=0; this.laneOff=3.2; this._overtaking=false; this._overtakeT=0; this._blockedT=0;
     this.key=Math.random();
   }
   setPos(x,z){ this.pos.set(x,0,z); }
@@ -82,30 +92,76 @@ export class TrafficCar{
     if(!this.wp||!this.wp.length) this.wp=[targetNode];
     const wp0=this.wp[0];
     const dNode=Math.hypot(targetNode.x-this.pos.x,targetNode.z-this.pos.z);
-    // Left-lane offset (South Africa drives on the left)
+    // Left-lane travel (South Africa drives on the left) with an awareness layer on top
     const dx=wp0.x-this.pos.x, dz=wp0.z-this.pos.z, d=Math.hypot(dx,dz)||1;
-    const ux=dx/d, uz=dz/d; const lft=leftOf(ux,uz), lx=lft.x, lz=lft.z; // LEFT lane (South Africa drives on the left)
-    const tx=wp0.x+lx*3.2, tz=wp0.z+lz*3.2;
-    const desired=Math.atan2(tx-this.pos.x, tz-this.pos.z); // heading where forward = -Z when rotation 0: we use rotation.y = atan2(dx,dz)+PI offset in mesh placement
-    let diff=normAngle(desired - this.heading);
+    const ux=dx/d, uz=dz/d; const lft=leftOf(ux,uz), lx=lft.x, lz=lft.z;
     // Cruise by road class: freeways faster (N-routes fastest), gravel slower
     const ekey=[this.path[this.pathIdx-1],this.path[this.pathIdx]].sort().join('|'); const em=this.world.meta?.[ekey];
     let cruiseEff=this.cruise;
     if(em?.freeway) cruiseEff=Math.min(36,this.cruise*(em.cls[0]==='N'?1.55:1.3));
     else if(em?.cls==='gravel'||this.world.surface?.[ekey]==='gravel') cruiseEff=this.cruise*0.55;
-    // Red light stop: if approaching a signalised node within 16u and red for this phase
     let targetSpeed=cruiseEff;
-    // React to the player's horn: brake, and occasionally honk back
+    // Signalised junction: roll to the stop line on red, ease off on amber
+    const tl=ctx.trafficLights?.find(t=>t.nodeId===this.path[this.pathIdx]);
+    if(tl && dNode<24){ const st=lightState(tl,ctx.time);
+      if(st==='red'){ targetSpeed=Math.min(targetSpeed,Math.max(0,(dNode-9)*1.1)); if(dNode<11) targetSpeed=0; }
+      else if(st==='amber') targetSpeed=Math.min(targetSpeed,8); }
+    // --- Perception: other drivers, the player (predicted), pedestrians and cyclists ---
+    const fx0=Math.sin(this.heading), fz0=Math.cos(this.heading);
+    const lookahead=10+this.speed*0.55;
+    let slowAhead=null;
+    for(const o of ctx.others||[]){ if(o===this||!o.pos) continue;
+      const rx=o.pos.x-this.pos.x, rz=o.pos.z-this.pos.z;
+      const ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
+      const ofx=Math.sin(o.heading||0), ofz=Math.cos(o.heading||0); const dot=fx0*ofx+fz0*ofz;
+      const oSpeed=o.speed||0;
+      if(dot>0.4&&ahead>0&&ahead<lookahead&&Math.abs(side)<2.8){ // same lane, same direction: keep a gap
+        if(!slowAhead||ahead<slowAhead.ahead) slowAhead={ahead,speed:oSpeed,side};
+        const gap=4+this.speed*0.35;
+        if(ahead<3.2) targetSpeed=0;
+        else if(ahead<gap) targetSpeed=Math.min(targetSpeed,oSpeed*0.95);
+        else targetSpeed=Math.min(targetSpeed,oSpeed+Math.max(0,ahead-gap)*1.1); }
+      if(dNode<36&&Math.abs(dot)<0.9){ const od=Math.hypot(targetNode.x-o.pos.x,targetNode.z-o.pos.z); // crossing traffic at the junction: give way if they'll arrive first
+        if(od<22&&od<dNode-2&&oSpeed>0.5){ targetSpeed=Math.min(targetSpeed,Math.max(0,(dNode-10)*0.9)); if(dNode<12) targetSpeed=0; } }
+      if(dot<-0.5&&ahead>0&&ahead<lookahead+8&&side>-3.2&&side<2.8){ // oncoming in my lane of road (turning/wrong side): ease off
+        targetSpeed=Math.min(targetSpeed,Math.max(0,oSpeed*0.6)); if(ahead<7) targetSpeed=0; } }
+    if(ctx.playerPos){ const pvx=ctx.playerVel?.x||0, pvz=ctx.playerVel?.z||0;
+      const rx=(ctx.playerPos.x+pvx*0.6)-this.pos.x, rz=(ctx.playerPos.z+pvz*0.6)-this.pos.z; // predicted 0.6 s ahead
+      const ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz, pSpeed=Math.hypot(pvx,pvz);
+      if(ahead>0&&ahead<lookahead+2&&Math.abs(side)<3){ if(ahead<4) targetSpeed=0; else targetSpeed=Math.min(targetSpeed,pSpeed+Math.max(0,ahead-5)*0.9); }
+      if(dNode<30){ const pd=Math.hypot(targetNode.x-ctx.playerPos.x,targetNode.z-ctx.playerPos.z);
+        if(pd<18&&pd<dNode-2) targetSpeed=Math.min(targetSpeed,Math.max(0,(dNode-10)*0.9)); } }
+    for(const u of ctx.roadUsers||[]){ const rx=u.x-this.pos.x, rz=u.z-this.pos.z;
+      const ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
+      if(ahead>0&&ahead<13&&Math.abs(side)<2.6){
+        if(u.kind==='bike'){ const bSpeed=Math.hypot(u.vx,u.vz); if(ahead<4) targetSpeed=Math.min(targetSpeed,bSpeed*0.9); else if(!slowAhead) slowAhead={ahead,speed:bSpeed,side}; }
+        else targetSpeed=0; } } // a pedestrian in the lane: full stop, always
+    // Overtaking (on the right, SA style) when held up, the road ahead is long, and oncoming is clear
+    this._overtakeT=Math.max(0,(this._overtakeT||0)-dt);
+    if(this._overtaking&&((this._overtakeT||0)<=0||!slowAhead||slowAhead.ahead<-3)) this._overtaking=false;
+    if(!this._overtaking&&slowAhead&&slowAhead.speed<this.cruise*0.8&&this.speed>4&&dNode>45&&slowAhead.ahead>5&&slowAhead.ahead<18&&!em?.freeway){
+      let clear=true;
+      const oncomingClear=(ox,oz,ovx,ovz)=>{ const rx=ox-this.pos.x,rz=oz-this.pos.z; const ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
+        return !(ahead>-4&&ahead<55&&side>-9.5&&side<-2.5); };
+      for(const o of ctx.others||[]){ if(o===this||!o.pos) continue; const ofx=Math.sin(o.heading||0),ofz=Math.cos(o.heading||0);
+        if(fx0*ofx+fz0*ofz>-0.4) continue; if(!oncomingClear(o.pos.x,o.pos.z)) { clear=false; break; } }
+      if(clear&&ctx.playerPos&&ctx.playerVel){ const pl=Math.hypot(ctx.playerVel.x,ctx.playerVel.z);
+        if(pl>2&&(fx0*ctx.playerVel.x+fz0*ctx.playerVel.z)/pl<-0.4&&!oncomingClear(ctx.playerPos.x,ctx.playerPos.z)) clear=false; }
+      if(clear){ this._overtaking=true; this._overtakeT=7; } }
+    if(this._overtaking&&slowAhead&&slowAhead.side>2.0) targetSpeed=Math.max(targetSpeed,Math.min(cruiseEff,slowAhead.speed+7));
+    // Horn reaction last so nothing overrides a brake for the horn
     if(ctx.horn&&ctx.time-ctx.horn.at<0.7){ const hd=Math.hypot(ctx.horn.x-this.pos.x,ctx.horn.z-this.pos.z);
       if(hd<17){ targetSpeed=0; if(this._honkBackAt!==ctx.horn.at){ this._honkBackAt=ctx.horn.at; ctx.onHonkBack?.(); } } }
-    const tl=ctx.trafficLights?.find(t=>t.nodeId===this.path[this.pathIdx]);
-    if(tl && dNode<20){ const st=lightState(tl,ctx.time); if(st==='red') targetSpeed=0; else if(st==='amber') targetSpeed=Math.min(targetSpeed,8); }
-    // Collision avoidance: vehicle ahead
-    for(const o of ctx.others||[]){ if(o===this) continue; const ox=o.pos?o.pos.x:o.x, oz=o.pos?o.pos.z:o.z; const ahead=(ox-this.pos.x)*ux+(oz-this.pos.z)*uz; const side=Math.abs((ox-this.pos.x)*lx+(oz-this.pos.z)*lz);
-      if(ahead>0&&ahead<11&&side<4){ targetSpeed=Math.min(targetSpeed,0); break; } }
-    if(ctx.playerPos){ const ahead=(ctx.playerPos.x-this.pos.x)*ux+(ctx.playerPos.z-this.pos.z)*uz; const side=Math.abs((ctx.playerPos.x-this.pos.x)*lx+(ctx.playerPos.z-this.pos.z)*lz);
-      if(ahead>0&&ahead<10&&side<3.5) targetSpeed=0; }
-    this.speed += Math.sign(targetSpeed-this.speed)*Math.min(Math.abs(targetSpeed-this.speed), (targetSpeed>this.speed?9:22)*dt);
+    // Blocked too long? A short hoot (rate-limited) warns whoever is in the way
+    if(targetSpeed<0.5&&this.speed<0.5){ this._blockedT=(this._blockedT||0)+dt;
+      if(this._blockedT>2.5&&ctx.time-(this._honkAt||-9)>5){ this._honkAt=ctx.time; ctx.onHonkBack?.(); } }
+    else this._blockedT=0;
+    // Ease toward the (possibly overtaking) lane offset
+    this.laneOff+=((this._overtaking?-3.2:3.2)-(this.laneOff||3.2))*Math.min(1,dt*2.2);
+    const tx=wp0.x+lx*this.laneOff, tz=wp0.z+lz*this.laneOff;
+    const desired=Math.atan2(tx-this.pos.x, tz-this.pos.z);
+    let diff=normAngle(desired - this.heading);
+    this.speed += Math.sign(targetSpeed-this.speed)*Math.min(Math.abs(targetSpeed-this.speed), (targetSpeed>this.speed?9:26)*dt);
     this.heading += diff*Math.min(1,dt*3.2);
     this.pos.x += Math.sin(this.heading)*this.speed*dt; // heading defined so forward vector = (sin, cos) in xz; mesh rotation set accordingly
     this.pos.z += Math.cos(this.heading)*this.speed*dt;
@@ -151,10 +207,20 @@ export class Pedestrian{
     const pool=near.length?near:Object.values(this.world.graph); const n=pool[Math.floor(Math.random()*pool.length)];
     // pavements/shoulders at the roadside rather than across the veld
     this.target={x:n.x+(Math.random()*16-8),z:n.z+(Math.random()*16-8)}; }
-  update(dt,t){
+  update(dt,t,ctx){
     if(this.startle>0){ this.startle=Math.max(0,this.startle-dt*1.5); this.heading=this.startleDir; this.mesh.rotation.y=this.heading;
       const hop=Math.sin((1-this.startle)*Math.PI)*0.22; this.pos.y=(this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0)+hop;
       animatePerson(this.mesh,t,0.25); this.waitTime=Math.max(this.waitTime,0.3); return; }
+    // Aware of traffic: if a vehicle's swept path will pass within 3u of me in <1.25 s, step clear
+    if(ctx?.vehicles){ const th=threatAt(ctx.vehicles,this.pos.x,this.pos.z,1.25,3);
+      if(th){ const v=th.v, sp=Math.hypot(v.vx,v.vz)||1; let px=-v.vz/sp, pz=v.vx/sp;
+        const sgn=((this.pos.x-v.x)*px+(this.pos.z-v.z)*pz)>=0?1:-1; px*=sgn; pz*=sgn;
+        this._dodgeT=0.55; this._dodgeX=px; this._dodgeZ=pz; } }
+    if((this._dodgeT||0)>0){ this._dodgeT-=dt; const dsp=this.speed*2.1;
+      this.pos.x+=this._dodgeX*dsp*dt; this.pos.z+=this._dodgeZ*dsp*dt;
+      this.heading=Math.atan2(this._dodgeX,this._dodgeZ); this.mesh.rotation.y=this.heading;
+      this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
+      this.target=null; animatePerson(this.mesh,t,1.4); return; }
     if(this.waitTime>0){ this.waitTime-=dt; animatePerson(this.mesh,t,0.15); return; }
     // Freeways are no-pedestrian zones: step off the carriageway immediately (checked at 2.5 Hz)
     if(t-(this._fwT||0)>0.4){ this._fwT=t; const info=nearestRoadInfo(this.world,this.pos.x,this.pos.z);
@@ -203,13 +269,13 @@ export function makeBicycle(THREE,seed=5){
 export class Bicycle{
   constructor(THREE,world,scene,x,z){
     this.mesh=makeBicycle(THREE,Math.floor(Math.random()*9999)+3); this.mesh.position.set(x,0,z); scene.add(this.mesh);
-    this.world=world; this.pos=this.mesh.position; this.heading=0; this.speed=4.2+Math.random()*1.8;
+    this.world=world; this.pos=this.mesh.position; this.heading=0; this.speed=4.2+Math.random()*1.8; this._cruise=this.speed;
     this.edgesF=world.edges.filter(([a,b])=>!world.meta?.[[a,b].sort().join('|')]?.freeway);
     this.nodesF=[...new Set(this.edgesF.flat())];
     this.path=[]; this.pathIdx=0; this.pickPath(nearestNodeFor(world,x,z));
   }
   pickPath(from){ const dest=this.nodesF[Math.floor(Math.random()*this.nodesF.length)]; this.path=shortestPath(this.world.graph,this.edgesF,from,dest); this.pathIdx=1; this._wpFor=-1; }
-  update(dt,t){
+  update(dt,t,ctx){
     if(this.pathIdx>=this.path.length) this.pickPath(nearestNodeFor(this.world,this.pos.x,this.pos.z));
     const node=this.world.graph[this.path[this.pathIdx]]; if(!node) return;
     if(this._wpFor!==this.pathIdx){ this.wp=curvePoints(this.world,this.path[this.pathIdx-1],this.path[this.pathIdx]).slice(1); this._wpFor=this.pathIdx; }
@@ -220,6 +286,9 @@ export class Bicycle{
     const ux=dx/d, uz=dz/d; const lft=leftOf(ux,uz), lx=lft.x, lz=lft.z; // keep LEFT (SA side of the road, near the edge)
     const tx=wp0.x+lx*3.8, tz=wp0.z+lz*3.8;
     this.heading=Math.atan2(tx-this.pos.x,tz-this.pos.z);
+    { let spdT=this._cruise||this.speed; // aware cyclist: ease off when a vehicle's path crosses ahead
+      if(ctx?.vehicles){ const th=threatAt(ctx.vehicles,this.pos.x+Math.sin(this.heading)*5,this.pos.z+Math.cos(this.heading)*5,1.0,3.2,this); if(th) spdT=1.3; }
+      this.speed+=Math.max(-10*dt,Math.min(3*dt,spdT-this.speed)); }
     this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt;
     this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
     this.mesh.rotation.y=this.heading+Math.PI;
