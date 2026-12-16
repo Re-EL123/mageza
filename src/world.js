@@ -496,24 +496,24 @@ export function buildWorld(THREE, scene){
         for(let i=0;i<rows.length-1;i++) for(let ci=0;ci<cols.length-1;ci++){ const a=i*cols.length+ci,b=a+cols.length; ii.push(a,b,a+1,b,b+1,a+1); }
         const g2=new THREE.BufferGeometry(); g2.setAttribute('position',new THREE.Float32BufferAttribute(pp,3)); g2.setIndex(ii); g2.computeVertexNormals();
         const m=new THREE.Mesh(g2,mat); m.receiveShadow=true; m.frustumCulled=false; scene.add(m); return m; };
-      const bw=line.type==='gautrain'?6.8:7.6; // double track: two lines at +/-1.7 (SA railways run left)
-      stripGeo([-bw/2,bw/2],0.95,ballastMat); // raised embankment bed: coarse terrain mesh (46u grid) can poke through a flush strip
-      stripGeo([-bw/2,-bw/2],[0.95,-0.6],ballastMat); stripGeo([bw/2,bw/2],[0.95,-0.6],ballastMat); // embankment skirts
+      const bw=line.type==='gautrain'?6.0:6.8; // double track: two lines at +/-1.7 (SA railways run left)
+      stripGeo([-bw/2,bw/2],0.75,ballastMat); // raised embankment bed: coarse terrain mesh (46u grid) can poke through a flush strip
+      stripGeo([-bw/2,-bw/2],[0.75,-0.6],ballastMat); stripGeo([bw/2,bw/2],[0.75,-0.6],ballastMat); // embankment skirts
       { // bridge furniture at crossings: parapets along the deck edges + piers either side of the road
         const concMat=new THREE.MeshStandardMaterial({color:0xa8adb0,roughness:0.85});
         for(const cMid of line._crossings||[]){ const r=rows[cMid]; const yaw=Math.atan2(r.tx,r.tz);
           for(const sd of [-1,1]){ const par=new THREE.Mesh(new THREE.BoxGeometry(0.35,0.55,44),concMat);
-            par.position.set(r.x+r.nx*sd*(bw/2+0.2), r.gy+r.bump+1.22, r.z+r.nz*sd*(bw/2+0.2)); par.rotation.y=yaw; par.castShadow=true; par.receiveShadow=true; scene.add(par); }
+            par.position.set(r.x+r.nx*sd*(bw/2+0.2), r.gy+r.bump+1.02, r.z+r.nz*sd*(bw/2+0.2)); par.rotation.y=yaw; par.castShadow=true; par.receiveShadow=true; scene.add(par); }
           const rowStep=len/nS;
           for(const offU of [-11,11]){ const pi2=Math.max(0,Math.min(rows.length-1,cMid+Math.round(offU/rowStep))); const pr=rows[pi2];
             const pierH=pr.bump+1.1; const pier=new THREE.Mesh(new THREE.BoxGeometry(1.5,pierH,1.5),concMat);
             pier.position.set(pr.x,pr.gy+pierH/2-0.3,pr.z); pier.rotation.y=yaw; pier.castShadow=true; scene.add(pier);
             worldBits.colliders.push({circle:true,x:pr.x,z:pr.z,r:1.1}); } } }
       { // twin rails: two separate strips (inner pair bridge would slab across the gauge)
-        for(const rc of [[-2.55,-2.35],[-1.85,-1.65],[1.65,1.85],[2.35,2.55]]) stripGeo(rc,1.12,steelMat); } // rails for both tracks
+        for(const rc of [[-2.55,-2.35],[-1.85,-1.65],[1.65,1.85],[2.35,2.55]]) stripGeo(rc,0.92,steelMat); } // rails for both tracks
       for(let d=0;d<len;d+=2.4){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
         { const rIdx=Math.max(0,Math.min(rows.length-1,Math.round(d/(len/nS)))); const yawS=Math.atan2(tan.x,tan.z);
-          for(const so of [-1.7,1.7]) sleeperXf.push({x:pt.x-tan.z*so,z:pt.z+tan.x*so,yaw:yawS,y:rows[rIdx].y+1.06}); } }
+          for(const so of [-1.7,1.7]) sleeperXf.push({x:pt.x-tan.z*so,z:pt.z+tan.x*so,yaw:yawS,y:rows[rIdx].y+0.86}); } }
       const stationObjs=[];
       for(const [sName,sx,sz] of line.stations){
         let bi=0,bd=1e18; rows.forEach((r,ri)=>{ const dd=Math.hypot(r.x-sx,r.z-sz); if(dd<bd){bd=dd;bi=ri;} });
@@ -521,7 +521,7 @@ export function buildWorld(THREE, scene){
         const px2=r.x+r.nx*5.0, pz2=r.z+r.nz*5.0, py2=r.y; // platform clear of the outer track (centre 1.7 + train halfwidth)
         const platMat=new THREE.MeshStandardMaterial({color:0x9aa0a4,roughness:0.9});
         const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat);
-        plat.position.set(px2,py2+1.03,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
+        plat.position.set(px2,py2+0.85,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
         worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:8,rot:yaw});
         const shelterMat=new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4});
         const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,9),shelterMat);
@@ -553,7 +553,7 @@ export function buildWorld(THREE, scene){
         const side=((pl.x-row.x)*row.nx+(pl.z-row.z)*row.nz)>=0?1:-1;
         const px2=row.x+row.nx*side*5.0, pz2=row.z+row.nz*side*5.0;
         const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat2);
-        plat.position.set(px2,row.y+1.03,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
+        plat.position.set(px2,row.y+0.85,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
         worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:8,rot:yaw});
         const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,9),shelterMat2);
         roof.position.set(px2+row.nx*side*0.4,row.y+2.6,pz2+row.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);

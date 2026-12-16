@@ -942,11 +942,11 @@ function spawnTrains(){
   for(const rl of worldData.railLines||[]){ const plan=TRAIN_PLANS[rl.def.id]; if(!plan) continue;
     for(let si=0;si<plan.sets;si++){
       const built=buildTrainMesh(THREE,plan.type,plan.cars); scene.add(built.group);
-      const tr={def:rl.def,curve:rl.curve,len:rl.len,speed:plan.speed,s:plan.sets>1?rl.len*(si/plan.sets):Math.random()*rl.len,dir:si%2?-1:1,dwell:0,cars:built.cars,root:built.group,plan,stations:rl.stations,rowsY:rl.rowsY,rowStep:rl.rowStep};
+      const tr={def:rl.def,curve:rl.curve,len:rl.len,speed:plan.speed,s:plan.sets>1?rl.len*(si/plan.sets):Math.random()*rl.len,dir:si%2?-1:1,dwell:0,speedCur:plan.speed,cars:built.cars,root:built.group,plan,stations:rl.stations,rowsY:rl.rowsY,rowStep:rl.rowStep};
       trains.push(tr);
       const car0=built.cars[0];
       registerInspectable(built.group,()=>({title:rl.def.name,short:`${plan.type==='gautrain'?'Gautrain':plan.type==='metro'?'PRASA Metrorail':'Shosholoza Meyl'} • ${Math.round(tr.speed*3)} km/h`,
-        rows:[['Service',rl.def.name],['Type',plan.type],['Cars',plan.cars],['Direction',tr.dir>0?'Outbound':'Inbound'],['Speed',tr.dwell>0?'at station':Math.round(tr.speed*3)+' km/h']],
+        rows:[['Service',rl.def.name],['Type',plan.type],['Cars',plan.cars],['Direction',tr.dir>0?'Outbound':'Inbound'],['Speed',tr.dwell>0?'at station':Math.round((tr.speedCur||0)*3)+' km/h']],
         note:'Trains run on their own timetable — at level crossings they have right of way. Gautrain: Park/Rosebank/Sandton/Midrand/Centurion/Pretoria + airport branch. Metrorail: PRASA commuter lines. Shosholoza Meyl: long-distance.',
         gpsPlaceId:nearestPlace(car0.position.x,car0.position.z).id,focusObj:car0}));
     } }
@@ -954,24 +954,38 @@ function spawnTrains(){
 }
 function updateTrains(dt){
   for(const tr of trains){
-    if(!tr.root.visible&&tr.cars[0]){ /* still position below for collision/awareness */ }
-    if(tr.dwell>0) tr.dwell-=dt;
-    else { const prev=tr.s; tr.s+=tr.dir*tr.speed*dt;
-      for(const st of tr.stations){ if((tr.dir>0&&prev<st.s&&tr.s>=st.s)||(tr.dir<0&&prev>st.s&&tr.s<=st.s)){ tr.dwell=2.5; break; } }
-      if(tr.s>=tr.len){ tr.s=tr.len; tr.dir=-1; tr.dwell=5; } else if(tr.s<=0){ tr.s=0; tr.dir=1; tr.dwell=5; } }
+    if(tr.speedCur===undefined) tr.speedCur=tr.plan.speed;
+    // Speed control: brake for the next stop ahead, dwell, accelerate away (no instant stops/starts)
+    let target=tr.plan.speed;
+    if(tr.dwell>0){ target=0; tr.dwell-=dt;
+      if(tr.dwell<=0&&tr._flipFrom!==undefined){ tr.dir=-tr._flipFrom; tr._flipFrom=undefined; } }
+    else {
+      let stopS=tr.dir>0?tr.len:0;
+      for(const st of tr.stations){ if(tr.dir>0&&st.s>tr.s+0.1&&st.s<stopS) stopS=st.s; if(tr.dir<0&&st.s<tr.s-0.1&&st.s>stopS) stopS=st.s; }
+      const distStop=Math.abs(stopS-tr.s);
+      if(distStop<70) target=Math.min(target,Math.max(0,distStop*0.45));
+      if(distStop<0.8&&tr.speedCur<1.2){ const atTerminus=(stopS===0||stopS===tr.len); tr.dwell=atTerminus?7:2.5; if(atTerminus) tr._flipFrom=tr.dir; } }
+    const accel=target>tr.speedCur?5:9;
+    tr.speedCur+=Math.max(-accel*dt,Math.min(accel*dt,target-tr.speedCur));
+    if(tr.dwell<=0) tr.s=Math.max(0,Math.min(tr.len,tr.s+tr.dir*tr.speedCur*dt));
+    // Terminus flip animation: lateral crossover + heading swing spread over the dwell (reads as shunting/cab swap)
+    let effDir=tr.dir, flipSm=0;
+    if(tr._flipFrom!==undefined){ const pp=Math.max(0,Math.min(1,1-(tr.dwell||0)/7)); flipSm=pp*pp*(3-2*pp); effDir=tr._flipFrom*(1-flipSm)+(-tr._flipFrom)*flipSm; }
     tr.cars.forEach((car,i)=>{
-      const sc=Math.max(0,Math.min(tr.len, tr.s-tr.dir*i*20.6));
+      const baseDir=tr._flipFrom!==undefined?tr._flipFrom:tr.dir;
+      const sc=Math.max(0,Math.min(tr.len,tr.s-baseDir*i*20.6));
       const u=sc/tr.len; const pt=tr.curve.getPointAt(u), tan=tr.curve.getTangentAt(u);
-      const fx=tan.x*tr.dir, fz=tan.z*tr.dir;
       let baseY=worldData.heightAt?worldData.heightAt(pt.x,pt.z):0;
       if(tr.rowsY&&tr.rowsY.length>1){ const f=Math.max(0,Math.min(tr.rowsY.length-1,sc/tr.rowStep)); const i0=Math.floor(f); baseY=tr.rowsY[i0]+(tr.rowsY[Math.min(tr.rowsY.length-1,i0+1)]-tr.rowsY[i0])*(f-i0); }
-      const lo=1.7*tr.dir, lx2=tan.z*lo, lz2=-tan.x*lo; // left-hand running: offset to the left of travel
-      car.position.set(pt.x+lx2,baseY+0.58,pt.z+lz2); // bogie axles (local bottom 0.54) sit on the rail head (profile+1.12)
-      car.rotation.y=Math.atan2(-fx,-fz);
-      car.x=pt.x+lx2; car.z=pt.z+lz2; car.vx=fx*tr.speed; car.vz=fz*tr.speed; car.heading=car.rotation.y; });
+      const lo=1.7*effDir, lx2=tan.z*lo, lz2=-tan.x*lo; // left-hand running: offset to the left of travel
+      car.position.set(pt.x+lx2,baseY+0.38,pt.z+lz2); // bogie axles (local bottom 0.54) sit on the rail head (profile+0.92)
+      const hOf=d=>Math.atan2(-tan.x*d,-tan.z*d);
+      car.rotation.y=tr._flipFrom!==undefined?hOf(tr._flipFrom)+normAngle(hOf(-tr._flipFrom)-hOf(tr._flipFrom))*flipSm:hOf(tr.dir);
+      car.x=pt.x+lx2; car.z=pt.z+lz2; car.vx=tan.x*effDir*tr.speedCur; car.vz=tan.z*effDir*tr.speedCur; car.heading=car.rotation.y; });
     const lp=tr.cars[0].position;
     tr.root.visible=Math.hypot(lp.x-playerVehicle.position.x,lp.z-playerVehicle.position.z)<850; }
 }
+
 function syncTrafficDensity(){
   const want=clamp(parseInt(S.settings.traffic||36),0,60);
   const npc=traffic.filter(t=>!policeCars.includes(t));

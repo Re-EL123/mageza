@@ -387,8 +387,10 @@ export function buildTrainMesh(THREE,type,carCount=4){
     const isFront=idx===0, isRear=idx===total-1;
     const loco=type==='shosholoza'&&isFront;
     const bodyMat=new THREE.MeshStandardMaterial({color:liv.body,roughness:liv.rough,metalness:liv.metal,envMapIntensity:0.8});
-    const body=new THREE.Mesh(loco?geos.loco:(isFront?geos.nose:geos.coach),bodyMat);
-    body.position.y=0.55; body.castShadow=true; car.add(body);
+    const emuRear=(type!=='shosholoza'&&isRear);
+    const body=new THREE.Mesh(loco?geos.loco:((isFront||emuRear)?geos.nose:geos.coach),bodyMat);
+    body.position.y=0.55; if(emuRear) body.rotation.y=Math.PI; // rear power car's nose faces outward (trailing end when outbound, leading cab when inbound)
+    body.castShadow=true; car.add(body);
     const stripeMat=new THREE.MeshStandardMaterial({color:liv.stripe,roughness:0.42,metalness:0.2});
     for(const s of [-1,1]){
       const seal=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.95,16.8),darkMat); seal.position.set(s*1.42,2.9,0.3); car.add(seal);
@@ -408,10 +410,11 @@ export function buildTrainMesh(THREE,type,carCount=4){
       const bogie=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.5,3.2),darkMat); bogie.position.set(0,1.0,bz); car.add(bogie);
       const axleGeo=new THREE.CylinderGeometry(0.34,0.34,2.0,10); axleGeo.rotateZ(Math.PI/2);
       for(const wz of [-0.95,0.95]){ const axle=new THREE.Mesh(axleGeo,darkMat); axle.position.set(0,0.88,bz+wz); car.add(axle); } }
-    if(isFront){ // headlights (+ yellow warning panel on Metrorail)
-      if(type==='metro'){ const yp=new THREE.Mesh(new THREE.BoxGeometry(2.2,1.15,0.08),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.5})); yp.position.set(0,2.15,-9.82); car.add(yp); }
-      for(const s of [-1,1]){ const hl=new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.17,0.1,10),new THREE.MeshStandardMaterial({color:0xfff6d8,emissive:0xfff2c0,emissiveIntensity:2.2})); hl.rotation.x=Math.PI/2; hl.position.set(s*0.85,1.95,-9.85); car.add(hl); } }
-    if(isRear){ for(const s of [-1,1]){ const tl=new THREE.Mesh(new THREE.BoxGeometry(0.32,0.18,0.08),new THREE.MeshStandardMaterial({color:0xff2222,emissive:0xff0000,emissiveIntensity:1.6})); tl.position.set(s*0.85,2.0,9.78); car.add(tl); } }
+    if(isFront||emuRear){ // cab-end headlights (+ yellow warning panel on Metrorail): at each EMU nose
+      const fz=isFront?-9.85:9.85;
+      if(type==='metro'){ const yp=new THREE.Mesh(new THREE.BoxGeometry(2.2,1.15,0.08),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.5})); yp.position.set(0,2.15,fz+0.03); car.add(yp); }
+      for(const s of [-1,1]){ const hl=new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.17,0.1,10),new THREE.MeshStandardMaterial({color:0xfff6d8,emissive:0xfff2c0,emissiveIntensity:2.2})); hl.rotation.x=Math.PI/2; hl.position.set(s*0.85,1.95,fz); car.add(hl); } }
+    if(isRear&&type==='shosholoza'){ for(const s of [-1,1]){ const tl=new THREE.Mesh(new THREE.BoxGeometry(0.32,0.18,0.08),new THREE.MeshStandardMaterial({color:0xff2222,emissive:0xff0000,emissiveIntensity:1.6})); tl.position.set(s*0.85,2.0,9.78); car.add(tl); } }
     car.userData.len=19.4;
     return car;
   }
