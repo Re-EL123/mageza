@@ -1568,7 +1568,7 @@ function loop(now){
   if(gameSpeed===0){ updateCamera(dt); renderer.render(scene,camera); return; } // world frozen at speed 0, camera still orbits
   pollGamepad();
   try{ updatePlayer(dt*frameScale); }catch(err){ if(!loop._errLogged){ console.error('updatePlayer',err); loop._errLogged=true; } }
-  try{ updateTrains(dtSim); }catch(err){ window.__trainErr=String(err&&err.stack||err); if(!updateTrains._errLogged){ console.error('updateTrains',err); updateTrains._errLogged=true; } }
+  try{ updateTrains(dtSim); }catch(err){ if(!updateTrains._errLogged){ console.error('updateTrains',err); updateTrains._errLogged=true; } }
   // traffic AI — shared awareness lists, built once per frame: who is moving where
   const awarePlayerVel=inVehicle?{x:-Math.sin(vehicleState.heading)*vehicleState.speed,z:-Math.cos(vehicleState.heading)*vehicleState.speed}:{x:0,z:0};
   const awareVehicles=[];

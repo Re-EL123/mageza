@@ -401,14 +401,14 @@ export function buildTrainMesh(THREE,type,carCount=4){
       } else {
         const seal=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.95,16.8),darkMat); seal.position.set(s*1.42,2.9,0.3); car.add(seal);
         const win=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.82,16.2),glassMat); win.position.set(s*1.46,2.9,0.3); car.add(win);
-        for(let wz=-7.6;wz<=7.61;wz+=3.05){ const pil=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.84,0.2),bodyMat); pil.position.set(s*1.47,2.9,wz+0.3); car.add(pil); } // body-coloured pillars: separate windows, no slab band
+        for(let wz=-7.6;wz<=7.61;wz+=3.05){ const pil=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.86,0.27),bodyMat); pil.position.set(s*1.5,2.9,wz+0.3); car.add(pil); } // body-coloured pillars proud of the glass: separate windows, no slab band
         for(const dz of [-6.2,6.2]){
           const seam=new THREE.Mesh(new THREE.BoxGeometry(0.04,2.1,0.07),darkMat); seam.position.set(s*1.45,2.4,dz); car.add(seam);
           const dw=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.8,0.9),glassMat); dw.position.set(s*1.46,2.9,dz); car.add(dw); } } }
-    { const roofPanel=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.1,17),new THREE.MeshStandardMaterial({color:0x8f979e,roughness:0.6,metalness:0.3})); roofPanel.position.set(0,3.72,0); car.add(roofPanel);
+    { if(!loco){ const roofPanel=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.1,17),new THREE.MeshStandardMaterial({color:0x8f979e,roughness:0.6,metalness:0.3})); roofPanel.position.set(0,3.72,0); car.add(roofPanel); }
       const skirtU=new THREE.Mesh(new THREE.BoxGeometry(2.5,0.55,18.4),darkMat); skirtU.position.set(0,1.3,0); car.add(skirtU);
       if(!isFront){ const bellows=new THREE.Mesh(new THREE.BoxGeometry(1.95,1.75,0.7),darkMat); bellows.position.set(0,2.35,-9.7); car.add(bellows); } }
-    const acBox=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.28,5),darkMat); acBox.position.set(0,3.72,-2+idx*2); car.add(acBox);
+    if(!loco){ const acBox=new THREE.Mesh(new THREE.BoxGeometry(1.6,0.22,3.4),new THREE.MeshStandardMaterial({color:0x9aa1a8,roughness:0.55,metalness:0.35})); acBox.position.set(0,3.83,idx%2?2.5:-2.5); car.add(acBox); } // roof HVAC pod (light grey, not a black slab)
     if(type!=='shosholoza'&&idx%2===0){ // diamond pantograph folding along the track, strip touching the contact wire (group y+0.38 + strip 4.78 ≈ wire 5.15)
       for(const sx of [-0.45,0.45]) for(const sz2 of [-1,1]){ const arm=new THREE.Mesh(new THREE.BoxGeometry(0.06,1.35,0.06),darkMat); arm.position.set(sx,4.22,3.5+sz2*0.27); arm.rotation.x=sz2*0.42; car.add(arm); }
       const elbow=new THREE.Mesh(new THREE.BoxGeometry(1.0,0.08,0.1),darkMat); elbow.position.set(0,4.3,3.5); car.add(elbow);
