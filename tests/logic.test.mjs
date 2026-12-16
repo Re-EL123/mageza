@@ -2,6 +2,7 @@ import assert from 'node:assert';
 import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, networkSubgraph, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
+import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
 
 // Graph: all named Gauteng places reachable
@@ -147,4 +148,22 @@ console.log('ALL LOGIC TESTS PASSED');
   const sub=networkSubgraph(levels,w.graph,{streamer:st,points:[w.graph.tembisa,w.graph.pretoria]});
   assert(Object.keys(sub.graph).length<Object.keys(w.graph).length,'subgraph is smaller than the full graph');
   console.log(`Levels: ${levels.national.edges.length} national / ${levels.local.edges.length} local edges, ${levels.chunks.length} chunks, long-haul ${kmTl.toFixed(1)} vs ${kmFull.toFixed(1)} km`);
+}
+
+// --- Regional identity: province tables drive climate, language and weather ---
+{
+  assert.strictEqual(PROVINCE_ORDER.length,9,'all nine provinces present');
+  assert.strictEqual(provinceAt(689,1524,PLACES),'KwaZulu-Natal','Durban is in KZN');
+  assert.strictEqual(provinceAt(-355,-24,PLACES),'Gauteng','Joburg is in Gauteng');
+  assert(PROVINCE_ORDER.includes(provinceAt(99999,99999,PLACES)),'always returns a known province');
+  assert.strictEqual(provinceAt(0,0,null),'Gauteng','falls back to Gauteng without places');
+  assert.strictEqual(seasonOf(0),'summer'); assert.strictEqual(seasonOf(6),'winter'); assert.strictEqual(seasonOf(9),'spring');
+  assert.strictEqual(monthOfDay(1),0); assert.strictEqual(monthOfDay(31),1); assert.strictEqual(monthOfDay(361),0);
+  const wcSummer=weatherWeights('Western Cape',0,12).rain, wcWinter=weatherWeights('Western Cape',6,12).rain;
+  assert(wcWinter>wcSummer*2,`Cape winter rain dominates (${wcWinter.toFixed(1)} vs ${wcSummer.toFixed(1)})`);
+  const gpSummer=weatherWeights('Gauteng',0,12).rain, gpWinter=weatherWeights('Gauteng',6,12).rain;
+  assert(gpSummer>gpWinter,`Highveld summer storms beat the dry winter (${gpSummer.toFixed(1)} vs ${gpWinter.toFixed(1)})`);
+  assert(temperatureFor('Northern Cape','sunny',0)>temperatureFor('Western Cape','sunny',6),'Karoo summer is the hottest baseline');
+  for(const id of PROVINCE_ORDER){ assert(PROVINCES[id].greetings.length>0,`${id} has a greeting`); assert(greetingFor(id,3),`${id} greeting resolves`); }
+  console.log(`Regions: ${PROVINCE_ORDER.length} provinces, Cape winter rain x${(wcWinter/wcSummer).toFixed(1)}, Highveld summer rain x${(gpSummer/gpWinter).toFixed(1)}`);
 }

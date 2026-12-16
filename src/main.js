@@ -5,6 +5,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
 import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
+import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } from './regions.js';
 import { shortestPath, twoLevelPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -425,8 +426,7 @@ function finalizeBoarding(p){
   { const taken=new Set(shift.passengers.filter(q=>q.state==='onboard'&&q!==p&&q.seatIdx!==undefined).map(q=>q.seatIdx));
     const layout=seatLayout(); let idx=layout.findIndex((s,si)=>!taken.has(si)); if(idx<0) idx=0;
     p.seatIdx=idx; p.seat=layout[idx]; p.seatMesh=makeSeatedPassenger(p,p.seat); spawnFarePass(p); }
-  const GREET=['Molo, driver!','Sawubona, bhuti!','Dumela, driver!','Howzit, driver!','Sanibonani!','Avuxeni!'];
-  speech(`${GREET[p.id%GREET.length]} ${p.phrase.text}`); toast(`${p.name} boarded → ${p.destName} (${p.phrase.lang})${p.urgent?' — in a hurry! Quick delivery earns a bonus':''}`);
+  speech(`${greetingFor(currentProvince(),Number(p.id)||0)}, driver! ${p.phrase.text}`); toast(`${p.name} boarded → ${p.destName} (${p.phrase.lang})${p.urgent?' — in a hurry! Quick delivery earns a bonus':''}`);
   if(onboardCount()>=capacity()) toast('Ugcwele! Full taxi — tight squeeze! Marshal waves you on.');
   updateObjective(); updateCapacityLabel();
 }
@@ -1632,11 +1632,9 @@ function skyAt(h){
   const t=clamp((h-a.h)/Math.max(0.001,(b.h-a.h)),0,1);
   return {bg:a.c.clone().lerp(b.c,t),fog:new THREE.Color(a.fog).lerp(new THREE.Color(b.fog),t),sun:a.sun,bSi:a.si+(b.si-a.si)*t,hi:a.hi+(b.hi-a.hi)*t};
 }
+function currentProvince(){ const p=playerVehicle?.position; return world&&p?provinceAt(p.x,p.z,PLACES):'Gauteng'; }
 function pickAutoWeather(){
-  const h=clock, w={sunny:34,cloudy:20,rain:16,fog:8};
-  if(h>=5&&h<=8.5){ w.fog+=26; w.sunny-=6; }                    // morning mist on the Highveld
-  if(h>=13&&h<18){ w.rain+=16; w.cloudy+=10; w.sunny-=10; }     // afternoon thunderheads
-  if(h>=10&&h<13){ w.cloudy+=6; }
+  const h=clock, w=weatherWeights(currentProvince(), monthOfDay(day), h); // region + season climate
   if(weather.current==='rain') w.rain+=10;                      // storms persist a while
   let total=0; for(const k in w) total+=Math.max(0,w[k]);
   let r=Math.random()*total;
@@ -1646,7 +1644,7 @@ function pickAutoWeather(){
 const _wxAmt=k=>((weather.prev===k?1:0)*(1-weather.mix))+((weather.current===k?1:0)*weather.mix);
 const _colWhite=new THREE.Color(0xffffff), _colWetRoad=new THREE.Color(0xb4bac2);
 function updateEnvironment(dt){
-  clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in Gauteng`); applyBusinessIncome(); }
+  clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in ${currentProvince()}`); applyBusinessIncome(); }
   const sky=skyAt(clock);
   const amtRain=_wxAmt('rain'), amtFog=_wxAmt('fog'), amtCloud=_wxAmt('cloudy');
   const isRain=weather.current==='rain', isFog=weather.current==='fog', isCloud=weather.current==='cloudy';
@@ -1743,8 +1741,8 @@ function updateEnvironment(dt){
   }
   else if(weather.mode!=='auto'&&weather.current!==weather.mode){ weather.prev=weather.current; weather.current=weather.mode; weather.mix=0; }
 }
-function toastWeather(){ const m={sunny:'Weather clearing over Gauteng — 26°C',cloudy:'Cloud building — Highveld afternoon',rain:'Rain! Roads are slippery — ease off on gravel',fog:'Mist rolling in — lights on, slow down'}; toast(m[weather.current]||'',3500); }
-function weatherLabel(){ const m={sunny:'Sunny',cloudy:'Cloudy',rain:'Rain',fog:'Mist'}; const temp=weather.current==='rain'?'18°C':weather.current==='fog'?'14°C':weather.current==='cloudy'?'21°C':'26°C'; return `${m[weather.current]||'Sunny'} • ${temp}`; }
+function toastWeather(){ const prov=currentProvince(), temp=temperatureFor(prov,weather.current,monthOfDay(day)); const m={sunny:`Weather clearing over ${prov} — ${temp}°C`,cloudy:`Cloud building over ${prov}`,rain:'Rain! Roads are slippery — ease off on gravel',fog:'Mist rolling in — lights on, slow down'}; toast(m[weather.current]||'',3500); }
+function weatherLabel(){ const m={sunny:'Sunny',cloudy:'Cloudy',rain:'Rain',fog:'Mist'}; return `${m[weather.current]||'Sunny'} • ${temperatureFor(currentProvince(),weather.current,monthOfDay(day))}°C`; }
 
 // ---------- Camera ----------
 // The exterior glass is a dark tint (opacity 0.95). From inside the cabin that reads as a
