@@ -398,7 +398,7 @@ function dropAllAt(destId){
   const lvlBefore=careerForXp(S.xp);
   let total=0,xp=0;
   const doorPos=doorWorldPos();
-  for(const p of alighting){ const f=Math.round(fareForDistanceKm(p.fareKm,1,sat)*(p.missedStop?0.6:1)); total+=f; // missed their stop -> discounted fare xp+=Math.round(18+sat/4); p.state='leaving';
+  for(const p of alighting){ const f=Math.round(fareForDistanceKm(p.fareKm,1,sat)*(p.missedStop?0.6:1)); total+=f; xp+=Math.round(18+sat/4); p.state='leaving'; // missed stop -> discounted fare
     if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; }
     if(p.mesh){ p.mesh.visible=true; p.mesh.position.set(doorPos.x+(Math.random()*2-1),worldData?.heightAt?worldData.heightAt(doorPos.x,doorPos.z):0,doorPos.z+(Math.random()*2-1));
       leavingPax.push({mesh:p.mesh,t0:elapsed,dir:Math.random()*Math.PI*2,speed:2+Math.random()*1.4,name:p.name}); } }
