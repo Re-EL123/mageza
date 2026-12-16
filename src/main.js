@@ -948,7 +948,7 @@ function spawnTrains(){
       registerInspectable(built.group,()=>({title:rl.def.name,short:`${plan.type==='gautrain'?'Gautrain':plan.type==='metro'?'PRASA Metrorail':'Shosholoza Meyl'} • ${Math.round(tr.speed*3)} km/h`,
         rows:[['Service',rl.def.name],['Type',plan.type],['Cars',plan.cars],['Direction',tr.dir>0?'Outbound':'Inbound'],['Speed',tr.dwell>0?'at station':Math.round(tr.speed*3)+' km/h']],
         note:'Trains run on their own timetable — at level crossings they have right of way. Gautrain: Park/Rosebank/Sandton/Midrand/Centurion/Pretoria + airport branch. Metrorail: PRASA commuter lines. Shosholoza Meyl: long-distance.',
-        gpsPlaceId:nearestPlace(car0.group.position.x,car0.group.position.z).id,focusObj:car0.group}));
+        gpsPlaceId:nearestPlace(car0.position.x,car0.position.z).id,focusObj:car0}));
     } }
   if(trains.length) logDispatch(trains.length+' trains on the network (Gautrain, Metrorail, Shosholoza Meyl)','good');
 }
@@ -963,10 +963,10 @@ function updateTrains(dt){
       const sc=Math.max(0,Math.min(tr.len, tr.s-tr.dir*i*20.6));
       const u=sc/tr.len; const pt=tr.curve.getPointAt(u), tan=tr.curve.getTangentAt(u);
       const fx=tan.x*tr.dir, fz=tan.z*tr.dir;
-      car.group.position.set(pt.x,(worldData.heightAt?worldData.heightAt(pt.x,pt.z):0)+0.35,pt.z);
-      car.group.rotation.y=Math.atan2(-fx,-fz);
-      car.x=pt.x; car.z=pt.z; car.vx=fx*tr.speed; car.vz=fz*tr.speed; car.heading=car.group.rotation.y; });
-    const lp=tr.cars[0].group.position;
+      car.position.set(pt.x,(worldData.heightAt?worldData.heightAt(pt.x,pt.z):0)+0.35,pt.z);
+      car.rotation.y=Math.atan2(-fx,-fz);
+      car.x=pt.x; car.z=pt.z; car.vx=fx*tr.speed; car.vz=fz*tr.speed; car.heading=car.rotation.y; });
+    const lp=tr.cars[0].position;
     tr.root.visible=Math.hypot(lp.x-playerVehicle.position.x,lp.z-playerVehicle.position.z)<850; }
 }
 function syncTrafficDensity(){
@@ -1533,14 +1533,14 @@ function loop(now){
   if(gameSpeed===0){ updateCamera(dt); renderer.render(scene,camera); return; } // world frozen at speed 0, camera still orbits
   pollGamepad();
   try{ updatePlayer(dt*frameScale); }catch(err){ if(!loop._errLogged){ console.error('updatePlayer',err); loop._errLogged=true; } }
-  updateTrains(dtSim);
+  try{ updateTrains(dtSim); }catch(err){ if(!updateTrains._errLogged){ console.error('updateTrains',err); updateTrains._errLogged=true; } }
   // traffic AI — shared awareness lists, built once per frame: who is moving where
   const awarePlayerVel=inVehicle?{x:-Math.sin(vehicleState.heading)*vehicleState.speed,z:-Math.cos(vehicleState.heading)*vehicleState.speed}:{x:0,z:0};
   const awareVehicles=[];
   for(const t of traffic) awareVehicles.push({x:t.pos.x,z:t.pos.z,vx:Math.sin(t.heading)*t.speed,vz:Math.cos(t.heading)*t.speed,kind:'car',ref:t});
   for(const bk of bikes) awareVehicles.push({x:bk.pos.x,z:bk.pos.z,vx:Math.sin(bk.heading)*bk.speed,vz:Math.cos(bk.heading)*bk.speed,kind:'bike',ref:bk});
   if(inVehicle) awareVehicles.push({x:playerVehicle.position.x,z:playerVehicle.position.z,vx:awarePlayerVel.x,vz:awarePlayerVel.z,kind:'player',ref:'player'});
-  for(const tr of trains) for(const car of tr.cars) awareVehicles.push({x:car.x??car.group.position.x,z:car.z??car.group.position.z,vx:car.vx||0,vz:car.vz||0,kind:'train',ref:car});
+  for(const tr of trains) for(const car of tr.cars) awareVehicles.push({x:car.x??car.position.x,z:car.z??car.position.z,vx:car.vx||0,vz:car.vz||0,kind:'train',ref:car});
   const awareRoadUsers=[];
   for(const ped of peds) awareRoadUsers.push({x:ped.pos.x,z:ped.pos.z,vx:Math.sin(ped.heading)*ped.speed,vz:Math.cos(ped.heading)*ped.speed,kind:'ped'});
   for(const bk of bikes) awareRoadUsers.push({x:bk.pos.x,z:bk.pos.z,vx:Math.sin(bk.heading)*bk.speed,vz:Math.cos(bk.heading)*bk.speed,kind:'bike'});
