@@ -539,13 +539,15 @@ export function buildCabinInterior(THREE,spec){
     dial(150,100,78,10,'km/h'); dial(330,96,52,8,'r/min');
     ctx.strokeStyle='#4b5560'; ctx.lineWidth=6; ctx.beginPath(); ctx.arc(444,100,32,Math.PI*1.15,Math.PI*1.85); ctx.stroke();
     ctx.fillStyle='#7d8995'; ctx.font='11px Arial'; ctx.textAlign='center'; ctx.fillText('FUEL',444,136);
+    ctx.strokeStyle='#4b5560'; ctx.lineWidth=5; ctx.beginPath(); ctx.arc(444,42,22,Math.PI*1.15,Math.PI*1.85); ctx.stroke();
+    ctx.fillStyle='#7d8995'; ctx.fillText('TEMP',444,72);
     ctx.fillStyle='#9aa6b2'; ctx.font='12px monospace'; ctx.fillText('TEMBISA  0 1 2 4 6 8',256,176);
     ctx.fillStyle='#f59e0b'; ctx.fillRect(18,18,10,4);
   });
   const cluster=new THREE.Group(); cluster.position.set(eyeX,dashTop-0.13,dashFace-0.10); g.add(cluster);
   const face=new THREE.Mesh(new THREE.PlaneGeometry(0.40,0.15),new THREE.MeshBasicMaterial({map:gaugeTex})); face.position.set(0,0,0.05); cluster.add(face);
-  const mkNeedle=(x,len,col)=>{ const p=new THREE.Group(); p.position.set(x,0,0.058); const n=new THREE.Mesh(new THREE.BoxGeometry(0.006,len,0.004),new THREE.MeshBasicMaterial({color:col})); n.position.y=len/2; p.add(n); cluster.add(p); return p; };
-  const speedNeedle=mkNeedle(-0.083,0.061,0xff5a3c), rpmNeedle=mkNeedle(0.058,0.041,0xfbbf24), fuelNeedle=mkNeedle(0.147,0.025,0x60a5fa);
+  const mkNeedle=(x,len,col,y=0)=>{ const p=new THREE.Group(); p.position.set(x,y,0.058); const n=new THREE.Mesh(new THREE.BoxGeometry(0.006,len,0.004),new THREE.MeshBasicMaterial({color:col})); n.position.y=len/2; p.add(n); cluster.add(p); return p; };
+  const speedNeedle=mkNeedle(-0.083,0.061,0xff5a3c), rpmNeedle=mkNeedle(0.058,0.041,0xfbbf24), fuelNeedle=mkNeedle(0.147,0.025,0x60a5fa), tempNeedle=mkNeedle(0.147,0.018,0xf87171,0.045);
   fuelNeedle.rotation.z=Math.PI*0.55;
   // warning lamps: small icons under the dials, lit by main.js (startup check, battery, engine, brake, fuel)
   const lampTex=(name,draw)=>{ const cv=document.createElement('canvas'); cv.width=cv.height=64; const cx=cv.getContext('2d'); draw(cx); const tx=new THREE.CanvasTexture(cv); tx.colorSpace=THREE.SRGBColorSpace; tx.userData={name}; return tx; };
@@ -638,7 +640,7 @@ export function buildCabinInterior(THREE,spec){
     const gl=new THREE.Mesh(new THREE.PlaneGeometry(0.12,0.08),glassMat); gl.position.set(s*(W/2+0.10),eyeY-0.12,-1.268); gl.rotation.y=-s*0.55; g.add(gl);
   }
 
-  g.userData={specId:spec.id,eye:{x:eyeX,y:eyeY,z:eyeZ},dashZ,roofY,wheel,needles:{speed:speedNeedle,rpm:rpmNeedle,fuel:fuelNeedle},gaugeFaceMat:face.material,lamps:lampMats,odo:{canvas:odoCanvas,ctx:odoCanvas.getContext('2d'),tex:odoTex},
+  g.userData={specId:spec.id,eye:{x:eyeX,y:eyeY,z:eyeZ},dashZ,roofY,wheel,needles:{speed:speedNeedle,rpm:rpmNeedle,fuel:fuelNeedle,temp:tempNeedle},gaugeFaceMat:face.material,lamps:lampMats,odo:{canvas:odoCanvas,ctx:odoCanvas.getContext('2d'),tex:odoTex},
     gps:{canvas:gpsCanvas,ctx:gpsCanvas.getContext('2d'),tex:gpsTex},mirror,mirrorMat,indL,indR,indMats:[indMatL,indMatR],cabinLight};
   g.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } });
   return g;

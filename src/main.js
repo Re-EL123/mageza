@@ -41,7 +41,7 @@ let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null
 let rainRipples=null, rippleData=[], cloudShadows=[], birdData=[], bagData=[], ambientBagMat=null;
 let skidMesh=null, skidIdx=0, skidDist=0;
 let cabin=null, cabinFor=null, mirrorRT=null, mirrorCam=null, mirrorFrame=0;
-let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0, prevIgnition=false, lampCheckAt=-99;
+let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0, prevIgnition=false, lampCheckAt=-99, engineTemp=0.12;
 let physicsRig=null, physicsInitTried=false, physDebugOn=false;
 let rainGlass=null, rainGlassMat=null, heatEffectRef=null, fireSmoke=null, fireData=[], fireEmitters=[], fireAcc=0;
 let coldStartAt=-99;
@@ -252,6 +252,7 @@ function startShift(route){
     S.wallet-=fee; S.rentalPaid=(S.rentalPaid||0)+fee; toast(`Rental paid ${fmtR(fee)} for the owner's ${VEHICLES[S.vehicle].short}`); logDispatch('Taxi rental −'+fmtR(fee),'alert'); }
   clearShiftMeshes();
   stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0,missedStops:0};
+  S.tripKm=0; // trip meter resets each shift
   const origin=PLACES[route.from], dest=PLACES[route.to];
   const capN=capacity(); const n=capN>=12?Math.min(capN,12+Math.floor(Math.random()*4)):Math.max(2,capN); const passengers=[]; // taxis wait to fill up
   const routePath=roadPath(route.from,route.to);
@@ -1879,6 +1880,10 @@ function updateCabin(dt){
   needle(u.needles.rpm, Math.PI*0.75-rpmNorm*Math.PI*1.5+jitter*1.6);
   const roughRoad=vehicleState.surface==='gravel'||vehicleState.surface==='offroad';
   needle(u.needles.fuel, Math.PI*0.85-clamp(S.fuel/100,0,1)*Math.PI*0.7+(roughRoad?Math.sin(elapsed*8.7)*0.02:0), 55, 12);
+  // coolant temperature: warms under load, cools when the engine is off
+  const tempTarget=vehicleState.engineOn?0.60+clamp(Math.abs(vehicleState.speed)/45,0,1)*0.18:0.10;
+  engineTemp+=(tempTarget-engineTemp)*Math.min(1,dts*0.06);
+  needle(u.needles.temp, Math.PI*0.85-clamp(engineTemp,0,1)*Math.PI*0.7, 55, 12);
   // Steering wheel: 2.5 turns lock-to-lock for a van, lagging slightly behind the command.
   const lock=Math.PI*1.25, wheelTarget=-vehicleState.steering*lock;
   const wa=(wheelTarget-u.wheel.rotation.z)*70-(u.wheel._v||0)*12; u.wheel._v=(u.wheel._v||0)+wa*dts; u.wheel.rotation.z+=u.wheel._v*dts;
@@ -1917,6 +1922,9 @@ function updateCabin(dt){
 }
 function updateMirror(){
   if(!mirrorRT||!mirrorCam||!cabin||!cabin.visible||!renderer) return;
+  // mirror resolution + refresh rate follow the quality governor
+  const wantW=perfLevel>=2?128:perfLevel>=1?192:256;
+  if(mirrorRT.width!==wantW){ mirrorRT.dispose(); mirrorRT=new THREE.WebGLRenderTarget(wantW,wantW/2); mirrorCam.aspect=2; mirrorCam.updateProjectionMatrix(); cabin.userData.mirrorMat.map=null; }
   const every=perfLevel>=2?8:perfLevel>=1?6:4; // adaptive: mirrors refresh less often when quality drops
   if((mirrorFrame++%every)!==0) return;
   playerVehicle.updateMatrixWorld(true);
