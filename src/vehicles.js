@@ -459,7 +459,7 @@ export function buildCabinInterior(THREE,spec){
     :spec.kind==='bakkie'?F+1.85:F+1.5;
   const dashZ=frontZ+Math.max(0.30,L*0.06);              // anchor kept for the cabin camera code
   const headerZ=shieldTopZ+0.03;
-  const eyeX=W*0.22, eyeY=Math.max(1.05,Math.min(1.55,H*0.58)), eyeZ=shieldTopZ+Math.max(0.35,L*0.075);
+  const eyeX=spec.eye?.x ?? W*0.22, eyeY=spec.eye?.y ?? Math.max(1.05,Math.min(1.55,H*0.58)), eyeZ=spec.eye?.z ?? shieldTopZ+Math.max(0.35,L*0.075); // per-vehicle seat/eye override, else derived posture
   const floorY=Math.max(0.40,H*0.19);
   const roofY=Math.min(H-0.12,eyeY+0.66);
   const beltY=Math.min(eyeY-0.20,Math.max(floorY+0.40,roofY-0.25)); // window sill
@@ -603,13 +603,24 @@ export function buildCabinInterior(THREE,spec){
   box(0.03,0.10,0.03,darkMat,0,roofY-0.06,headerZ+0.02);
   for(const s of [-1,1]) box(0.56,0.025,0.24,headMat,s*0.42,roofY-0.10,headerZ+0.14,-0.22);
 
+  // taxi clutter: fare tray with coins, handwritten notice, phone, licence disc, air freshener
+  box(0.30,0.025,0.16,darkMat,eyeX-0.24,dashTop+0.055,dashZ+0.18);
+  for(let i=0;i<4;i++) cyl(0.016,0.016,0.006,10,chromeMat,eyeX-0.33+i*0.045,dashTop+0.072,dashZ+0.17);
+  const noticeTex=decalTex(THREE,'cabin-notice-'+spec.id,128,64,(ctx,w,h)=>{ ctx.fillStyle='#f5f0e1'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#9a3412'; ctx.lineWidth=4; ctx.strokeRect(4,4,w-8,h-8);
+    ctx.fillStyle='#111827'; ctx.font='bold 15px Arial'; ctx.textAlign='center'; ctx.fillText('PAY BEFORE',w/2,28); ctx.fillText('YOU ALIGHT',w/2,48); });
+  const notice=new THREE.Mesh(new THREE.PlaneGeometry(0.17,0.09),new THREE.MeshBasicMaterial({map:noticeTex})); notice.position.set(-0.10,dashTop+0.075,dashZ+0.06); notice.rotation.set(-1.05,0.12,0); g.add(notice);
+  box(0.07,0.012,0.12,darkMat,0.20,dashTop+0.055,dashZ+0.22);
+  const phone=new THREE.Mesh(new THREE.PlaneGeometry(0.06,0.10),new THREE.MeshBasicMaterial({color:0x0b1220})); phone.position.set(0.20,dashTop+0.062,dashZ+0.22); phone.rotation.x=-Math.PI/2; g.add(phone);
+  const disc=new THREE.Mesh(new THREE.CircleGeometry(0.065,18),new THREE.MeshBasicMaterial({color:0xe8eef5})); disc.position.set(-W*0.30,dashTop+0.20,dashZ-0.20); disc.rotation.x=-0.35; g.add(disc);
+  cyl(0.004,0.004,0.10,6,darkMat,0.05,roofY-0.24,headerZ+0.10);
+  box(0.045,0.06,0.012,new THREE.MeshBasicMaterial({color:0xf97316}),0.05,roofY-0.33,headerZ+0.10,0,0,0.15);
   // exterior side mirrors, glass angled toward the driver
   for(const s of [-1,1]){
     box(0.14,0.10,0.06,darkMat,s*(W/2+0.10),eyeY-0.12,-1.30);
     const gl=new THREE.Mesh(new THREE.PlaneGeometry(0.12,0.08),glassMat); gl.position.set(s*(W/2+0.10),eyeY-0.12,-1.268); gl.rotation.y=-s*0.55; g.add(gl);
   }
 
-  g.userData={specId:spec.id,eye:{x:eyeX,y:eyeY,z:eyeZ},dashZ,roofY,wheel,needles:{speed:speedNeedle,rpm:rpmNeedle,fuel:fuelNeedle},
+  g.userData={specId:spec.id,eye:{x:eyeX,y:eyeY,z:eyeZ},dashZ,roofY,wheel,needles:{speed:speedNeedle,rpm:rpmNeedle,fuel:fuelNeedle},gaugeFaceMat:face.material,
     gps:{canvas:gpsCanvas,ctx:gpsCanvas.getContext('2d'),tex:gpsTex},mirror,mirrorMat,indL,indR,indMats:[indMatL,indMatR],cabinLight};
   g.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } });
   return g;

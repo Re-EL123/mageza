@@ -30,6 +30,8 @@ let playerVehicle=null, playerMesh=null, onFootPerson=null;
 let inVehicle=true, vehicleState={speed:0,steering:0,heading:0,throttle:0,brakeLight:false};
 let keys={}, touch={};
 let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=false,lastMouse={x:0,y:0};
+// Dashboard head rig: spring-smoothed lurch/lean/bounce from the physics plus free look.
+const dashMotion={fwd:0,fwdV:0,side:0,sideV:0,vert:0,vertV:0,prevSpeed:0,prevHeading:0,lookYaw:0,lookPitch:0,lookYawT:0,lookPitchT:0};
 let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[], parkedMeshes=[], hailers=[], trains=[];
 let farePasses=[], chatterAt=0, marshalSayAt=0, autoBoardAt=0, ignition=true;
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
@@ -1211,7 +1213,9 @@ function bindMouse(){
     downInfo=null; });
   c.addEventListener('dblclick',()=>{ focusTarget=null; toast('Camera focus cleared'); });
   addEventListener('mousemove',e=>{ mouseClient={x:e.clientX,y:e.clientY}; mouseNDC={x:(e.clientX/innerWidth)*2-1,y:-(e.clientY/innerHeight)*2+1}; mouseMovedAt=performance.now();
-    if(!dragging) return; const dx=e.clientX-lastMouse.x, dy=e.clientY-lastMouse.y; lastMouse={x:e.clientX,y:e.clientY}; camOrbit.yaw-=dx*0.005; camOrbit.pitch=clamp(camOrbit.pitch+dy*0.003,0.06,1.2); });
+    if(!dragging) return; const dx=e.clientX-lastMouse.x, dy=e.clientY-lastMouse.y; lastMouse={x:e.clientX,y:e.clientY};
+    if(camMode===2){ dashMotion.lookYawT=clamp(dashMotion.lookYawT+dx*0.004,-1.5,1.5); dashMotion.lookPitchT=clamp(dashMotion.lookPitchT-dy*0.0025,-0.5,0.5); return; }
+    camOrbit.yaw-=dx*0.005; camOrbit.pitch=clamp(camOrbit.pitch+dy*0.003,0.06,1.2); });
   // Big-map click: snap GPS to nearest rank with a ghost ring preview
   $('bigMap')?.addEventListener('click',e=>{ const r=e.currentTarget.getBoundingClientRect();
     const wx=((e.clientX-r.left)/r.width)*2300-1150, wz=((e.clientY-r.top)/r.height)*3150-1400;
@@ -1561,6 +1565,7 @@ function pollGamepad(){
     padInput.left=ax<-0.25||!!gp.buttons[14]?.pressed; padInput.right=ax>0.25||!!gp.buttons[15]?.pressed;
     padInput.up=ay<-0.4||(gp.buttons[7]?.value||0)>0.15; padInput.down=ay>0.4||(gp.buttons[6]?.value||0)>0.15;
     padInput.hand=!!gp.buttons[1]?.pressed; padInput.steer=clamp(ax,-1,1); padInput.clutch=!!gp.buttons[4]?.pressed;
+    padInput.lookX=gp.axes[2]||0; padInput.lookY=gp.axes[3]||0; // right stick: look around in the cabin
     const edge=(i)=>gp.buttons[i]?.pressed&&!padPrev[i];
     if(edge(0)) toggleEnterExit();
     if(edge(2)&&inVehicle) interact();
@@ -1785,10 +1790,29 @@ function updateCamera(dt){
   }
   if(inVehicle&&camMode===2){ // full cabin interior, right-hand drive (SA spec)
     ensureCabin(); cabin.visible=true;
-    const eye=cabin.userData.eye;
-    tmpV.set(eye.x,eye.y,eye.z); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
-    camera.position.y+=headBob(1.8); camera.position.x+=Math.sin(elapsed*(3.2+spd*0.25))*Math.min(1,spd/14)*0.005;
-    tmpV.set(eye.x,eye.y-0.14,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=72; camera.updateProjectionMatrix(); return;
+    const eye=cabin.userData.eye, dm=dashMotion, hd=Math.max(1e-4,Math.min(0.05,dt));
+    // Head motion from the physics, spring-smoothed: forward lurch, sideways lean (lagging the
+    // body) and a small vertical bounce. Amplitudes stay a few centimetres to avoid nausea.
+    const accel=(vehicleState.speed-dm.prevSpeed)/hd; dm.prevSpeed=vehicleState.speed;
+    let dh=vehicleState.heading-dm.prevHeading; while(dh>Math.PI)dh-=Math.PI*2; while(dh<-Math.PI)dh+=Math.PI*2; dm.prevHeading=vehicleState.heading;
+    const latAcc=clamp(vehicleState.speed*dh/hd,-16,16);
+    const spring=(cur,vel,target,k,c)=>{ const a=(target-cur)*k-vel*c, nv=vel+a*hd; return [cur+nv*hd,nv]; };
+    [dm.fwd,dm.fwdV]=spring(dm.fwd,dm.fwdV,clamp(-accel*0.004,-0.03,0.03),42,9);
+    [dm.side,dm.sideV]=spring(dm.side,dm.sideV,clamp(latAcc*0.0035,-0.04,0.04),36,8);
+    const bumpAmp=(rough?1:0.22)*Math.min(1,spd/9)*0.006;
+    [dm.vert,dm.vertV]=spring(dm.vert,dm.vertV,Math.sin(elapsed*(19+spd*0.6))*bumpAmp,60,10);
+    // Free look: drag / right stick, easing back to centre when released; hold B to glance back.
+    if(Math.abs(padInput.lookX||0)>0.12||Math.abs(padInput.lookY||0)>0.12){
+      dm.lookYawT=clamp(dm.lookYawT-(padInput.lookX||0)*hd*1.6,-1.5,1.5); dm.lookPitchT=clamp(dm.lookPitchT-(padInput.lookY||0)*hd*1.1,-0.5,0.5); }
+    else if(!dragging){ const decay=Math.exp(-2.6*hd); dm.lookYawT*=decay; dm.lookPitchT*=decay; }
+    if(keyDown('KeyB')){ dm.lookYawT=Math.PI*0.92; dm.lookPitchT=-0.12; }
+    dm.lookYaw+=(dm.lookYawT-dm.lookYaw)*Math.min(1,hd*12);
+    dm.lookPitch+=(dm.lookPitchT-dm.lookPitch)*Math.min(1,hd*12);
+    tmpV.set(eye.x+dm.side,eye.y+dm.vert,eye.z+dm.fwd); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
+    const gaze=dm.lookYaw+clamp(vehicleState.steering,-1,1)*0.12*Math.min(1,spd/9); // gaze leads into the corner
+    tmpV.set(eye.x+dm.side+Math.sin(gaze)*30, eye.y+dm.vert-0.14+dm.lookPitch*18, eye.z+dm.fwd-Math.cos(gaze)*30);
+    playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV);
+    camera.fov=(S.settings.fov||72)+clamp((Math.abs(vehicleState.speed)*3-80)*0.05,0,6); camera.updateProjectionMatrix(); return;
   }
   camera.fov=62+(inVehicle?clamp((Math.abs(vehicleState.speed)*3-85)*0.055,0,4.5):0); camera.updateProjectionMatrix();
   if(camMode===3){ // God view: elevated orbit rig around the player (pan via drag-orbit, zoom via wheel)
@@ -1844,13 +1868,20 @@ function ensureCabin(){
 }
 function updateCabin(dt){
   if(!cabin||!cabin.visible) return;
-  const u=cabin.userData;
+  const u=cabin.userData, dts=Math.min(0.05,dt||0.016);
   const kmh=Math.abs(vehicleState.speed)*3;
-  u.needles.speed.rotation.z=Math.PI*0.75-clamp(kmh/180,0,1)*Math.PI*1.5;
+  // Needles behave like real ones: a little inertia, slight overshoot and idle jitter, never in lockstep.
+  const needle=(n,target,k=95,c=15)=>{ n._v=n._v||0; const a=(target-n.rotation.z)*k-n._v*c; n._v+=a*dts; n.rotation.z+=n._v*dts; };
+  const jitter=Math.sin(elapsed*43)*0.006*Math.min(1,Math.abs(vehicleState.speed)/6);
+  needle(u.needles.speed, Math.PI*0.75-clamp(kmh/180,0,1)*Math.PI*1.5+jitter);
   const rpmNorm=(physicsRig&&physicsRig.ready)?clamp((vehicleState.rpm||0)/5200,0,1):clamp(vehicleState.rpm||0,0,1);
-  u.needles.rpm.rotation.z=Math.PI*0.75-rpmNorm*Math.PI*1.5;
-  u.needles.fuel.rotation.z=Math.PI*0.85-clamp(S.fuel/100,0,1)*Math.PI*0.7;
-  u.wheel.rotation.z=-vehicleState.steering*1.8;
+  needle(u.needles.rpm, Math.PI*0.75-rpmNorm*Math.PI*1.5+jitter*1.6);
+  const roughRoad=vehicleState.surface==='gravel'||vehicleState.surface==='offroad';
+  needle(u.needles.fuel, Math.PI*0.85-clamp(S.fuel/100,0,1)*Math.PI*0.7+(roughRoad?Math.sin(elapsed*8.7)*0.02:0), 55, 12);
+  // Steering wheel: 2.5 turns lock-to-lock for a van, lagging slightly behind the command.
+  const lock=Math.PI*1.25, wheelTarget=-vehicleState.steering*lock;
+  const wa=(wheelTarget-u.wheel.rotation.z)*70-(u.wheel._v||0)*12; u.wheel._v=(u.wheel._v||0)+wa*dts; u.wheel.rotation.z+=u.wheel._v*dts;
+  if(u.gaugeFaceMat){ const night=clock<6||clock>18.5, lightsOn=!!playerVehicle?.userData?._lightsOn; u.gaugeFaceMat.color.setScalar(night?(lightsOn?1.0:0.55):1); }
   const blink=Math.floor(elapsed*1.5)%2===0, ind=vehicleState.indicator||0;
   u.indMats[0].opacity=ind<0&&blink?1:0.1;
   u.indMats[1].opacity=ind>0&&blink?1:0.1;
@@ -1871,7 +1902,8 @@ function updateCabin(dt){
 }
 function updateMirror(){
   if(!mirrorRT||!mirrorCam||!cabin||!cabin.visible||!renderer) return;
-  if((mirrorFrame++%4)!==0) return;
+  const every=perfLevel>=2?8:perfLevel>=1?6:4; // adaptive: mirrors refresh less often when quality drops
+  if((mirrorFrame++%every)!==0) return;
   playerVehicle.updateMatrixWorld(true);
   const wp=new THREE.Vector3(); cabin.userData.mirror.getWorldPosition(wp);
   const back=vehicleState.heading+Math.PI;
@@ -2172,7 +2204,7 @@ function updateHoverTooltip(){
 
 // ---------- Wiring ----------
 function syncSettingsUI(){
-  $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||110; $('trafficVal').textContent=S.settings.traffic||110;
+  $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||110; $('trafficVal').textContent=S.settings.traffic||110; $('setFov').value=String(S.settings.fov||72); $('fovVal').textContent=S.settings.fov||72;
   $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=S.settings.handling||'realistic'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false;
   $('radioSelect').value=S.settings.radio||'off';
 }
@@ -2212,6 +2244,7 @@ function wireUI(){
   $('btnQuitMenu').onclick=()=>{ saveGame(true); paused=false; closeAllModals(); $('hud').classList.add('hidden'); $('menu').classList.remove('hidden'); playing=false; refreshMenuSaveLine(); };
   $('btnMapHud').onclick=toggleMap; $('btnPauseHud').onclick=()=>togglePause(true);
   $('setTraffic').oninput=e=>$('trafficVal').textContent=e.target.value;
+  $('setFov').oninput=e=>$('fovVal').textContent=e.target.value;
   $('setRim').onchange=e=>{ S.rimStyle=e.target.value; rebuildPlayerVehicle(); saveGame(true); toast('Rims fitted: '+e.target.selectedOptions[0].text); };
   $('setTrim').onchange=e=>{ S.trimColor=parseInt(e.target.value,16); rebuildPlayerVehicle(); saveGame(true); toast('Interior trim updated'); };
   $('setAssoc').onchange=e=>{ S.association=e.target.value; rebuildPlayerVehicle(); saveGame(true); toast('Association branding: '+e.target.value); };
@@ -2219,7 +2252,7 @@ function wireUI(){
     if(S.wallet<8000){ pulseMoney(true); toast(`Sound system costs R8,000 — you have ${fmtR(S.wallet)}.`); return; }
     S.wallet-=8000; S.soundSystem=true; audio.soundBoost=true; if(audio.master) audio.master.gain.value=0.85; audio.cash(); syncCustomiseUI(); saveGame(true); toast('Sound system installed — radio thumps through the rank.'); };
   $('btnSaveSettings').onclick=()=>{
-    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; if(S.settings.handling==='realistic') ensurePhysics();
+    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; if(S.settings.handling==='realistic') ensurePhysics();
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
     weather.mode=S.settings.weather; if(weather.mode!=='auto') weather.current=weather.mode;
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }
