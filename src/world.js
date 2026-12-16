@@ -1,4 +1,4 @@
-import { seededRandom, dist } from './logic.js';
+import { seededRandom, dist, buildRoadLevels, makeChunkStreamer } from './logic.js';
 import { buildVehicleMesh } from './vehicles.js';
 import { OSM_CORRIDORS } from './osm_corridors.js';
 import { RAIL_LINES } from './rail_data.js';
@@ -6,24 +6,24 @@ import { RAIL_LINES } from './rail_data.js';
 // Scaled Gauteng geography (1 unit ≈ 12 m). Real relative positions of places,
 // compressed for browser playability. Roads follow graph nodes, never straight teleport lines.
 export const PLACES = {
-  katlehong:{id:'katlehong',name:'Katlehong',x:-410,z:441,district:'township'},
-  germiston:{id:'germiston',name:'Germiston',x:-196,z:152,district:'industrial'},
-  joburg:{id:'joburg',name:'Johannesburg CBD',x:-355,z:-24,district:'cbd'},
-  soweto:{id:'soweto',name:'Soweto',x:-623,z:-102,district:'township'},
-  alberton:{id:'alberton',name:'Alberton',x:-342,z:212,district:'suburban'},
-  tembisa:{id:'tembisa',name:'Tembisa',x:221,z:-437,district:'township'},
-  pretoria:{id:'pretoria',name:'Pretoria',x:565,z:-1229,district:'cbd'},
-  alexandra:{id:'alexandra',name:'Alexandra',x:-125,z:-273,district:'township'},
-  sandton:{id:'sandton',name:'Sandton',x:-146,z:-417,district:'suburban'},
-  benoni:{id:'benoni',name:'Benoni',x:52,z:150,district:'suburban'},
-  boksburg:{id:'boksburg',name:'Boksburg',x:-48,z:168,district:'industrial'},
-  kempton:{id:'kempton',name:'Kempton Park',x:90,z:-187,district:'suburban'},
-  randburg:{id:'randburg',name:'Randburg',x:-250,z:-388,district:'suburban'},
+  katlehong:{id:'katlehong',name:'Katlehong',x:-410,z:441,district:'township',province:'Gauteng'},
+  germiston:{id:'germiston',name:'Germiston',x:-196,z:152,district:'industrial',province:'Gauteng'},
+  joburg:{id:'joburg',name:'Johannesburg CBD',x:-355,z:-24,district:'cbd',province:'Gauteng'},
+  soweto:{id:'soweto',name:'Soweto',x:-623,z:-102,district:'township',province:'Gauteng'},
+  alberton:{id:'alberton',name:'Alberton',x:-342,z:212,district:'suburban',province:'Gauteng'},
+  tembisa:{id:'tembisa',name:'Tembisa',x:221,z:-437,district:'township',province:'Gauteng'},
+  pretoria:{id:'pretoria',name:'Pretoria',x:565,z:-1229,district:'cbd',province:'Gauteng'},
+  alexandra:{id:'alexandra',name:'Alexandra',x:-125,z:-273,district:'township',province:'Gauteng'},
+  sandton:{id:'sandton',name:'Sandton',x:-146,z:-417,district:'suburban',province:'Gauteng'},
+  benoni:{id:'benoni',name:'Benoni',x:52,z:150,district:'suburban',province:'Gauteng'},
+  boksburg:{id:'boksburg',name:'Boksburg',x:-48,z:168,district:'industrial',province:'Gauteng'},
+  kempton:{id:'kempton',name:'Kempton Park',x:90,z:-187,district:'suburban',province:'Gauteng'},
+  randburg:{id:'randburg',name:'Randburg',x:-250,z:-388,district:'suburban',province:'Gauteng'},
   // KwaZulu-Natal (second playable region, reached via the N3)
-  durban:{id:'durban',name:'Durban',x:689,z:1524,district:'cbd'},
-  umlazi:{id:'umlazi',name:'Umlazi',x:621,z:1559,district:'township'},
-  pietermaritzburg:{id:'pietermaritzburg',name:'Pietermaritzburg',x:276,z:1356,district:'suburban'},
-  richardsbay:{id:'richardsbay',name:'Richards Bay',x:1339,z:1087,district:'industrial'},
+  durban:{id:'durban',name:'Durban',x:689,z:1524,district:'cbd',province:'KwaZulu-Natal'},
+  umlazi:{id:'umlazi',name:'Umlazi',x:621,z:1559,district:'township',province:'KwaZulu-Natal'},
+  pietermaritzburg:{id:'pietermaritzburg',name:'Pietermaritzburg',x:276,z:1356,district:'suburban',province:'KwaZulu-Natal'},
+  richardsbay:{id:'richardsbay',name:'Richards Bay',x:1339,z:1087,district:'industrial',province:'KwaZulu-Natal'},
 };
 export { RAIL_LINES };
 export const ROUTES = [
@@ -251,6 +251,9 @@ export function buildWorld(THREE, scene){
   const worldBits={trafficLights:[],ranks:[],petrols:[],colliders:[],lamps:null,signs:[]};
   const rnd=seededRandom(20261215);
   const {graph,edges,surface,meta,curves,sections}=buildGraph(); const world={graph,edges,surface,meta,curves,sections};
+  // Two-level road network: national corridors stay resident, local streets stream in chunks
+  world.levels=buildRoadLevels(graph,edges,meta,{chunkSize:400,places:PLACES});
+  world.streamer=makeChunkStreamer(world.levels.chunks,{radius:700,maxActive:10});
   const heightAt=(x,z)=>flattenedHeight(x,z,graph,edges,curves);
   world.heightAt=heightAt; worldBits.heightAt=heightAt; worldBits.world=world;
 

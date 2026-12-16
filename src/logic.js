@@ -22,6 +22,72 @@ export function satisfactionScore({collisions=0, harshBrakes=0, speedingSecs=0, 
   if(durationMins>expectedMins) s -= (durationMins-expectedMins)*4;
   return Math.max(5, Math.min(100, Math.round(s)));
 }
+// --- Two-level road network: national corridors (N/R routes, freeways) stay resident, while
+// local streets live in spatial chunks that stream in around the player. This keeps long-haul
+// routing and future provinces cheap: the national graph is small and always available, and
+// only the streets near the player (plus the route's endpoints) need to be in memory. ---
+export function roadLevelOf(meta={}){
+  const cls=String(meta.cls||'').toUpperCase();
+  if(meta.freeway) return 'national';
+  if(/^[NR]\d/.test(cls)) return 'national';
+  const nm=String(meta.name||'').toUpperCase();
+  if(/(^|\s)[NR]\d/.test(nm)) return 'national';
+  return 'local';
+}
+export function buildRoadLevels(graph, edges, meta={}, {chunkSize=400, places=null}={}){
+  const key=(a,b)=>[a,b].sort().join('|');
+  const levelOf=new Map(), nationalEdges=[], localEdges=[];
+  for(const e of edges){ const k=key(e[0],e[1]); const lv=roadLevelOf(meta[k]||{}); levelOf.set(k,lv); (lv==='national'?nationalEdges:localEdges).push(e); }
+  const nationalNodes=new Set(); for(const e of nationalEdges){ nationalNodes.add(e[0]); nationalNodes.add(e[1]); }
+  const chunkMap=new Map();
+  for(const e of localEdges){ const A=graph[e[0]],B=graph[e[1]]; if(!A||!B) continue;
+    const cx=Math.floor((A.x+B.x)/2/chunkSize), cz=Math.floor((A.z+B.z)/2/chunkSize), id=cx+','+cz;
+    let c=chunkMap.get(id); if(!c){ c={id,cx:cx*chunkSize+chunkSize/2,cz:cz*chunkSize+chunkSize/2,edges:[],nodes:new Set(),province:null}; chunkMap.set(id,c); }
+    c.edges.push(e); c.nodes.add(e[0]); c.nodes.add(e[1]); }
+  const chunks=[...chunkMap.values()].map(c=>({...c,nodes:[...c.nodes]}));
+  const placeList=places?(Array.isArray(places)?places:Object.values(places)):null; // accept array or id->place map
+  if(placeList) for(const c of chunks){ let best=null,bd=Infinity; for(const p of placeList){ const d=(p.x-c.cx)**2+(p.z-c.cz)**2; if(d<bd){bd=d;best=p;} } c.province=best?.province||null; }
+  return {chunkSize, levelOf, national:{edges:nationalEdges,nodes:nationalNodes}, local:{edges:localEdges}, chunks};
+}
+// Keeps the nearest chunks active (optionally weighted toward where the player is heading).
+// The active set changes only when the ranking changes, so callers can react to enter/leave.
+export function makeChunkStreamer(chunks, {radius=700, maxActive=10, preload=350}={}){
+  const active=new Set();
+  const streamer={ active, radius, maxActive,
+    update(x,z,heading=null){
+      const want=[];
+      for(const c of chunks){ const d=Math.hypot(c.cx-x,c.cz-z); let score=d;
+        if(heading!==null){ const px=x-Math.sin(heading)*preload, pz=z-Math.cos(heading)*preload; score=Math.min(d,Math.hypot(c.cx-px,c.cz-pz)); }
+        if(score<radius) want.push([score,c.id]); }
+      want.sort((a,b)=>a[0]-b[0]);
+      active.clear(); for(const [,id] of want.slice(0,maxActive)) active.add(id);
+      return active; },
+    isActive:id=>active.has(id) };
+  return streamer;
+}
+// National edges + the local chunks that are active (or nearest the given points).
+export function networkSubgraph(levels, graph, {streamer=null, points=[]}={}){
+  const nodes=new Set(levels.national.nodes), edges=[...levels.national.edges];
+  const active=streamer?streamer.active:new Set(levels.chunks.map(c=>c.id));
+  for(const c of levels.chunks){
+    let take=active.has(c.id);
+    if(!take) for(const p of points){ if(Math.hypot(c.cx-p.x,c.cz-p.z)<levels.chunkSize){ take=true; break; } }
+    if(!take) continue;
+    for(const id of c.nodes) nodes.add(id); edges.push(...c.edges);
+  }
+  for(const e of edges){ nodes.add(e[0]); nodes.add(e[1]); }
+  const sub={}; for(const id of nodes) if(graph[id]) sub[id]=graph[id];
+  return {graph:sub, edges};
+}
+// Route over the two-level network: local streets around both endpoints + national corridors in
+// between. Falls back to the full graph if a connector happens to be outside the active chunks.
+export function twoLevelPath(graph, edges, levels, fromId, toId, {streamer=null}={}){
+  if(!levels || !graph[fromId] || !graph[toId]) return shortestPath(graph, edges, fromId, toId);
+  if(fromId===toId) return [fromId];
+  const sub=networkSubgraph(levels, graph, {streamer, points:[graph[fromId],graph[toId]]});
+  const p=shortestPath(sub.graph, sub.edges, fromId, toId);
+  return p.length>1?p:shortestPath(graph, edges, fromId, toId);
+}
 // Dijkstra over {id:{x,z,neighbours}} graph. Returns [ids] or [].
 export function shortestPath(graph, edges, fromId, toId){
   const adj=new Map(); Object.keys(graph).forEach(id=>adj.set(id,[]));

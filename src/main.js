@@ -5,7 +5,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
 import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
-import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
+import { shortestPath, twoLevelPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
 
@@ -235,7 +235,13 @@ function renderRoutes(place){
   $('routeList').querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>startShift(ROUTES.find(r=>r.id===b.dataset.route)));
   $('btnFillRoute').onclick=()=>{ const r=all[0]; startShift(r); setTimeout(()=>boardAllWaiting(),150); };
 }
-function routeKm(r){ const path=shortestPath(world.graph,world.edges,r.from,r.to); return pathLengthKm(world.graph,path,0.012)||dist(PLACES[r.from],PLACES[r.to])*0.012; }
+// two-level routing: stream local streets around the origin, keep national corridors resident
+function roadPath(fromId,toId){
+  const A=world?.graph?.[fromId];
+  if(A && world?.streamer) world.streamer.update(A.x,A.z,vehicleState.heading);
+  return twoLevelPath(world.graph,world.edges,world.levels,fromId,toId,{streamer:world?.streamer});
+}
+function routeKm(r){ const path=roadPath(r.from,r.to); return pathLengthKm(world.graph,path,0.012)||dist(PLACES[r.from],PLACES[r.to])*0.012; }
 function dist(a,b){ return Math.hypot(a.x-b.x,a.z-b.z); }
 function startShift(route){
   if(!route) return;
@@ -245,7 +251,7 @@ function startShift(route){
   stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0,missedStops:0};
   const origin=PLACES[route.from], dest=PLACES[route.to];
   const capN=capacity(); const n=capN>=12?Math.min(capN,12+Math.floor(Math.random()*4)):Math.max(2,capN); const passengers=[]; // taxis wait to fill up
-  const routePath=shortestPath(world.graph,world.edges,route.from,route.to);
+  const routePath=roadPath(route.from,route.to);
   const pathIdxOf={}; routePath.forEach((id,idx)=>{ pathIdxOf[id]=idx; });
   const stops=routePath.filter(id=>PLACES[id]); // places along this route, in order
   if(!stops.length||stops[0]!==route.from) stops.unshift(route.from);
@@ -305,7 +311,7 @@ function intermediatePlace(route){
   for(const p of Object.values(PLACES)){ if(p.id===route.from||p.id===route.to) continue; const d=distToSegment(p.x,p.z,a,b); const along=((p.x-a.x)*(b.x-a.x)+(p.z-a.z)*(b.z-a.z))/(dist(a,b)||1); if(d<90&&along>45&&along<dist(a,b)-45&&d<bd){bd=d;best=p;} }
   return best;
 }
-function routeKmBetween(fromId,toId){ const path=shortestPath(world.graph,world.edges,fromId,toId); return pathLengthKm(world.graph,path,0.012)||dist(PLACES[fromId],PLACES[toId])*0.012; }
+function routeKmBetween(fromId,toId){ const path=roadPath(fromId,toId); return pathLengthKm(world.graph,path,0.012)||dist(PLACES[fromId],PLACES[toId])*0.012; }
 function clearShiftMeshes(){ if(shift) for(const p of shift.passengers){ if(p.mesh) scene.remove(p.mesh); if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; } } farePasses=[]; }
 function capacity(){ const v=VEHICLES[S.vehicle]; if(v?.seats) return v.seats; const k=v?.kind; return k==='minibus'?15: k==='bus'?40: k==='truck'?2: k==='bakkie'?5:5; }
 function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?onboardCount():0}/${capacity()}`; } // boarding counts as on board: one consistent number everywhere
@@ -475,7 +481,7 @@ function setGps(destId){ gpsDestId=destId; }
 function computeGps(x,z,destId){
   if(!destId||!world) return null;
   const from=nearestNodeFor(world,x,z);
-  const path=shortestPath(world.graph,world.edges,from,destId);
+  const path=roadPath(from,destId);
   if(!path.length) return null;
   // advance to first waypoint >14 away
   for(let i=1;i<path.length;i++){ const n=world.graph[path[i]]; if(Math.hypot(n.x-x,n.z-z)>14) { gpsPath=path; gpsIdx=i; return n; } }
@@ -2139,12 +2145,14 @@ function loop(now){
 function stepDownQuality(fps){
   perfLevel++;
   if(perfLevel===1&&composer){ composer=null; postfxWanted=false; logDispatch(`Auto quality: post-processing off (${fps.toFixed(0)} fps)`,'alert'); toast('Performance mode: post-processing off for smoother driving'); return; }
+  if(world?.streamer) world.streamer.maxActive=Math.max(4,10-perfLevel*2); // stream fewer street chunks when quality drops
   if(perfLevel<=3){ const pr=Math.max(1,(renderer.getPixelRatio()||1)-0.3); renderer.setPixelRatio(pr);
     if(perfLevel===3&&sun){ sun.castShadow=false; toast('Performance mode: shadows off, resolution lowered'); }
     logDispatch(`Auto quality: resolution x${pr.toFixed(2)} (${fps.toFixed(0)} fps)`,'alert'); }
 }
 function updateVisibilityCulling(){
   if(!playerVehicle) return; const px=playerVehicle.position.x, pz=playerVehicle.position.z;
+  if(world?.streamer) world.streamer.update(px,pz,inVehicle?vehicleState.heading:null);
   const vis=(m,range)=>{ if(!m) return; const dx=m.position.x-px, dz=m.position.z-pz; m.visible=(dx*dx+dz*dz)<range*range; };
   for(const ped of peds) vis(ped.mesh,340);
   for(const t of traffic) vis(t.mesh,380);
@@ -2239,4 +2247,4 @@ function wireUI(){
 wireUI(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); renderLog();
 requestAnimationFrame(loop);
 // expose for automated tests / debugging
-window.__mageza={rev:'cabin2',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic}),physics:()=>physicsRig };
+window.__mageza={rev:'graph2',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic,roadLevels:()=>world?{activeChunks:[...world.streamer.active],totalChunks:world.levels.chunks.length,nationalEdges:world.levels.national.edges.length,localEdges:world.levels.local.edges.length,chunkSize:world.levels.chunkSize}:null}),physics:()=>physicsRig };

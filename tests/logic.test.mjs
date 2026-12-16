@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
+import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, networkSubgraph, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
@@ -119,3 +119,32 @@ for(const [ux,uz] of [[1,0],[0,-1],[0.6,0.8],[-0.8,0.6]]){ const l=leftOf(ux,uz)
   assert(aeroDrag(1.225, 0.8, 2.3, 30) >= 3.9 * aeroDrag(1.225, 0.8, 2.3, 15), 'drag grows with v^2');
 }
 console.log('ALL LOGIC TESTS PASSED');
+
+// --- Two-level road network: national corridors resident, local streets in streamed chunks ---
+{
+  const w=buildGraph();
+  const levels=buildRoadLevels(w.graph,w.edges,w.meta,{chunkSize:400,places:PLACES});
+  assert.strictEqual(levels.national.edges.length+levels.local.edges.length,w.edges.length,'every edge classified exactly once');
+  assert(levels.national.edges.length>0&&levels.local.edges.length>0,'both levels populated');
+  assert(levels.chunks.length>1,'local streets split into spatial chunks');
+  assert(levels.chunks.every(c=>c.province),'every chunk tagged with a province');
+  const nat={}; for(const id of levels.national.nodes) nat[id]=w.graph[id];
+  assert(shortestPath(nat,levels.national.edges,'joburg','durban').length>=2,'national graph connects Joburg to Durban');
+  const st=makeChunkStreamer(levels.chunks,{radius:700,maxActive:8});
+  st.update(PLACES.tembisa.x,PLACES.tembisa.z,0);
+  const nearTembisa=new Set(st.active);
+  assert(nearTembisa.size>0&&nearTembisa.size<=8,'active chunk set is bounded');
+  st.update(PLACES.durban.x,PLACES.durban.z,0);
+  assert([...st.active].every(id=>!nearTembisa.has(id)),'streaming follows the player');
+  const full=shortestPath(w.graph,w.edges,'joburg','durban');
+  const tl=twoLevelPath(w.graph,w.edges,levels,'joburg','durban',{streamer:st});
+  assert(tl.length>=2,'two-level long-haul route exists');
+  const kmFull=pathLengthKm(w.graph,full,0.012), kmTl=pathLengthKm(w.graph,tl,0.012);
+  assert(Math.abs(kmTl-kmFull)/kmFull<0.10,`two-level route near-optimal (${kmTl.toFixed(2)} vs ${kmFull.toFixed(2)} km)`);
+  const gautengChunk=levels.chunks.find(c=>c.province==='Gauteng');
+  const [la,lb]=gautengChunk.edges[0];
+  assert(twoLevelPath(w.graph,w.edges,levels,la,lb,{streamer:st}).length>=2,'local street trip routes');
+  const sub=networkSubgraph(levels,w.graph,{streamer:st,points:[w.graph.tembisa,w.graph.pretoria]});
+  assert(Object.keys(sub.graph).length<Object.keys(w.graph).length,'subgraph is smaller than the full graph');
+  console.log(`Levels: ${levels.national.edges.length} national / ${levels.local.edges.length} local edges, ${levels.chunks.length} chunks, long-haul ${kmTl.toFixed(1)} vs ${kmFull.toFixed(1)} km`);
+}
