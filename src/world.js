@@ -1,4 +1,4 @@
-import { seededRandom, dist, buildRoadLevels, makeChunkStreamer } from './logic.js';
+import { seededRandom, dist, buildRoadLevels, makeChunkStreamer, roadLevelOf, chunkKeyAt } from './logic.js';
 import { buildVehicleMesh } from './vehicles.js';
 import { OSM_CORRIDORS } from './osm_corridors.js';
 import { RAIL_LINES } from './rail_data.js';
@@ -298,7 +298,9 @@ export function buildWorld(THREE, scene){
   const uv=[];
   const roadWidthFor=(em,type)=> em.freeway?(em.cls[0]==='N'?22:19) : (em.cls||'').startsWith('R')?15 : (em.cls||'').startsWith('M')?14 : type==='gravel'?9:12;
   const cConcrete=new THREE.Color(0x84898e), cSkirt=new THREE.Color(0x4c4f53), cShoulder=new THREE.Color(0x97906f);
+  const edgeRanges=[]; // per-edge vertex/index ranges, so road geometry can be regrouped by chunk
   for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue;
+    const v0=pos.length/3, i0=idx.length, lv0=linePos.length/3, li0=lineIdx.length;
     const ekey=[a,b].sort().join('|'); const type=surface[ekey]; const em=meta[ekey]||{}; const cls=em.cls||'local';
     let hsh=0; for(const ch of ekey){ hsh^=ch.charCodeAt(0); hsh=Math.imul(hsh,16777619)>>>0; }
     const w=roadWidthFor(em,type)*(1+(((hsh>>3)%17)-8)*0.01);
@@ -359,13 +361,46 @@ export function buildWorld(THREE, scene){
       emitMark(0,0.35,cWhite,true);
     }
     if(type!=='gravel'){ emitMark(-(w/2-0.85),0.17,cWhite,false,0.045); emitMark(w/2-0.85,0.17,cWhite,false,0.045); }
+    edgeRanges.push({v0,v1:pos.length/3,i0,i1:idx.length,lv0,lv1:linePos.length/3,li0,li1:lineIdx.length,
+      national:roadLevelOf(em)==='national', chunk:chunkKeyAt((A.x+B.x)/2,(A.z+B.z)/2,400)});
   }
 
-  const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(col,3)); roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); roadGeo.setIndex(idx); roadGeo.computeVertexNormals();
+  // Regroup the merged ribbons by road chunk (national corridors in one always-loaded group) so
+  // distant streets can be unloaded from the GPU: geometry is rebuilt from the raw arrays on entry
+  // and disposed on exit, driven by the chunk streamer.
   worldBits.roadMaterial=new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,bumpScale:0.35,vertexColors:true,roughness:0.95,side:THREE.DoubleSide});
-  const roads=new THREE.Mesh(roadGeo,worldBits.roadMaterial); roads.receiveShadow=true; roads.frustumCulled=false; scene.add(roads);
-  const lineGeo=new THREE.BufferGeometry(); lineGeo.setAttribute('position',new THREE.Float32BufferAttribute(linePos,3)); lineGeo.setAttribute('color',new THREE.Float32BufferAttribute(lineCol,3)); lineGeo.setIndex(lineIdx);
-  const lineMesh=new THREE.Mesh(lineGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})); lineMesh.frustumCulled=false; scene.add(lineMesh);
+  const lineMaterial=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+  const roadGroups=new Map();
+  for(const rg of edgeRanges){
+    const key=rg.national?'national':rg.chunk;
+    let g=roadGroups.get(key); if(!g){ g={v:[],c:[],u:[],i:[],lv:[],lc:[],li:[]}; roadGroups.set(key,g); }
+    for(let k=rg.v0*3;k<rg.v1*3;k++){ g.v.push(pos[k]); g.c.push(col[k]); }
+    for(let k=rg.v0*2;k<rg.v1*2;k++) g.u.push(uv[k]);
+    for(let k=rg.i0;k<rg.i1;k++) g.i.push(idx[k]-rg.v0);
+    for(let k=rg.lv0*3;k<rg.lv1*3;k++){ g.lv.push(linePos[k]); g.lc.push(lineCol[k]); }
+    for(let k=rg.li0;k<rg.li1;k++) g.li.push(lineIdx[k]-rg.lv0);
+  }
+  const mkGeo=(v,c,uvv,ii)=>{ const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
+    if(c) geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
+    if(uvv) geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvv,2));
+    geo.setIndex(ii); geo.computeVertexNormals(); return geo; };
+  const emptyGeo=new THREE.BufferGeometry();
+  world.chunkMeshes={};
+  for(const [key,g] of roadGroups){
+    const road=new THREE.Mesh(mkGeo(g.v,g.c,g.u,g.i),worldBits.roadMaterial); road.receiveShadow=true; road.frustumCulled=false; scene.add(road);
+    const lines=new THREE.Mesh(mkGeo(g.lv,g.lc,null,g.li),lineMaterial); lines.frustumCulled=false; scene.add(lines);
+    world.chunkMeshes[key]={road,lines,data:g,loaded:true};
+  }
+  world.streamChunkMeshes=active=>{
+    for(const [key,e] of Object.entries(world.chunkMeshes)){
+      const on=key==='national'||active.has(key);
+      if(on===e.loaded) continue;
+      if(on){ e.road.geometry=mkGeo(e.data.v,e.data.c,e.data.u,e.data.i); e.lines.geometry=mkGeo(e.data.lv,e.data.lc,null,e.data.li); e.road.visible=true; e.lines.visible=true; }
+      else { e.road.geometry.dispose(); e.road.geometry=emptyGeo; e.lines.geometry.dispose(); e.lines.geometry=emptyGeo; e.road.visible=false; e.lines.visible=false; }
+      e.loaded=on;
+    }
+  };
 
   // Junction aprons (rounded asphalt discs filling intersections), cat's-eye studs, potholes
   const dummyI=new THREE.Object3D();

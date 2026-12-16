@@ -34,6 +34,7 @@ export function roadLevelOf(meta={}){
   if(/(^|\s)[NR]\d/.test(nm)) return 'national';
   return 'local';
 }
+export function chunkKeyAt(x,z,chunkSize=400){ return Math.floor(x/chunkSize)+','+Math.floor(z/chunkSize); }
 export function buildRoadLevels(graph, edges, meta={}, {chunkSize=400, places=null}={}){
   const key=(a,b)=>[a,b].sort().join('|');
   const levelOf=new Map(), nationalEdges=[], localEdges=[];
@@ -41,7 +42,7 @@ export function buildRoadLevels(graph, edges, meta={}, {chunkSize=400, places=nu
   const nationalNodes=new Set(); for(const e of nationalEdges){ nationalNodes.add(e[0]); nationalNodes.add(e[1]); }
   const chunkMap=new Map();
   for(const e of localEdges){ const A=graph[e[0]],B=graph[e[1]]; if(!A||!B) continue;
-    const cx=Math.floor((A.x+B.x)/2/chunkSize), cz=Math.floor((A.z+B.z)/2/chunkSize), id=cx+','+cz;
+    const id=chunkKeyAt((A.x+B.x)/2,(A.z+B.z)/2,chunkSize), [cx,cz]=id.split(',').map(Number);
     let c=chunkMap.get(id); if(!c){ c={id,cx:cx*chunkSize+chunkSize/2,cz:cz*chunkSize+chunkSize/2,edges:[],nodes:new Set(),province:null}; chunkMap.set(id,c); }
     c.edges.push(e); c.nodes.add(e[0]); c.nodes.add(e[1]); }
   const chunks=[...chunkMap.values()].map(c=>({...c,nodes:[...c.nodes]}));
@@ -55,12 +56,13 @@ export function makeChunkStreamer(chunks, {radius=700, maxActive=10, preload=350
   const active=new Set();
   const streamer={ active, radius, maxActive,
     update(x,z,heading=null){
-      const want=[];
+      const must=[], want=[], inner=radius*0.6; // closest chunks are never dropped, the budget only gates the outer ring
       for(const c of chunks){ const d=Math.hypot(c.cx-x,c.cz-z); let score=d;
         if(heading!==null){ const px=x-Math.sin(heading)*preload, pz=z-Math.cos(heading)*preload; score=Math.min(d,Math.hypot(c.cx-px,c.cz-pz)); }
-        if(score<radius) want.push([score,c.id]); }
-      want.sort((a,b)=>a[0]-b[0]);
-      active.clear(); for(const [,id] of want.slice(0,maxActive)) active.add(id);
+        if(d<inner) must.push([d,c.id]); else if(score<radius) want.push([score,c.id]); }
+      must.sort((a,b)=>a[0]-b[0]); want.sort((a,b)=>a[0]-b[0]);
+      active.clear(); for(const [,id] of must) active.add(id);
+      for(const [,id] of want){ if(active.size>=maxActive) break; active.add(id); }
       return active; },
     isActive:id=>active.has(id) };
   return streamer;

@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, networkSubgraph, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
+import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, networkSubgraph, chunkKeyAt, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
@@ -132,7 +132,9 @@ console.log('ALL LOGIC TESTS PASSED');
   const nat={}; for(const id of levels.national.nodes) nat[id]=w.graph[id];
   assert(shortestPath(nat,levels.national.edges,'joburg','durban').length>=2,'national graph connects Joburg to Durban');
   const st=makeChunkStreamer(levels.chunks,{radius:700,maxActive:8});
+  assert.strictEqual(chunkKeyAt(0,0),'0,0'); assert.strictEqual(chunkKeyAt(399,399),'0,0'); assert.strictEqual(chunkKeyAt(400,0),'1,0'); assert.strictEqual(chunkKeyAt(-1,-1),'-1,-1');
   st.update(PLACES.tembisa.x,PLACES.tembisa.z,0);
+  for(const c of levels.chunks){ if(Math.hypot(c.cx-PLACES.tembisa.x,c.cz-PLACES.tembisa.z)<st.radius*0.6) assert(st.active.has(c.id),'nearby chunks are never dropped for the budget'); }
   const nearTembisa=new Set(st.active);
   assert(nearTembisa.size>0&&nearTembisa.size<=8,'active chunk set is bounded');
   st.update(PLACES.durban.x,PLACES.durban.z,0);
