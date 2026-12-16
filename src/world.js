@@ -587,7 +587,7 @@ export function buildWorld(THREE, scene){
             worldBits.colliders.push({circle:true,x:pr.x,z:pr.z,r:1.2}); }
           for(const ai of [...new Set([iA,iB])]){ const ar=rows[ai];
             let abUnsafe=false;
-            for(const sd of [-1,1]) for(const along of [-0.75,0.75]){ const cx=ar.x+ar.nx*sd*(bw/2+0.9)+ar.tx*along, cz=ar.z+ar.nz*sd*(bw/2+0.9)+ar.tz*along; const cinfo=nearestRoadInfo(world,cx,cz); if(cinfo.dist<roadHalfForInfo(cinfo)+0.5){ abUnsafe=true; break; } }
+            for(const sd of [-1,1]) for(const along of [-0.75,0.75]){ const cx=ar.x+ar.nx*sd*(bw/2+0.9)+ar.tx*along, cz=ar.z+ar.nz*sd*(bw/2+0.9)+ar.tz*along; const cinfo=nearestRoadInfo(world,cx,cz); if(cinfo.dist<roadHalfForInfo(cinfo)+2.0){ abUnsafe=true; break; } }
             if(abUnsafe) continue; // never found an abutment on a carriageway
             const abH=Math.max(1,(ar.y-0.4)-(ar.gy-0.6)); const abut=new THREE.Mesh(new THREE.BoxGeometry(bw+1.8,abH,1.5),concMat);
             const ayaw=Math.atan2(ar.tx,ar.tz);
@@ -614,7 +614,7 @@ export function buildWorld(THREE, scene){
             const px3=sr.x+sr.nx*side*5.0, pz3=sr.z+sr.nz*side*5.0;
             const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,31),platMat);
             plat.position.set(px3,sr.y+0.85,pz3); plat.rotation.y=syaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
-            worldBits.colliders.push({x:px3,z:pz3,hw:1.6,hd:15.5,rot:syaw}); }
+            worldBits.colliders.push({x:px3,z:pz3,hw:1.6,hd:15.5,rot:syaw,y0:sr.y+0.57,y1:sr.y+1.13}); } // elevated platform: height-aware, never blocks traffic passing UNDER it
           const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat);
           roof.position.set(px2+r.nx*side*0.4,py2+2.6,pz2+r.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
           for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat);
@@ -652,10 +652,10 @@ export function buildWorld(THREE, scene){
         const px2=row.x+row.nx*side*5.0, pz2=row.z+row.nz*side*5.0;
         const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2);
         plat.position.set(px2,row.y+0.85,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
-        worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:22,rot:yaw});
+        worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
         const plat2=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2); // opposite face for the other direction's left track
         plat2.position.set(row.x-row.nx*side*5.0,row.y+0.85,row.z-row.nz*side*5.0); plat2.rotation.y=yaw; plat2.castShadow=true; plat2.receiveShadow=true; scene.add(plat2);
-        worldBits.colliders.push({x:row.x-row.nx*side*5.0,z:row.z-row.nz*side*5.0,hw:1.6,hd:22,rot:yaw});
+        worldBits.colliders.push({x:row.x-row.nx*side*5.0,z:row.z-row.nz*side*5.0,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
         const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat2);
         roof.position.set(px2+row.nx*side*0.4,row.y+2.6,pz2+row.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
         for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat2);

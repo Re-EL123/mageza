@@ -215,6 +215,7 @@ export class TrafficCar{
     // Buildings are solid for traffic too: resolve the centre out of any OBB entered
     if(this.world.colliders){ const specO=this.mesh.userData.spec; const margin=specO?specO.len*0.3:1.5;
       colliderIndexFor(this.world.colliders).query(this.pos.x,this.pos.z,margin+2,c=>{ if(c.circle) return false;
+        if(c.y0!==undefined&&(this.pos.y+(specO?.h||2.4))<c.y0) return false; // elevated platform overhead: drive under freely
         const rp=resolvePointOBB(this.pos.x,this.pos.z,c,margin); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.speed*=0.7; return true; } return false; }); }
     const hAt=this.world.heightAt;
     if(hAt){ const fx=Math.sin(this.heading),fz=Math.cos(this.heading); const hC=hAt(this.pos.x,this.pos.z), hF=hAt(this.pos.x+fx*2.2,this.pos.z+fz*2.2), hB=hAt(this.pos.x-fx*2.2,this.pos.z-fz*2.2);
@@ -282,6 +283,7 @@ export class Pedestrian{
     this.mesh.rotation.y=this.heading;
     // Buildings are solid for pedestrians too
     if(this.world.colliders){ colliderIndexFor(this.world.colliders).query(this.pos.x,this.pos.z,2.5,c=>{ if(c.circle) return false;
+      if(c.y0!==undefined&&(this.pos.y+1.8)<c.y0) return false; // elevated platform overhead: walk under freely
       const rp=resolvePointOBB(this.pos.x,this.pos.z,c,0.45); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.pos.y=this.world.heightAt?this.world.heightAt(rp.x,rp.z):0; return true; } return false; }); }
     animatePerson(this.mesh,t,1);
   }

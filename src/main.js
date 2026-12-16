@@ -1235,6 +1235,7 @@ function collideWorld(dt){
   for(let iter=0;iter<2;iter++){
     let any=false;
     cidx.query(p.x,p.z,10,c=>{
+      if(c.y0!==undefined){ const vh=VEHICLES[S.vehicle].h||2.5; if(p.y+vh<c.y0||p.y>c.y1) return false; } // elevated decks/platforms overhead: passing UNDER is not a collision
       const dx=c.x-p.x, dz=c.z-p.z;
       if(c.circle){ if(Math.abs(dx)>6||Math.abs(dz)>6) return false;
         const mtv=circleOBB(pob,c.x,c.z,c.r); if(mtv){ pob.x=p.x; pob.z=p.z; registerHit(mtv.nx,mtv.nz,mtv.depth); any=true; return true; } return false; }
@@ -1257,6 +1258,7 @@ function collideWorld(dt){
     }
     if(!any){ for(const tr of trains){ for(const car of tr.cars){ if(car.x===undefined) continue;
       const dx=car.x-p.x, dz=car.z-p.z; if(Math.abs(dx)>8||Math.abs(dz)>8) continue;
+      { const vh=VEHICLES[S.vehicle].h||2.5, tBot=car.position.y+0.5, tTop=car.position.y+4.2; if(p.y+vh<tBot||p.y>tTop) continue; } // train on a bridge overhead: driving under it is not a collision
       const mtv=circleOBB(pob,car.x,car.z,3.6); if(mtv){ registerHit(mtv.nx,mtv.nz,mtv.depth,6); any=true; break; } } if(any) break; } }
     if(!any) break;
   }
