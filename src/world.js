@@ -523,7 +523,7 @@ export function buildWorld(THREE, scene){
         // and at roads climbs on long approaches to a level bridge PLATEAU spanning the exact road interval
         // (rail head ~8m over the road across the whole carriageway, not just at a centre peak)
         const EMB=line.type==='gautrain'?2.2:(line.type==='shosholoza'?1.5:1.7); // baseline formation above terrain
-        const bumpPeak=(line.type==='gautrain'?8.6:8.0)-EMB-0.92; // so rail head ends ~8-8.6u over the road at crossings
+        const bumpPeak=(line.type==='gautrain'?13.5:(line.type==='shosholoza'?12.0:12.5))-EMB-0.92; // rail head 12-13.5u over the road: proper high viaducts/flyovers, well clear of the tallest vehicles
         const rowStep=len/nS;
         const infos=rows.map(r=>nearestRoadInfo(world,r.x,r.z));
         const spanFlags=rows.map((r,i)=>infos[i].dist<roadHalfForInfo(infos[i])+2.5); // rows over the carriageway + shoulder
@@ -535,7 +535,7 @@ export function buildWorld(THREE, scene){
         const bump=new Array(rows.length).fill(0);
         for(const cr of crossings) for(let j=0;j<rows.length;j++){
           const d=j<cr.start?(cr.start-j)*rowStep:(j>cr.end?(j-cr.end)*rowStep:0);
-          if(d<78) bump[j]=Math.max(bump[j],bumpPeak*0.5*(1+Math.cos(Math.PI*d/78))); }
+          if(d<110) bump[j]=Math.max(bump[j],bumpPeak*0.5*(1+Math.cos(Math.PI*d/110))); }
         rows.forEach((r,i)=>{ r.gy=r.y; r.y+=bump[i]+EMB; r.bump=bump[i]; });
         line._crossings=crossings; }
       for(const r of rows) railPtsAll.push([r.x,r.z]);
@@ -581,13 +581,13 @@ export function buildWorld(THREE, scene){
               par.position.set(sr.x+sr.nx*sd*(bw/2+0.55), sr.y+1.05, sr.z+sr.nz*sd*(bw/2+0.55)); par.rotation.y=syaw; par.castShadow=true; par.receiveShadow=true; scene.add(par); }
             if(sri>=cr.end) break; if(sri+segStep>cr.end) sri=cr.end-segStep; }
           for(const pi2 of [...new Set([iA,iB])]){ const pr=rows[pi2];
-            const pinfo=nearestRoadInfo(world,pr.x,pr.z); if(pinfo.dist<roadHalfForInfo(pinfo)+2.2) continue; // never found a pier on a carriageway (junctions/line ends)
+            const pinfo=nearestRoadInfo(world,pr.x,pr.z); if(pinfo.dist<roadHalfForInfo(pinfo)+4.0) continue; // never found a pier on/near a carriageway (junctions/line ends): wide clear zone
             const pierH=Math.max(1,(pr.y-0.4)-(pr.gy-0.6)); const pier=new THREE.Mesh(new THREE.BoxGeometry(1.7,pierH,1.7),concMat);
             pier.position.set(pr.x,pr.gy-0.6+pierH/2,pr.z); pier.rotation.y=Math.atan2(pr.tx,pr.tz); pier.castShadow=true; pier.receiveShadow=true; scene.add(pier);
             worldBits.colliders.push({circle:true,x:pr.x,z:pr.z,r:1.2}); }
           for(const ai of [...new Set([iA,iB])]){ const ar=rows[ai];
             let abUnsafe=false;
-            for(const sd of [-1,1]) for(const along of [-0.75,0.75]){ const cx=ar.x+ar.nx*sd*(bw/2+0.9)+ar.tx*along, cz=ar.z+ar.nz*sd*(bw/2+0.9)+ar.tz*along; const cinfo=nearestRoadInfo(world,cx,cz); if(cinfo.dist<roadHalfForInfo(cinfo)+2.0){ abUnsafe=true; break; } }
+            for(const sd of [-1,1]) for(const along of [-0.75,0.75]){ const cx=ar.x+ar.nx*sd*(bw/2+0.9)+ar.tx*along, cz=ar.z+ar.nz*sd*(bw/2+0.9)+ar.tz*along; const cinfo=nearestRoadInfo(world,cx,cz); if(cinfo.dist<roadHalfForInfo(cinfo)+3.5){ abUnsafe=true; break; } }
             if(abUnsafe) continue; // never found an abutment on a carriageway
             const abH=Math.max(1,(ar.y-0.4)-(ar.gy-0.6)); const abut=new THREE.Mesh(new THREE.BoxGeometry(bw+1.8,abH,1.5),concMat);
             const ayaw=Math.atan2(ar.tx,ar.tz);
@@ -614,7 +614,8 @@ export function buildWorld(THREE, scene){
             const px3=sr.x+sr.nx*side*5.0, pz3=sr.z+sr.nz*side*5.0;
             const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,31),platMat);
             plat.position.set(px3,sr.y+0.85,pz3); plat.rotation.y=syaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
-            worldBits.colliders.push({x:px3,z:pz3,hw:1.6,hd:15.5,rot:syaw,y0:sr.y+0.57,y1:sr.y+1.13}); } // elevated platform: height-aware, never blocks traffic passing UNDER it
+            if(!((line._crossings||[]).some(cr=>sri>=cr.start-12&&sri<=cr.end+12))) // no collider at all near bridges: platform is overhead there
+              worldBits.colliders.push({x:px3,z:pz3,hw:1.6,hd:15.5,rot:syaw,y0:sr.y+0.57,y1:sr.y+1.13}); } // elevated platform: height-aware, never blocks traffic passing UNDER it
           const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat);
           roof.position.set(px2+r.nx*side*0.4,py2+2.6,pz2+r.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
           for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat);
@@ -652,10 +653,10 @@ export function buildWorld(THREE, scene){
         const px2=row.x+row.nx*side*5.0, pz2=row.z+row.nz*side*5.0;
         const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2);
         plat.position.set(px2,row.y+0.85,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
-        worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
+        if(!((rl.def._crossings||[]).some(cr=>ri>=cr.start-12&&ri<=cr.end+12))) worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
         const plat2=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2); // opposite face for the other direction's left track
         plat2.position.set(row.x-row.nx*side*5.0,row.y+0.85,row.z-row.nz*side*5.0); plat2.rotation.y=yaw; plat2.castShadow=true; plat2.receiveShadow=true; scene.add(plat2);
-        worldBits.colliders.push({x:row.x-row.nx*side*5.0,z:row.z-row.nz*side*5.0,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
+        if(!((rl.def._crossings||[]).some(cr=>ri>=cr.start-12&&ri<=cr.end+12))) worldBits.colliders.push({x:row.x-row.nx*side*5.0,z:row.z-row.nz*side*5.0,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
         const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat2);
         roof.position.set(px2+row.nx*side*0.4,row.y+2.6,pz2+row.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
         for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat2);

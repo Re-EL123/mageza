@@ -127,7 +127,19 @@ export class TrafficCar{
   }
   setPos(x,z){ this.pos.set(x,0,z); }
   pickRoute(fromNode){
-    const ids=Object.keys(this.world.graph); const dest=ids[Math.floor(Math.random()*ids.length)];
+    // Destination weighted by SA road class (TRH26 volumes): freeway/arterial nodes attract most trips,
+    // locals and gravel least — traffic concentrates where real SA traffic concentrates.
+    const w=this.world;
+    if(!w._destW){ const ids=Object.keys(w.graph); const cum=[]; let tot=0;
+      const weightOf=id=>{ let m=0.35; for(const [a,b] of w.edges){ if(a!==id&&b!==id) continue; const ek=[a,b].sort().join('|'); const em=w.meta?.[ek]; if(!em) continue;
+        const gravel=em.cls==='gravel'||w.surface?.[ek]==='gravel';
+        const v=em.freeway?((em.cls||'')[0]==='N'?6:4.5):(em.cls||'').startsWith('R')?3.2:(em.cls||'').startsWith('M')?2.4:gravel?0.4:1;
+        if(v>m) m=v; } return m; };
+      for(const id of ids){ tot+=weightOf(id); cum.push(tot); }
+      w._destW={ids,cum,tot}; }
+    let r=Math.random()*w._destW.tot, lo=0, hi=w._destW.cum.length-1;
+    while(lo<hi){ const mid=(lo+hi)>>1; if(w._destW.cum[mid]<r) lo=mid+1; else hi=mid; }
+    const dest=w._destW.ids[lo];
     this.path=shortestPath(this.world.graph,this.world.edges,fromNode,dest); this.pathIdx=1; this._wpFor=-1;
   }
   update(dt,ctx){
