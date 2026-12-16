@@ -7,7 +7,7 @@ export const DEFAULT_SAVE=()=>({
   relationships:{}, businesses:[], rentalPaid:0,
   fuel:55, damage:0, licenceValid:true, overloadWarned:false,
   settings:{graphics:'high',traffic:110,weather:'auto',muted:false,radio:'kasi',camera:0,controls:'auto',handling:'realistic',abs:true,tc:true,gameSpeed:1,overlay:'off',pip:false},
-  pos:{x:-90,z:10,heading:0}, day:1, clock:8,
+  odometer:0, tripKm:0, pos:{x:-90,z:10,heading:0}, day:1, clock:8,
 });
 export function loadSave(){ try{ const raw=localStorage.getItem(KEY); if(!raw) return DEFAULT_SAVE(); const s={...DEFAULT_SAVE(),...JSON.parse(raw)}; s.settings={...DEFAULT_SAVE().settings,...(JSON.parse(raw).settings||{})}; return s; }catch(e){ return DEFAULT_SAVE(); } }
 export function storeSave(s){ try{ const {pos,clock,day,...rest}=s; localStorage.setItem(KEY,JSON.stringify({...rest,pos,clock,day})); }catch(e){} }

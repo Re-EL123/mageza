@@ -547,6 +547,19 @@ export function buildCabinInterior(THREE,spec){
   const mkNeedle=(x,len,col)=>{ const p=new THREE.Group(); p.position.set(x,0,0.058); const n=new THREE.Mesh(new THREE.BoxGeometry(0.006,len,0.004),new THREE.MeshBasicMaterial({color:col})); n.position.y=len/2; p.add(n); cluster.add(p); return p; };
   const speedNeedle=mkNeedle(-0.083,0.061,0xff5a3c), rpmNeedle=mkNeedle(0.058,0.041,0xfbbf24), fuelNeedle=mkNeedle(0.147,0.025,0x60a5fa);
   fuelNeedle.rotation.z=Math.PI*0.55;
+  // warning lamps: small icons under the dials, lit by main.js (startup check, battery, engine, brake, fuel)
+  const lampTex=(name,draw)=>{ const cv=document.createElement('canvas'); cv.width=cv.height=64; const cx=cv.getContext('2d'); draw(cx); const tx=new THREE.CanvasTexture(cv); tx.colorSpace=THREE.SRGBColorSpace; tx.userData={name}; return tx; };
+  const lampDefs={
+    battery:g=>{ g.strokeStyle='#ef4444'; g.fillStyle='#ef4444'; g.lineWidth=5; g.strokeRect(10,22,34,22); g.fillRect(44,29,6,8); g.fillRect(16,17,10,5); g.fillRect(31,17,10,5); g.fillRect(16,26,8,3); g.fillRect(30,26,8,3); },
+    engine:g=>{ g.fillStyle='#f59e0b'; g.fillRect(12,24,30,18); g.fillRect(42,28,10,8); g.fillRect(18,16,8,8); g.fillRect(32,16,8,8); g.strokeStyle='#f59e0b'; g.lineWidth=4; g.beginPath(); g.moveTo(22,42); g.lineTo(22,50); g.moveTo(36,42); g.lineTo(36,50); g.stroke(); },
+    brake:g=>{ g.strokeStyle='#ef4444'; g.lineWidth=5; g.beginPath(); g.arc(32,32,20,0,7); g.stroke(); g.fillStyle='#ef4444'; g.fillRect(29,18,6,18); g.fillRect(29,41,6,6); },
+    fuel:g=>{ g.strokeStyle='#f59e0b'; g.lineWidth=5; g.strokeRect(12,14,22,36); g.strokeRect(34,20,14,26); g.beginPath(); g.moveTo(34,26); g.lineTo(44,18); g.stroke(); g.fillStyle='#f59e0b'; g.fillRect(16,18,14,6); },
+  };
+  const lampMats={};
+  Object.entries(lampDefs).forEach(([name,draw],i)=>{
+    const mat=new THREE.MeshBasicMaterial({map:lampTex(name,draw),transparent:true,opacity:0,depthWrite:false});
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(0.028,0.028),mat);
+    m.position.set(-0.15+i*0.045,-0.052,0.056); cluster.add(m); lampMats[name]=mat; });
 
   // ---------- steering wheel, column and stalks ----------
   const wheel=new THREE.Group(); wheel.position.set(eyeX,eyeY-0.36,dashZ+0.36); wheel.rotation.x=-0.45; g.add(wheel);
@@ -603,6 +616,11 @@ export function buildCabinInterior(THREE,spec){
   box(0.03,0.10,0.03,darkMat,0,roofY-0.06,headerZ+0.02);
   for(const s of [-1,1]) box(0.56,0.025,0.24,headMat,s*0.42,roofY-0.10,headerZ+0.14,-0.22);
 
+  // odometer + trip readout under the cluster (canvas texture updated by main.js)
+  const odoCanvas=document.createElement('canvas'); odoCanvas.width=160; odoCanvas.height=32;
+  const odoTex=new THREE.CanvasTexture(odoCanvas); odoTex.colorSpace=THREE.SRGBColorSpace;
+  const odo=new THREE.Mesh(new THREE.PlaneGeometry(0.20,0.04),new THREE.MeshBasicMaterial({map:odoTex}));
+  odo.position.set(eyeX,dashTop-0.215,dashFace-0.045); g.add(odo);
   // taxi clutter: fare tray with coins, handwritten notice, phone, licence disc, air freshener
   box(0.30,0.025,0.16,darkMat,eyeX-0.24,dashTop+0.055,dashZ+0.18);
   for(let i=0;i<4;i++) cyl(0.016,0.016,0.006,10,chromeMat,eyeX-0.33+i*0.045,dashTop+0.072,dashZ+0.17);
@@ -620,7 +638,7 @@ export function buildCabinInterior(THREE,spec){
     const gl=new THREE.Mesh(new THREE.PlaneGeometry(0.12,0.08),glassMat); gl.position.set(s*(W/2+0.10),eyeY-0.12,-1.268); gl.rotation.y=-s*0.55; g.add(gl);
   }
 
-  g.userData={specId:spec.id,eye:{x:eyeX,y:eyeY,z:eyeZ},dashZ,roofY,wheel,needles:{speed:speedNeedle,rpm:rpmNeedle,fuel:fuelNeedle},gaugeFaceMat:face.material,
+  g.userData={specId:spec.id,eye:{x:eyeX,y:eyeY,z:eyeZ},dashZ,roofY,wheel,needles:{speed:speedNeedle,rpm:rpmNeedle,fuel:fuelNeedle},gaugeFaceMat:face.material,lamps:lampMats,odo:{canvas:odoCanvas,ctx:odoCanvas.getContext('2d'),tex:odoTex},
     gps:{canvas:gpsCanvas,ctx:gpsCanvas.getContext('2d'),tex:gpsTex},mirror,mirrorMat,indL,indR,indMats:[indMatL,indMatR],cabinLight};
   g.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } });
   return g;

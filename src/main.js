@@ -41,7 +41,7 @@ let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null
 let rainRipples=null, rippleData=[], cloudShadows=[], birdData=[], bagData=[], ambientBagMat=null;
 let skidMesh=null, skidIdx=0, skidDist=0;
 let cabin=null, cabinFor=null, mirrorRT=null, mirrorCam=null, mirrorFrame=0;
-let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0;
+let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0, prevIgnition=false, lampCheckAt=-99;
 let physicsRig=null, physicsInitTried=false, physDebugOn=false;
 let rainGlass=null, rainGlassMat=null, heatEffectRef=null, fireSmoke=null, fireData=[], fireEmitters=[], fireAcc=0;
 let coldStartAt=-99;
@@ -1479,6 +1479,7 @@ function updatePlayer(dt){
     playerVehicle.position.y=worldData?.heightAt?worldData.heightAt(playerVehicle.position.x,playerVehicle.position.z):0; playerVehicle.rotation.x=0; playerVehicle.rotation.z=0;
     audio.setEngine(0,false,0);
   }
+  if(inVehicle){ const dkm=Math.abs(vehicleState.speed)*dt/1000; S.odometer=(S.odometer||0)+dkm; S.tripKm=(S.tripKm||0)+dkm; } // odometer + trip accumulate only while driving
 }
 const MASS_BY_KIND={minibus:2.2,bus:4,truck:3.5,bakkie:1.8,car:1.2,police:1.3};
 function vehicleMass(spec){ return MASS_BY_KIND[spec?.kind]||1.2; }
@@ -1882,9 +1883,23 @@ function updateCabin(dt){
   const lock=Math.PI*1.25, wheelTarget=-vehicleState.steering*lock;
   const wa=(wheelTarget-u.wheel.rotation.z)*70-(u.wheel._v||0)*12; u.wheel._v=(u.wheel._v||0)+wa*dts; u.wheel.rotation.z+=u.wheel._v*dts;
   if(u.gaugeFaceMat){ const night=clock<6||clock>18.5, lightsOn=!!playerVehicle?.userData?._lightsOn; u.gaugeFaceMat.color.setScalar(night?(lightsOn?1.0:0.55):1); }
+  // Warning lamps: a short all-lit check on ignition, then live battery/engine/brake/fuel states.
+  if(ignition&&!prevIgnition) lampCheckAt=elapsed; prevIgnition=ignition;
+  if(u.lamps){ const startup=ignition&&elapsed-lampCheckAt<2.2;
+    const set=(m,on,pulse=false)=>{ if(m) m.opacity=on?(pulse?0.35+0.65*(Math.floor(elapsed*3)%2):1):0.05; };
+    const hand=keyDown('Space')||padInput.hand;
+    set(u.lamps.battery, startup||!ignition);
+    set(u.lamps.engine, startup||S.damage>40);
+    set(u.lamps.brake, startup||hand);
+    set(u.lamps.fuel, startup||S.fuel<12, S.fuel<12&&!startup); }
   const blink=Math.floor(elapsed*1.5)%2===0, ind=vehicleState.indicator||0;
   u.indMats[0].opacity=ind<0&&blink?1:0.1;
   u.indMats[1].opacity=ind>0&&blink?1:0.1;
+  if(u.odo && elapsed-(u.odo._t||0)>0.4){ u.odo._t=elapsed; const c=u.odo.ctx; c.fillStyle='#05070a'; c.fillRect(0,0,160,32);
+    c.fillStyle='#7dd3fc'; c.font='bold 16px monospace'; c.textAlign='left';
+    c.fillText(String(Math.floor((S.odometer||0))).padStart(6,'0'),5,22);
+    c.fillStyle='#94a3b8'; c.font='bold 11px monospace'; c.fillText('TRIP '+(S.tripKm||0).toFixed(1),88,21);
+    u.odo.tex.needsUpdate=true; }
   // GPS: arrow to the active destination, speed and surface
   if(elapsed-gpsAt>0.25){ gpsAt=elapsed; const {ctx,tex}=u.gps; const w=256,h=128;
     ctx.fillStyle='#0a1712'; ctx.fillRect(0,0,w,h);
