@@ -963,7 +963,7 @@ function updateTrains(dt){
       const sc=Math.max(0,Math.min(tr.len, tr.s-tr.dir*i*20.6));
       const u=sc/tr.len; const pt=tr.curve.getPointAt(u), tan=tr.curve.getTangentAt(u);
       const fx=tan.x*tr.dir, fz=tan.z*tr.dir;
-      car.position.set(pt.x,(worldData.heightAt?worldData.heightAt(pt.x,pt.z):0)-0.12,pt.z); // bogie axles (local bottom 0.54) sit on the rail head (+0.42)
+      car.position.set(pt.x,(worldData.heightAt?worldData.heightAt(pt.x,pt.z):0)+0.18,pt.z); // bogie axles (local bottom 0.54) sit on the rail head (+0.72)
       car.rotation.y=Math.atan2(-fx,-fz);
       car.x=pt.x; car.z=pt.z; car.vx=fx*tr.speed; car.vz=fz*tr.speed; car.heading=car.rotation.y; });
     const lp=tr.cars[0].position;

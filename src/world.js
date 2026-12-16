@@ -510,16 +510,17 @@ export function buildWorld(THREE, scene){
       for(const r of rows) railPtsAll.push([r.x,r.z]);
       const stripGeo=(cols,yOff,mat)=>{
         const pp=[],ii=[];
-        for(const r of rows) for(const c of cols) pp.push(r.x+r.nx*c, r.y+yOff, r.z+r.nz*c);
+        for(const r of rows) cols.forEach((c,ci)=>pp.push(r.x+r.nx*c, r.y+(Array.isArray(yOff)?yOff[ci]:yOff), r.z+r.nz*c));
         for(let i=0;i<rows.length-1;i++) for(let ci=0;ci<cols.length-1;ci++){ const a=i*cols.length+ci,b=a+cols.length; ii.push(a,b,a+1,b,b+1,a+1); }
         const g2=new THREE.BufferGeometry(); g2.setAttribute('position',new THREE.Float32BufferAttribute(pp,3)); g2.setIndex(ii); g2.computeVertexNormals();
         const m=new THREE.Mesh(g2,mat); m.receiveShadow=true; m.frustumCulled=false; scene.add(m); return m; };
       const bw=line.type==='gautrain'?4.4:5.2;
-      stripGeo([-bw/2,bw/2],0.3,ballastMat); // raised bed: coarse terrain mesh (46u grid) can poke through a flush strip
+      stripGeo([-bw/2,bw/2],0.55,ballastMat); // raised embankment bed: coarse terrain mesh (46u grid) can poke through a flush strip
+      stripGeo([-bw/2,-bw/2],[0.55,-0.6],ballastMat); stripGeo([bw/2,bw/2],[0.55,-0.6],ballastMat); // embankment skirts
       { // twin rails: two separate strips (inner pair bridge would slab across the gauge)
-        for(const rc of [[-0.83,-0.67],[0.67,0.83]]) stripGeo(rc,0.42,steelMat); }
+        for(const rc of [[-0.83,-0.67],[0.67,0.83]]) stripGeo(rc,0.72,steelMat); }
       for(let d=0;d<len;d+=2.4){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
-        sleeperXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:heightAt(pt.x,pt.z)+0.36}); }
+        sleeperXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:heightAt(pt.x,pt.z)+0.66}); }
       const stationObjs=[];
       for(const [sName,sx,sz] of line.stations){
         let bi=0,bd=1e18; rows.forEach((r,ri)=>{ const dd=Math.hypot(r.x-sx,r.z-sz); if(dd<bd){bd=dd;bi=ri;} });
@@ -527,7 +528,7 @@ export function buildWorld(THREE, scene){
         const px2=r.x+r.nx*3.4, pz2=r.z+r.nz*3.4, py2=r.y;
         const platMat=new THREE.MeshStandardMaterial({color:0x9aa0a4,roughness:0.9});
         const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat);
-        plat.position.set(px2,py2+0.28,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
+        plat.position.set(px2,py2+0.63,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
         worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:8,rot:yaw});
         const shelterMat=new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4});
         const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,9),shelterMat);
