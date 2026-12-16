@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
-import { buildVehicleMesh, buildTrainMesh, VEHICLES } from './vehicles.js';
-import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
-import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js';
-import { loadSave, storeSave, clearSave } from './save.js';
-import { seededRandom } from './logic.js';
+import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js?v=rail6';
+import { buildVehicleMesh, buildTrainMesh, VEHICLES } from './vehicles.js?v=rail6';
+import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js?v=rail6';
+import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js?v=rail6';
+import { loadSave, storeSave, clearSave } from './save.js?v=rail6';
+import { seededRandom } from './logic.js?v=rail6';
 
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -963,7 +963,7 @@ function updateTrains(dt){
       const sc=Math.max(0,Math.min(tr.len, tr.s-tr.dir*i*20.6));
       const u=sc/tr.len; const pt=tr.curve.getPointAt(u), tan=tr.curve.getTangentAt(u);
       const fx=tan.x*tr.dir, fz=tan.z*tr.dir;
-      car.position.set(pt.x,(worldData.heightAt?worldData.heightAt(pt.x,pt.z):0)+0.18,pt.z); // bogie axles (local bottom 0.54) sit on the rail head (+0.72)
+      car.position.set(pt.x,(worldData.heightAt?worldData.heightAt(pt.x,pt.z):0)+0.58,pt.z); // bogie axles (local bottom 0.54) sit on the rail head (+1.12)
       car.rotation.y=Math.atan2(-fx,-fz);
       car.x=pt.x; car.z=pt.z; car.vx=fx*tr.speed; car.vz=fz*tr.speed; car.heading=car.rotation.y; });
     const lp=tr.cars[0].position;
