@@ -1169,19 +1169,43 @@ export function buildWorld(THREE, scene){
           for(const cx2 of [-0.2,0.2]){ const ch=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,1.5,5),darkMat()); ch.position.set(sx2+cx2,1.82,8); grp.add(ch); } } }
       worldBits.pois.push({kind:'Park',name:pd.name,x:s.x,z:s.z,w:56,h:7,d:56,note:'Lawn, paths, benches, playground swings'+(pd.pond?' and a pond':'')+' — trees inside the park are its own, not the street scatter.'});
     } }
-  // Traffic lights at selected intersections
-  const tlNodes=['joburg','germiston','soweto','pretoria','tembisa','sandton','g_0_0','g_-200_-200','g_200_200','g_-400_200','g_0_-400'];
+  // Traffic lights: mast-arm signals over EVERY approach lane, heads facing the traffic they control,
+  // big lensed aspects with visors on yellow backing boards + additive glow halos (visible at distance, day/night)
+  const tlNodes=['joburg','germiston','soweto','pretoria','tembisa','sandton','g_0_0','g_-200_-200','g_200_200','g_-400_200','g_0_-400','g_200_-200','g_-200_200','g_400_0','g_0_200'];
+  const glowTex=canvasTexture(128,128,(g,w,h)=>{ const gr=g.createRadialGradient(64,64,2,64,64,62); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(0.35,'rgba(255,255,255,0.5)'); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h); });
   tlNodes.forEach((nid,ti)=>{ const n=graph[nid]; if(!n) return;
     const tspot=clearSignSpot(n.x+9,n.z+9,9); const ngy=heightAt(tspot.x,tspot.z);
-    // Street-name board on the signal pole (pole placed off the carriageway, with collider)
+    // Street-name board at the corner (kept, off the carriageway, with collider)
     const sn=signPlane(PLACES[nid]?PLACES[nid].name.split(' ')[0].toUpperCase():(nid.startsWith('g_')?'M1 • GAUTENG':nid.toUpperCase()), nid==='joburg'?'N1 SOUTH →':nid==='pretoria'?'N1 NORTH →':'KEEP LEFT • SA',8,2.1,'#14532d');
     sn.position.set(tspot.x,ngy+8.4,tspot.z); sn.rotation.y=0.78; scene.add(sn);
     addCircleCollider(tspot.x,tspot.z,0.4);
-    const group=new THREE.Group(); group.position.set(tspot.x,ngy,tspot.z);
-    const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.22,6.4,6),new THREE.MeshStandardMaterial({color:0x1f2937})); pole.position.y=3.2; group.add(pole);
-    const box=new THREE.Mesh(new THREE.BoxGeometry(1,2.6,0.5),new THREE.MeshStandardMaterial({color:0x111827})); box.position.y=6.4; group.add(box);
-    const cols=[0xff2222,0xffaa00,0x22ff44]; const lamps=cols.map((c,i)=>{ const l=new THREE.Mesh(new THREE.SphereGeometry(0.3,8,8),new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0})); l.position.set(0,7.3-i*0.85,0.3); group.add(l); return l; });
-    scene.add(group); worldBits.trafficLights.push({nodeId:nid,x:n.x,z:n.z,lamps,phase:(ti%4),group});
+    const poleMat=new THREE.MeshStandardMaterial({color:0x3d4a42,roughness:0.5,metalness:0.45});
+    const blackMat=new THREE.MeshStandardMaterial({color:0x111827,roughness:0.6,metalness:0.2});
+    const yellowMat=new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.55,metalness:0.1});
+    const cols=[0xff2a1e,0xffb000,0x2bff4d];
+    const lampMats=cols.map(c=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.12,roughness:0.3}));
+    const glowMats=cols.map(c=>new THREE.SpriteMaterial({map:glowTex,color:c,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
+    for(const [a,b] of edges){ if(a!==nid&&b!==nid) continue; const other=graph[a===nid?b:a]; if(!other) continue;
+      const ek=[a,b].sort().join('|'); const em=meta[ek]||{}; const half=roadWidthFor(em,surface[ek])/2;
+      let dx=other.x-n.x, dz=other.z-n.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl; // node -> neighbour (outward)
+      const lx=-dz, lz=dx; // left of approaching traffic (they travel along -d into the junction)
+      const poleX=n.x+dx*11+lx*(half+2.4), poleZ=n.z+dz*11+lz*(half+2.4);
+      const pgy=heightAt(poleX,poleZ);
+      const armLen=half+4.6, armDirX=-lx, armDirZ=-lz;
+      const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.24,7.8,8),poleMat); pole.position.set(poleX,pgy+3.9,poleZ); pole.castShadow=true; scene.add(pole);
+      addCircleCollider(poleX,poleZ,0.35);
+      const arm=new THREE.Mesh(new THREE.BoxGeometry(armLen,0.2,0.2),poleMat);
+      arm.position.set(poleX+armDirX*armLen/2,pgy+7.6,poleZ+armDirZ*armLen/2); arm.rotation.y=Math.atan2(-armDirZ,armDirX); arm.castShadow=true; scene.add(arm);
+      const headX=poleX+armDirX*(armLen-1.1), headZ=poleZ+armDirZ*(armLen-1.1);
+      const head=new THREE.Group(); head.position.set(headX,heightAt(headX,headZ),headZ); head.rotation.y=Math.atan2(dx,dz); scene.add(head); // local +Z faces approaching traffic
+      const drop=new THREE.Mesh(new THREE.BoxGeometry(0.16,1.9,0.16),poleMat); drop.position.y=6.85; head.add(drop);
+      const board=new THREE.Mesh(new THREE.BoxGeometry(1.75,3.9,0.1),yellowMat); board.position.set(0,5.9,-0.2); head.add(board); // yellow backing board
+      const box=new THREE.Mesh(new THREE.BoxGeometry(1.3,3.4,0.5),blackMat); box.position.set(0,5.9,0); box.castShadow=true; head.add(box);
+      cols.forEach((c,i)=>{ const ly=7.0-i*1.1;
+        const lamp=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.42,0.16,16),lampMats[i]); lamp.rotation.x=Math.PI/2; lamp.position.set(0,ly,0.3); head.add(lamp);
+        const visor=new THREE.Mesh(new THREE.BoxGeometry(1.0,0.07,0.62),blackMat); visor.position.set(0,ly+0.44,0.52); visor.rotation.x=0.35; head.add(visor);
+        const spr=new THREE.Sprite(glowMats[i]); spr.position.set(0,ly,0.6); spr.scale.set(2.7,2.7,1); head.add(spr); }); }
+    worldBits.trafficLights.push({nodeId:nid,x:n.x,z:n.z,lamps:lampMats.map(m=>({material:m})),glows:glowMats.map(m=>({material:m})),phase:(ti%4)});
   });
   // Stop lines + zebra crossings at signalised junctions (instanced paint)
   { const marks=[];

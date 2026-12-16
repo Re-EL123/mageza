@@ -920,7 +920,7 @@ async function buildGame(){
       rows:[['Petrol','R24.50 / litre'],['Diesel','R22.80 / litre'],['Distance',Math.round(Math.hypot(pet.x-playerVehicle.position.x,pet.z-playerVehicle.position.z))+' m']],
       note:'Drive to a pump, stop, press F to refuel. A full tank is 65 L.', gpsPlaceId:pet.placeId, focusObj:null})); }
   for(const tl of worldData.trafficLights){
-    addHitProxy(tl.x+9,worldData.heightAt(tl.x+9,tl.z+9)+4,tl.z+9,3,9,3,()=>({title:' Traffic light', short:'Signal • now '+lightState(tl,simElapsed).toUpperCase(),
+    addHitProxy(tl.x,worldData.heightAt(tl.x,tl.z)+5,tl.z,14,11,14,()=>({title:' Traffic light', short:'Signal • now '+lightState(tl,simElapsed).toUpperCase(),
       rows:[['State',lightState(tl,simElapsed)],['Cycle','11s green • 3s amber • 10s red']], note:'Running a red light = R1,000 fine. NPC traffic stops here too.', gpsPlaceId:nearestPlace(tl.x,tl.z).id, focusObj:null})); }
   for(const cam of worldData.cameras){
     addHitProxy(cam.x,worldData.heightAt(cam.x,cam.z)+4,cam.z,3,8,3,()=>({title:' Speed camera', short:'Limit '+cam.limitKmh+' km/h',
@@ -1441,7 +1441,9 @@ function updateEnvironment(dt){
   sun.intensity+=flash; hemi.intensity+=flash*0.5;
   if(rainPoints){ rainPoints.visible=amtRain>0.04; if(rainPoints.visible){ rainPoints.material.opacity=amtRain*0.9; rainPoints.position.set(px,18,pz); const arr=rainPoints.geometry.attributes.position; for(let i=0;i<arr.count;i+=3){ let y=arr.getY(i)-dt*42; if(y<0)y=55; arr.setY(i,y);} arr.needsUpdate=true; } }
   // traffic lights
-  for(const tl of worldData.trafficLights){ const st=lightState(tl,simElapsed); tl.lamps[0].material.emissiveIntensity=st==='red'?2.2:0.08; tl.lamps[1].material.emissiveIntensity=st==='amber'?2.2:0.08; tl.lamps[2].material.emissiveIntensity=st==='green'?2.2:0.08; }
+  for(const tl of worldData.trafficLights){ const st=lightState(tl,simElapsed); const on=[st==='red',st==='amber',st==='green'];
+    tl.lamps.forEach((l,i)=>l.material.emissiveIntensity=on[i]?3.4:0.12);
+    tl.glows?.forEach((g,i)=>g.material.opacity=on[i]?0.95:0); }
   // police light flash
   sirenTimer-=dt; const alt=Math.floor(elapsed*3)%2===0;
   for(const p of policeCars){ const lights=p.mesh.userData.policeLights; if(lights){ lights[0].material.emissiveIntensity=alt?2.5:0.15; lights[1].material.emissiveIntensity=alt?0.15:2.5; } }
