@@ -166,6 +166,30 @@ export function colliderIndexFor(list){
   if(list._cidx && list._cidx.count===list.length) return list._cidx;
   list._cidx=makeColliderIndex(list); return list._cidx;
 }
+// Distance from (x,z) along the unit direction (ux,uz) to the first collider inside a corridor
+// of the given half-width, capped at maxDist. This is what the parking sensors read; it uses the
+// same spatial collider index as collisions, and ignores overhead decks (bridges, platforms).
+export function probeDistance(colliders, x, z, ux, uz, maxDist = 12, halfWidth = 1, step = 0.5) {
+  const ix = colliderIndexFor(colliders);
+  if (!ix) return maxDist;
+  const nx = -uz, nz = ux;
+  for (let d = step; d <= maxDist + 1e-6; d += step) {
+    for (const off of [-halfWidth, 0, halfWidth]) {
+      const px = x + ux * d + nx * off, pz = z + uz * d + nz * off;
+      let hit = false;
+      ix.query(px, pz, 0.1, c => {
+        if (c.circle) { if (Math.hypot(px - c.x, pz - c.z) < (c.r || 0.3)) { hit = true; return true; } return false; }
+        if (c.y0 !== undefined && c.y0 > 2.0) return false; // elevated deck: drive under it
+        const cs = Math.cos(c.rot || 0), sn = Math.sin(c.rot || 0), dx = px - c.x, dz = pz - c.z;
+        const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+        if (Math.abs(lx) <= (c.hw || 0) && Math.abs(lz) <= (c.hd || 0)) { hit = true; return true; }
+        return false;
+      });
+      if (hit) return d;
+    }
+  }
+  return maxDist;
+}
 // Push a point out of an OBB (expanded by margin). Returns corrected {x,z} or null if clear.
 export function resolvePointOBB(x,z,o,margin=0.4){
   const [ax,az]=obbAxes(o); const dx=x-o.x, dz=z-o.z;

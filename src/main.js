@@ -6,7 +6,7 @@ import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, neares
 import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } from './regions.js';
-import { shortestPath, twoLevelPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
+import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
 
@@ -41,7 +41,7 @@ let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null
 let rainRipples=null, rippleData=[], cloudShadows=[], birdData=[], bagData=[], ambientBagMat=null;
 let skidMesh=null, skidIdx=0, skidDist=0;
 let cabin=null, cabinFor=null, mirrorRT=null, mirrorCam=null, mirrorFrame=0;
-let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0, prevIgnition=false, lampCheckAt=-99, engineTemp=0.12;
+let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0, prevIgnition=false, lampCheckAt=-99, engineTemp=0.12, parkAt=0, parkDist=99, parkBeepAt=0;
 let physicsRig=null, physicsInitTried=false, physDebugOn=false;
 let rainGlass=null, rainGlassMat=null, heatEffectRef=null, fireSmoke=null, fireData=[], fireEmitters=[], fireAcc=0;
 let coldStartAt=-99;
@@ -1918,6 +1918,8 @@ function updateCabin(dt){
     ctx.fillStyle='#22c55e'; ctx.beginPath(); ctx.moveTo(0,-20); ctx.lineTo(13,14); ctx.lineTo(0,7); ctx.lineTo(-13,14); ctx.closePath(); ctx.fill(); ctx.restore();
     ctx.fillStyle='#d1fae5'; ctx.font='bold 15px Arial'; ctx.textAlign='left'; ctx.fillText(dp?dp.name:'No destination',10,22);
     ctx.fillStyle='#9ca3af'; ctx.font='12px Arial'; ctx.fillText(Math.round(kmh)+' km/h • '+(vehicleState.surface||'asphalt'),10,42);
+    if(parkDist<10){ ctx.fillStyle='#f59e0b'; ctx.fillRect(10,104,(w-20)*clamp(1-parkDist/10,0,1),8);
+      ctx.fillStyle='#fde68a'; ctx.font='bold 12px Arial'; ctx.fillText('REAR '+parkDist.toFixed(1)+' m',10,122); }
     tex.needsUpdate=true; }
 }
 function updateMirror(){
@@ -2157,6 +2159,12 @@ function loop(now){
     lp.mesh.position.y=worldData?.heightAt?worldData.heightAt(lp.mesh.position.x,lp.mesh.position.z):0; lp.mesh.rotation.y=lp.dir; animatePerson(lp.mesh,elapsed,1);
     if(elapsed-lp.t0>2.2){ scene.remove(lp.mesh); leavingPax.splice(i,1); } }
   updateRefuelChannel(dtSim);
+  // parking sensors: probe behind the taxi while reversing (beep rate rises as the gap closes)
+  if(inVehicle&&playerVehicle&&worldData?.colliders&&elapsed-parkAt>0.15){ parkAt=elapsed;
+    const reversing=vehicleState.speed<-0.3||vehicleState.gear===-1;
+    const h=vehicleState.heading;
+    parkDist=reversing?probeDistance(worldData.colliders,playerVehicle.position.x,playerVehicle.position.z,Math.sin(h),Math.cos(h),10,1.15,0.5):99;
+    if(reversing&&parkDist<6&&elapsed>parkBeepAt){ parkBeepAt=elapsed+clamp(parkDist/6,0.15,1)*0.5; audio.beep(parkDist<2?1600:1100,0.05,'square',0.07); } }
   checkOffences(dt);
   updateDust(dt);
   try{ updateEnvironment(dtSim); }catch(err){ console.error('environment',err); }

@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, networkSubgraph, chunkKeyAt, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
+import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, networkSubgraph, chunkKeyAt, probeDistance, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
@@ -168,4 +168,21 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(temperatureFor('Northern Cape','sunny',0)>temperatureFor('Western Cape','sunny',6),'Karoo summer is the hottest baseline');
   for(const id of PROVINCE_ORDER){ assert(PROVINCES[id].greetings.length>0,`${id} has a greeting`); assert(greetingFor(id,3),`${id} greeting resolves`); }
   console.log(`Regions: ${PROVINCE_ORDER.length} provinces, Cape winter rain x${(wcWinter/wcSummer).toFixed(1)}, Highveld summer rain x${(gpSummer/gpWinter).toFixed(1)}`);
+}
+
+// --- Parking sensors: corridor probe against the collider index ---
+{
+  const box=[{x:5,z:0,hw:1,hd:1,rot:0}];
+  const dBox=probeDistance(box,0,0,1,0,10,0.5,0.5);
+  assert(Math.abs(dBox-4)<=0.5,`probe stops at the box face (${dBox})`);
+  const circle=[{x:3,z:0,r:0.5,circle:true}];
+  const dCircle=probeDistance(circle,0,0,1,0,10,0.3,0.5);
+  assert(Math.abs(dCircle-2.5)<=0.5,`probe stops at the circle (${dCircle})`);
+  const deck=[{x:3,z:0,hw:2,hd:2,rot:0,y0:5,y1:6}];
+  assert.strictEqual(probeDistance(deck,0,0,1,0,10,0.5,0.5),10,'overhead decks are ignored');
+  const aside=[{x:3,z:6,hw:2,hd:2,rot:0}];
+  assert.strictEqual(probeDistance(aside,0,0,1,0,10,1,0.5),10,'objects outside the corridor are ignored');
+  const rotated=[{x:0,z:4,hw:0.5,hd:2,rot:Math.PI/2}];
+  assert(probeDistance(rotated,0,0,0,1,10,0.5,0.5)<10,'rotated boxes are tested in their own frame');
+  console.log(`Parking probe: box ${dBox.toFixed(1)} m, circle ${dCircle.toFixed(1)} m, deck ignored`);
 }
