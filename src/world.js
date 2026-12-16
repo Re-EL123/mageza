@@ -1,7 +1,7 @@
-import { seededRandom, dist } from './logic.js';
-import { buildVehicleMesh } from './vehicles.js';
-import { OSM_CORRIDORS } from './osm_corridors.js';
-import { RAIL_LINES } from './rail_data.js';
+import { seededRandom, dist } from './logic.js?v=tl2';
+import { buildVehicleMesh } from './vehicles.js?v=tl2';
+import { OSM_CORRIDORS } from './osm_corridors.js?v=tl2';
+import { RAIL_LINES } from './rail_data.js?v=tl2';
 
 // Scaled Gauteng geography (1 unit ≈ 12 m). Real relative positions of places,
 // compressed for browser playability. Roads follow graph nodes, never straight teleport lines.
