@@ -49,8 +49,8 @@ export function buildGraph(){
     meta[key(a,b)]={cls:cls||(type==='gravel'?'gravel':type==='highway'?'N1':'local'),freeway:!!freeway&&type==='highway',name:name||cls||''};
   };
   // Grid street network (local streets; southern rows unpaved gravel)
-  const xs=[-800,-600,-400,-200,0,200,400,600,800];
-  const zs=[-1200,-1000,-800,-600,-400,-200,0,200,400,600]; // OSM-fitted extent (Pretoria z=-1229)
+  const xs=[-1000,-800,-600,-400,-200,0,200,400,600,800,1000];
+  const zs=[-1200,-1000,-800,-600,-400,-200,0,200,400,600,800]; // OSM-fitted extent (Pretoria z=-1229) + outer ring
   for(const x of xs) for(const z of zs) graph[`g_${x}_${z}`]={id:`g_${x}_${z}`,x,z};
   for(let i=0;i<xs.length;i++) for(let j=0;j<zs.length;j++){
     if(i<xs.length-1) addEdge(`g_${xs[i]}_${zs[j]}`,`g_${xs[i+1]}_${zs[j]}`, zs[j]>=400?'gravel':'main', zs[j]>=400?'gravel':'local');
@@ -132,11 +132,11 @@ export function buildGraph(){
     addEdge(linkId,entry,surf,cls,false,sectionName);
     sections.push({name:sectionName,kind,x:graph[entry].x,z:graph[entry].z,placeId:linkId,entry});
   }
-  streetGrid('kat7',-240,301,0.15,5,4,62,62,1.5,'main','matchbox','Katlehong Ext 7','katlehong',()=>false);
-  streetGrid('sowold',-443,-182,-0.10,5,4,68,68,1.5,'main','matchbox','Soweto Old Section','soweto',()=>false);
-  streetGrid('tem9',51,-317,0.35,5,4,46,46,1.2,'main','rdp','Tembisa Ext 9','tembisa',(i,j,d)=> d==='h'?(j===3&&i%2===0):(i===4&&j%2===1));
-  streetGrid('alexinf',-5,-383,0.5,5,4,36,36,6,'gravel','informal','Alexandra Inf.','alexandra',(i,j,d)=> d==='h'?((i*3+j*5)%4===0):((i+j*2)%4===0));
-  streetGrid('umlsec',471,1439,-0.2,5,4,56,56,1.5,'main','rdp','Umlazi Section','umlazi',(i,j,d)=> d==='v'?(j===3&&i%2===1):false);
+  streetGrid('kat7',-240,301,0.15,5,4,72,72,1.5,'main','matchbox','Katlehong Ext 7','katlehong',()=>false);
+  streetGrid('sowold',-443,-182,-0.10,5,4,78,78,1.5,'main','matchbox','Soweto Old Section','soweto',()=>false);
+  streetGrid('tem9',51,-317,0.35,5,4,54,54,1.2,'main','rdp','Tembisa Ext 9','tembisa',(i,j,d)=> d==='h'?(j===3&&i%2===0):(i===4&&j%2===1));
+  streetGrid('alexinf',-5,-383,0.5,5,4,44,44,6,'gravel','informal','Alexandra Inf.','alexandra',(i,j,d)=> d==='h'?((i*3+j*5)%4===0):((i+j*2)%4===0));
+  streetGrid('umlsec',471,1439,-0.2,5,4,66,66,1.5,'main','rdp','Umlazi Section','umlazi',(i,j,d)=> d==='v'?(j===3&&i%2===1):false);
   // Curved alignments: long roads meander gently (envelope tapers to zero at junctions)
   const curves={};
   const hashKey=k=>{ let h=2166136261; for(const ch of k){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619)>>>0; } return h; };
@@ -701,6 +701,52 @@ export function buildWorld(THREE, scene){
   const dummy=new THREE.Object3D();
   const _roadIx=roadIndexFor(world,graph,edges,curves);
   function roadDistC(x,z){ const r=nearestSeg(_roadIx,x,z,true); return r.bs?Math.sqrt(r.best):1e9; }
+  // Road half-width by class (same convention as the rail/bridge clearance code).
+  const halfForInfo=info=> info.freeway?((info.cls||'')[0]==='N'?11:9.5):(info.cls||'').startsWith('R')?7.5:(info.cls||'').startsWith('M')?7:info.surf==='gravel'?4.5:6;
+  // Minimum clearance of an oriented rectangle's footprint from every carriageway edge, rail
+  // corridor and building (negative = overlaps a road). Dense sampling catches diagonal roads.
+  function rectClearance(x,z,hx,hz,rot=0,margin=2.5){
+    const cs=Math.cos(rot), sn=Math.sin(rot); let minC=1e9;
+    for(let a=-3;a<=3;a++) for(let b=-2;b<=2;b++){
+      const lx=a*hx/3, lz=b*hz/2;
+      const px=x+lx*cs+lz*sn, pz=z-lx*sn+lz*cs;
+      const info=nearestRoadInfo(world,px,pz);
+      minC=Math.min(minC, info.dist-halfForInfo(info)-margin);
+      if(railDistC(px,pz)<14) return -1e3;
+    }
+    for(const b of buildings){ // approximate OBB overlap (buildings are boxes, not circles)
+      if(Math.abs(b.x-x)<hx+b.w/2+2.5 && Math.abs(b.z-z)<hz+b.d/2+2.5) return -1e3; }
+    return minC;
+  }
+  // Find a clear footprint near (cx,cz): rings of candidates, preferring a spot that is close
+  // to the road (for access) but never on it. This is what keeps ranks, fuel stations and large
+  // POIs out of the carriageway instead of fighting for space with the roads.
+  // Nearest off-carriageway point to a thin object (pole) within maxR: spirals out until clear.
+  function clearPoleSpot(x,z,maxR=22){
+    for(let r=0;r<=maxR;r+=1.5) for(let ai=0;ai<12;ai++){ const a=ai/12*Math.PI*2;
+      const px=x+Math.cos(a)*r, pz=z+Math.sin(a)*r; const inf=nearestRoadInfo(world,px,pz);
+      if(inf.dist>=halfForInfo(inf)+1.2) return {x:px,z:pz}; }
+    return {x,z};
+  }
+  function findSpotRect(cx,cz,hx,hz,opts={}){
+    const prefer=opts.prefer||40, roadGap=opts.roadGap||16, seed=opts.seed||0;
+    let best=null,bestScore=-1e9, bestFallback=null, fbScore=-1e9;
+    for(let ring=0;ring<(opts.rings||10);ring++){
+      const rad=prefer*(0.5+ring*0.2);
+      for(let ai=0;ai<20;ai++){
+        const a=ai/20*Math.PI*2+seed*0.7+ring*0.13;
+        const x=cx+Math.cos(a)*rad, z=cz+Math.sin(a)*rad;
+        const cl=rectClearance(x,z,hx,hz,0,opts.margin??3);
+        if(opts.avoid&&opts.avoid.some(a2=>Math.hypot(a2.x-x,a2.z-z)<a2.r+Math.hypot(hx,hz))) continue;
+        if(cl>fbScore){ fbScore=cl; bestFallback={x,z}; } // never fall back onto the road itself
+        if(cl<0) continue;
+        const rd=roadDistC(x,z);
+        const score=-Math.abs(rd-roadGap)-Math.abs(rad-prefer)*0.15;
+        if(score>bestScore){ bestScore=score; best={x,z}; }
+      }
+    }
+    return best||bestFallback||{x:cx+prefer,z:cz};
+  }
   function scatter(count, placer){
     const items=[]; let guard=0;
     while(items.length<count && guard<count*30){ guard++;
@@ -790,7 +836,7 @@ export function buildWorld(THREE, scene){
   { const shacks=[]; worldBits.yardShacks=shacks;
     for(const b of lowB){ if(b.district!=='township'||shacks.length>=220) continue; if(rnd()>0.42) continue;
       const fx=Math.sin(b.rot),fz=Math.cos(b.rot); const bx=b.x-fx*(b.d/2+3.2), bz=b.z-fz*(b.d/2+3.2);
-      if(roadDistC(bx,bz)<11||railDistC(bx,bz)<10) continue;
+      { const ri=nearestRoadInfo(world,bx,bz); if(ri.dist<halfForInfo(ri)+4||railDistC(bx,bz)<10) continue; }
       let mn=Infinity,mx=-Infinity; const cs2=Math.cos(b.rot),sn2=Math.sin(b.rot);
       for(const [lx,lz] of [[-2,-2],[2,-2],[2,2],[-2,2]]){ const hh=heightAt(bx+lx*cs2+lz*sn2,bz-lx*sn2+lz*cs2); if(hh<mn)mn=hh; if(hh>mx)mx=hh; }
       if(mx-mn>2.2) continue;
@@ -965,7 +1011,10 @@ export function buildWorld(THREE, scene){
     for(let si=0;si<pts.length-1;si++){ const P0=pts[si],P1=pts[si+1]; const dl=Math.hypot(P1.x-P0.x,P1.z-P0.z)||1, ux=(P1.x-P0.x)/dl,uz=(P1.z-P0.z)/dl,nx=-uz,nz=ux;
       let d=nextAt-acc;
       while(d<dl){ const tt=d/dl, bx=P0.x+(P1.x-P0.x)*tt, bz=P0.z+(P1.z-P0.z)*tt, side=lampSide;
-        lampPts.push({x:bx+nx*side*(hw+1.6),z:bz+nz*side*(hw+1.6),dx:-nx*side,dz:-nz*side}); lampSide*=-1; nextAt+=85; d=nextAt-acc; }
+        const px2=bx+nx*side*(hw+2.6), pz2=bz+nz*side*(hw+2.6);
+        const li=nearestRoadInfo(world,px2,pz2);
+        if(li.dist>=halfForInfo(li)+1.2) lampPts.push({x:px2,z:pz2,dx:-nx*side,dz:-nz*side}); // never plant a pole in a carriageway (junctions, wide freeways)
+        lampSide*=-1; nextAt+=85; d=nextAt-acc; }
       acc+=dl; } }
   const poleGeo=new THREE.CylinderGeometry(0.12,0.18,6,5), steelLampMat=new THREE.MeshStandardMaterial({color:0x555f66,roughness:0.6,metalness:0.5});
   const armGeo=new THREE.BoxGeometry(3.4,0.12,0.12); armGeo.translate(1.7,0,0);
@@ -987,18 +1036,26 @@ export function buildWorld(THREE, scene){
   // Sign placement: keep signs OFF the carriageway, on physical posts with colliders.
   const steelMat=new THREE.MeshStandardMaterial({color:0x6b7280,roughness:0.55,metalness:0.55});
   function roadDistAt(x,z){ return roadDistC(x,z); }
-  function clearSignSpot(cx,cz,minD=13){
+  function clearSignSpot(cx,cz,minD=13,halfW=8){
     const offs=[[0,0],[16,9],[-16,11],[11,-18],[-13,-15],[24,-6],[-26,5],[7,24],[-9,-26],[28,20],[-30,-22],[38,2],[-38,-4],[4,36]];
+    const footprintClear=(x,z)=>{ for(const [ox,oz] of [[0,0],[halfW,0],[-halfW,0],[0,halfW],[0,-halfW],[halfW*0.7,halfW*0.7],[-halfW*0.7,-halfW*0.7]])
+      if(roadDistAt(x+ox,z+oz)<minD) return false; return true; };
     let best=null,bestScore=-1e9;
-    for(const [ox,oz] of offs){ const x=cx+ox,z=cz+oz; const rd=roadDistAt(x,z);
+    for(const [ox,oz] of offs){ const x=cx+ox,z=cz+oz;
       let bd=1e9; for(const b of buildings) bd=Math.min(bd,Math.hypot(b.x-x,b.z-z)-Math.max(b.w,b.d)*0.62);
-      if(rd>=minD&&bd>2) return {x,z};
-      const score=Math.min(rd-minD,bd-2); if(score>bestScore){bestScore=score;best={x,z};} }
+      if(footprintClear(x,z)&&bd>2) return {x,z};
+      const score=Math.min(roadDistAt(x,z)-minD,bd-2); if(score>bestScore){bestScore=score;best={x,z};} }
     return best||{x:cx,z:cz};
   }
   function addSignPosts(x,z,ry,w,panelCentreY){
     const dirx=Math.cos(ry),dirz=-Math.sin(ry);
-    for(const sd of [-1,1]){ const px=x+dirx*sd*w*0.36, pz=z+dirz*sd*w*0.36; const pgy=heightAt(px,pz);
+    for(const sd of [-1,1]){
+      // slide the post toward the panel centre until it is off the carriageway (or skip it)
+      let px=x+dirx*sd*w*0.36, pz=z+dirz*sd*w*0.36, ok=false;
+      for(let f=1;f>=0.15;f-=0.1){ const tx=x+dirx*sd*w*0.36*f, tz=z+dirz*sd*w*0.36*f; const inf=nearestRoadInfo(world,tx,tz);
+        if(inf.dist>=halfForInfo(inf)+1.4){ px=tx; pz=tz; ok=true; break; } }
+      if(!ok) continue;
+      const pgy=heightAt(px,pz);
       const post=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.18,panelCentreY,7),steelMat);
       post.position.set(px,pgy+panelCentreY/2,pz); post.castShadow=true; scene.add(post);
       addCircleCollider(px,pz,0.3); }
@@ -1033,13 +1090,16 @@ export function buildWorld(THREE, scene){
   billboard(-430,180,0.7,'UBUNTU BANK','Banking for every rank • SA','#1e3a8a','#ffffff');
   billboard(240,-420,-0.8,'MAGEZA FUEL','Open 24h • Diesel • LPG','#991b1b','#ffffff');
   billboard(-560,-320,1.2,'PROTEA INSURANCE','Third-party taxi cover','#5b21b6','#ffffff');
+  let rankSeed=0; const rankAvoid=[];
   for(const p of Object.values(PLACES)){
-    const spot=clearSignSpot(p.x+16,p.z-14,13); const pgy=heightAt(spot.x,spot.z);
+    const spot=clearSignSpot(p.x+16,p.z-14,13,11); const pgy=heightAt(spot.x,spot.z);
     const s=signPlane(p.name, p.district==='cbd'?'GAUTENG • N1 / M1':p.district.toUpperCase()+' • SOUTH AFRICA',22,6, p.district==='township'?'#b45309':'#14532d');
     s.position.set(spot.x,pgy+8,spot.z); s.rotation.y=Math.atan2(p.x-spot.x,p.z-spot.z); scene.add(s); worldBits.signs.push(s);
     addSignPosts(spot.x,spot.z,s.rotation.y,22,8);
-    // Rank for every named place
-    const rank={placeId:p.id,name:p.name,x:p.x+14,z:p.z+16}; const rgy=heightAt(rank.x,rank.z); rank.y=rgy;
+    // Rank for every named place: a clear 32x22 footprint beside the road, never on it
+    const rspot=findSpotRect(p.x,p.z,16,11,{prefer:46,roadGap:19,seed:rankSeed++,avoid:rankAvoid,rings:18});
+    const rank={placeId:p.id,name:p.name,x:rspot.x,z:rspot.z}; const rgy=heightAt(rank.x,rank.z); rank.y=rgy;
+    rankAvoid.push({x:rank.x,z:rank.z,r:12});
     const canopyM=new THREE.Mesh(new THREE.BoxGeometry(26,0.5,14),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.7}));
     canopyM.position.set(rank.x,rgy+5.2,rank.z); canopyM.castShadow=true; scene.add(canopyM);
     for(const [dx,dz] of [[-11,-6],[11,-6],[-11,6],[11,6]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5.2,6),steelMat); pole.position.set(rank.x+dx,rgy+2.6,rank.z+dz); scene.add(pole); addCircleCollider(rank.x+dx,rank.z+dz,0.45); }
@@ -1048,12 +1108,16 @@ export function buildWorld(THREE, scene){
     const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,rgy+0.8,rank.z+3); scene.add(bench);
     worldBits.ranks.push(rank);
   }
-  for(const sec of sections||[]){ const spot=clearSignSpot(sec.x,sec.z,13); const sgy=heightAt(spot.x,spot.z);
+  for(const sec of sections||[]){ const spot=clearSignSpot(sec.x,sec.z,13,9); const sgy=heightAt(spot.x,spot.z);
     const ss=signPlane(sec.name.toUpperCase(), sec.kind==='informal'?'INFORMAL EXT • GRAVEL TRACKS':sec.kind==='rdp'?'RDP EXTENSION • TAXI ROUTE':'OLD SECTION • TAXI ROUTE',18,4.2,'#7c2d12','#ffffff');
     ss.position.set(spot.x,sgy+5,spot.z); ss.rotation.y=Math.atan2(sec.x-spot.x,sec.z-spot.z); scene.add(ss); worldBits.signs.push(ss);
     addSignPosts(spot.x,spot.z,ss.rotation.y,18,5); }
   const petrolDefs=[['joburg',-40],['germiston',30],['soweto',20],['pretoria',-30],['tembisa',10],['sandton',15],['katlehong',-15]];
-  for(const [pid,off] of petrolDefs){ const p=PLACES[pid]; const x=p.x+off,z=p.z-30; const gy=heightAt(x,z);
+  let petrolSeed=0;
+  for(const [pid,off] of petrolDefs){ const p=PLACES[pid];
+    // Forecourt is a 24x18 footprint: find clear ground beside the road (never on it), away from the rank
+    const pf=findSpotRect(p.x,p.z,12,9,{prefer:52,roadGap:17,seed:petrolSeed++*1.3,avoid:rankAvoid});
+    const x=pf.x,z=pf.z,gy=heightAt(x,z);
     const can=new THREE.Mesh(new THREE.BoxGeometry(20,0.6,12),new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.6})); can.position.set(x,gy+5,z); can.castShadow=true; scene.add(can);
     const ps=signPlane('MAGEZA FUEL','PETROL • DIESEL • LPG • 24H',18,4,'#dc2626'); ps.position.set(x,gy+6.8,z-6.2); scene.add(ps);
     for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.2,0.9); }
@@ -1067,9 +1131,10 @@ export function buildWorld(THREE, scene){
     const offs=[[30,20],[-34,16],[22,-32],[-26,-28],[46,-8],[-46,-12],[12,38],[-14,44],[54,28],[-54,32],[70,-30],[-70,36],[90,10],[-90,-14],[20,66],[-24,70]];
     const cands=[]; for(let i=0;i<offs.length;i++) cands.push(offs[(i+seedOff)%offs.length]);
     for(let i=0;i<30;i++) cands.push([(rnd()*2-1)*160,(rnd()*2-1)*160]);
+    for(let ring=1;ring<=5;ring++) for(let ai=0;ai<12;ai++){ const a=ai/12*Math.PI*2+seedOff*0.4; cands.push([Math.cos(a)*(minD+18*ring),Math.sin(a)*(minD+18*ring)]); }
     let best=null,bestScore=-1e9;
     for(const [ox,oz] of cands){ const x=cx+ox,z=cz+oz;
-      let rd=1e9; for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(A&&B) rd=Math.min(rd,distToSegment(x,z,A,B)); }
+      const rd=roadDistC(x,z); // curve-aware, not chord distance
       let cd=1e9; for(const b of buildings) cd=Math.min(cd,Math.hypot(b.x-x,b.z-z)-Math.max(b.w,b.d)*0.72);
       for(const q of worldBits.pois||[]) cd=Math.min(cd,Math.hypot(q.x-x,q.z-z)-q.w*0.6);
       if(rd>=minD&&cd>=cityR&&railDistC(x,z)>=22) return {x,z};
@@ -1083,7 +1148,7 @@ export function buildWorld(THREE, scene){
   let shopIdx=0;
   for(const p of Object.values(PLACES).filter(p=>p.district==='township'||p.district==='suburban')){
     for(let k=0;k<2;k++){
-      const [nm,bg]=shopDefs[shopIdx%shopDefs.length]; const s=spotNear(p.x,p.z,18,shopIdx*2+k,12); shopIdx++;
+      const [nm,bg]=shopDefs[shopIdx%shopDefs.length]; const s=spotNear(p.x,p.z,26,shopIdx*2+k,14); shopIdx++;
       const gy=heightAt(s.x,s.z), ry=Math.atan2(p.x-s.x,p.z-s.z), dirx=Math.sin(ry), dirz=Math.cos(ry), perpx=Math.cos(ry), perpz=-Math.sin(ry);
       const col=shopPalette[Math.floor(rnd()*shopPalette.length)];
       poiBox(11,4.2,8,col,s.x,gy+2.1,s.z,ry);
@@ -1102,7 +1167,7 @@ export function buildWorld(THREE, scene){
   let tavIdx=0;
   for(const p of Object.values(PLACES).filter(p=>p.district==='township')){
     for(let k=0;k<2;k++){
-      const nm=tavernNames[tavIdx%tavernNames.length]; const s=spotNear(p.x,p.z,18,tavIdx*3+1,12);
+      const nm=tavernNames[tavIdx%tavernNames.length]; const s=spotNear(p.x,p.z,26,tavIdx*3+1,14);
       const gy=heightAt(s.x,s.z), ry=Math.atan2(p.x-s.x,p.z-s.z), dirx=Math.sin(ry), dirz=Math.cos(ry), perpx=Math.cos(ry), perpz=-Math.sin(ry);
       poiBox(10.5,3.9,8,0x9a5b43,s.x,gy+1.95,s.z,ry);
       poiBox(11.4,0.35,8.9,0x4a3728,s.x,gy+4.05,s.z,ry);
@@ -1127,7 +1192,7 @@ export function buildWorld(THREE, scene){
   // Malls with parking lots
   const mallDefs=[{name:'Northgate Mall',near:'randburg',dx:55,dz:-35,ry:0.5,bg:'#7c2d12'},{name:'Eastgate Centre',near:'kempton',dx:65,dz:25,ry:-0.35,bg:'#14532d'},{name:'Southgate Mall',near:'alberton',dx:-60,dz:35,ry:0.9,bg:'#1e3a8a'}];
   for(const md of mallDefs){
-    const p=PLACES[md.near]; const s=spotNear(p.x+md.dx,p.z+md.dz,58,Math.floor(rnd()*4),58);
+    const p=PLACES[md.near]; const s=spotNear(p.x+md.dx,p.z+md.dz,98,Math.floor(rnd()*4),60);
     const gy=heightAt(s.x,s.z);
     const grp=new THREE.Group(); grp.position.set(s.x,gy,s.z); grp.rotation.y=md.ry; scene.add(grp);
     const addLocal=(mesh)=>{ mesh.castShadow=true; mesh.receiveShadow=true; grp.add(mesh); return mesh; };
@@ -1155,7 +1220,7 @@ export function buildWorld(THREE, scene){
   { const trunkGeoP=new THREE.CylinderGeometry(0.18,0.3,2.8,6), canGeoP=new THREE.SphereGeometry(1.9,8,6), canGeoP2=new THREE.SphereGeometry(1.35,8,6);
     const trunkMatP=new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}), canMatP=new THREE.MeshStandardMaterial({color:0x4f7d3a,roughness:1}), canMatP2=new THREE.MeshStandardMaterial({color:0x6b8f46,roughness:1});
     for(const pd of parkDefs){
-      const p=PLACES[pd.near]; const s=spotNear(p.x,p.z,26,Math.floor(rnd()*5),30);
+      const p=PLACES[pd.near]; const s=spotNear(p.x,p.z,54,Math.floor(rnd()*5),34);
       const gy=heightAt(s.x,s.z); const grp=new THREE.Group(); grp.position.set(s.x,gy,s.z); const pry=rnd()*3; grp.rotation.y=pry; scene.add(grp);
       const lawn=new THREE.Mesh(new THREE.CircleGeometry(27,26),new THREE.MeshStandardMaterial({color:0x63934a,roughness:1})); lawn.rotation.x=-Math.PI/2; lawn.position.y=0.06; lawn.receiveShadow=true; grp.add(lawn);
       const path1=new THREE.Mesh(new THREE.BoxGeometry(50,0.07,3.4),new THREE.MeshStandardMaterial({color:0xc9b18a,roughness:1})); path1.position.y=0.09; path1.receiveShadow=true; grp.add(path1);
@@ -1194,7 +1259,7 @@ export function buildWorld(THREE, scene){
       if((deg>=3&&(PLACES[nid]||score>=11))||(PLACES[nid]&&deg>=2)){ seen.add(nid); tlNodes.push(nid); } } }
   const glowTex=canvasTexture(128,128,(g,w,h)=>{ const gr=g.createRadialGradient(64,64,2,64,64,62); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(0.35,'rgba(255,255,255,0.5)'); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h); });
   tlNodes.forEach((nid,ti)=>{ const n=graph[nid]; if(!n) return;
-    const tspot=clearSignSpot(n.x+9,n.z+9,9); const ngy=heightAt(tspot.x,tspot.z);
+    const tspot=clearSignSpot(n.x+9,n.z+9,14,4); const ngy=heightAt(tspot.x,tspot.z);
     // Street-name board at the corner (kept, off the carriageway, with collider)
     const sn=signPlane(PLACES[nid]?PLACES[nid].name.split(' ')[0].toUpperCase():(nid.startsWith('g_')?'M1 • GAUTENG':nid.toUpperCase()), nid==='joburg'?'N1 SOUTH →':nid==='pretoria'?'N1 NORTH →':'KEEP LEFT • SA',8,2.1,'#14532d');
     sn.position.set(tspot.x,ngy+8.4,tspot.z); sn.rotation.y=0.78; scene.add(sn);
@@ -1219,7 +1284,8 @@ export function buildWorld(THREE, scene){
     const glowMatsByGroup=phaseAxes.map(()=>cols.map(c=>new THREE.SpriteMaterial({map:glowTex,color:c,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending})));
     for(const ap of approaches){ const dx=ap.dx, dz=ap.dz, half=ap.half;
       const lx=-dz, lz=dx; // left of approaching traffic (they travel along -d into the junction)
-      const poleX=n.x+dx*11+lx*(half+2.4), poleZ=n.z+dz*11+lz*(half+2.4);
+      let poleX=n.x+dx*11+lx*(half+2.4), poleZ=n.z+dz*11+lz*(half+2.4);
+      { const cp=clearPoleSpot(poleX,poleZ); poleX=cp.x; poleZ=cp.z; } // never stand a mast in a crossing carriageway
       const pgy=heightAt(poleX,poleZ);
       const armLen=half+4.6, armDirX=-lx, armDirZ=-lz;
       const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.24,7.8,8),poleMat); pole.position.set(poleX,pgy+3.9,poleZ); pole.castShadow=true; scene.add(pole);

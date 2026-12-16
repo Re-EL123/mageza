@@ -35,6 +35,7 @@ let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
 let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null, dustAcc=0, lightningTimer=0, lightningFlash=0;
 let rainRipples=null, rippleData=[], cloudShadows=[], birdData=[], bagData=[], ambientBagMat=null;
 let skidMesh=null, skidIdx=0, skidDist=0;
+let rainGlass=null, rainGlassMat=null, heatEffectRef=null, fireSmoke=null, fireData=[], fireEmitters=[], fireAcc=0;
 let coldStartAt=-99;
 let envTex=null, skyDome=null, skyUniforms=null;
 let composer=null, postfxWanted=false;
@@ -271,10 +272,11 @@ function startShift(route){
     } else { // rank/stop queue: marshal loads by route, passengers line up 3-abreast at THEIR stop
       const qp=atStop?PLACES[stops[1+(i%interStops.length)]]:origin;
       pickupId=qp.id; destId=laterStop(stops.indexOf(qp.id));
-      const col=i%3,row=Math.floor(i/3); const qx=qp.x+11+col*1.5, qz=qp.z+9+row*1.7;
-      hailX=qp.x+9; hailZ=qp.z+9; // front of the queue, by the marshal
+      const rk=rankFor(qp.id); const bx=rk?rk.x:qp.x+11, bz=rk?rk.z:qp.z+9;
+      const col=i%3,row=Math.floor(i/3); const qx=bx-8+col*1.6, qz=bz+2+row*1.7;
+      hailX=bx-9; hailZ=bz+6; // front of the queue, by the marshal
       mesh.position.set(qx, worldData?.heightAt?worldData.heightAt(qx,qz):0, qz);
-      mesh.rotation.y=Math.atan2(qp.x-qx,qp.z-qz);
+      mesh.rotation.y=Math.atan2(bx-qx,bz-qz);
     }
     scene.add(mesh);
     attachHailSign(mesh,route);
@@ -301,6 +303,9 @@ function clearShiftMeshes(){ if(shift) for(const p of shift.passengers){ if(p.me
 function capacity(){ const v=VEHICLES[S.vehicle]; if(v?.seats) return v.seats; const k=v?.kind; return k==='minibus'?15: k==='bus'?40: k==='truck'?2: k==='bakkie'?5:5; }
 function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?onboardCount():0}/${capacity()}`; } // boarding counts as on board: one consistent number everywhere
 function onboardCount(){ return shift?shift.passengers.filter(p=>p.state==='onboard'||p.state==='boarding').length:0; }
+// A place is "reached" at either its road node or its (possibly relocated) taxi rank.
+function rankFor(id){ return worldData?.ranks?.find(r=>r.placeId===id); }
+function stopDist(id,x,z){ const p=PLACES[id]; let d=p?Math.hypot(p.x-x,p.z-z):1e9; const rk=rankFor(id); if(rk) d=Math.min(d,Math.hypot(rk.x-x,rk.z-z)); return d; }
 function waitingNear(x,z,maxD=14){ if(!shift) return null; let best=null,bd=maxD; for(const p of shift.passengers){ if(p.state!=='waiting') continue; const d=Math.hypot(p.x-x,p.z-z); if(d<bd){bd=d;best=p;} } return best; }
 function attachHailSign(mesh,route){
   const arm=mesh.userData.armR; if(!arm||!route) return;
@@ -477,7 +482,7 @@ function updateObjective(){
     const onboard=shift.passengers.filter(p=>p.state==='onboard'||p.state==='boarding');
     if(onboard.length){
       // nearest onboard dest
-      let bd=1e18; for(const p of onboard){ const d=dist({x:px,z:pz},PLACES[p.destId]); if(d<bd){bd=d;destId=p.destId;} }
+      let bd=1e18; for(const p of onboard){ const d=stopDist(p.destId,px,pz); if(d<bd){bd=d;destId=p.destId;} }
       title=`Deliver → ${PLACES[destId].name}`;
       text=`${onboard.length} on board. Stop at the destination rank and press <b>F</b> to drop off. Drive on the left, watch speed cameras!`;
     } else if(waiting){
@@ -686,8 +691,21 @@ async function initPostFX(){
     })));
     const grain = new pp.NoiseEffect({ blendFunction: pp.BlendFunction.OVERLAY, premultiply: true });
     grain.blendMode.opacity.value = 0.04;
+    // Heat haze over hot asphalt at midday: a subtle screen-space refraction near the horizon
+    class HeatEffect extends pp.Effect {
+      constructor(){ super('HeatHaze', `uniform float uTime; uniform float uAmt;
+        void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
+          vec2 p=uv-0.5;
+          float horizon=smoothstep(0.2,-0.2,p.y);
+          float shimmer=sin(uv.y*180.0+uTime*4.0)*0.5+sin(uv.x*120.0-uTime*3.0)*0.5;
+          vec2 off=vec2(shimmer*0.0012, cos(uv.x*160.0+uTime*5.0)*0.0008)*horizon*uAmt;
+          outputColor=texture2D(inputBuffer,uv+off);
+        }`, { blendFunction: pp.BlendFunction.NORMAL, uniforms: new Map([['uTime', new THREE.Uniform(0)], ['uAmt', new THREE.Uniform(0)]]) }); }
+    }
+    const heat=new HeatEffect(); heatEffectRef=heat;
     composer.addPass(new pp.EffectPass(camera,
       new pp.BloomEffect({ intensity: 0.32, luminanceThreshold: 0.85, luminanceSmoothing: 0.4, mipmapBlur: true, radius: 0.6, levels: 6 }),
+      heat,
       new pp.LUT3DEffect(makeGradeLut(), { blendFunction: pp.BlendFunction.SRC }),
       grain,
       new pp.VignetteEffect({ offset: 0.26, darkness: 0.5 }),
@@ -794,6 +812,36 @@ async function buildGame(){
     skidMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.3,0.85),mat,220);
     skidMesh.frustumCulled=false; skidMesh.visible=false; scene.add(skidMesh);
     const zero=new THREE.Matrix4().makeScale(0,0,0); for(let i=0;i<220;i++) skidMesh.setMatrixAt(i,zero); }
+  // Rain on the windscreen (dashboard view): procedural beads + streaks running down the glass
+  { rainGlassMat=new THREE.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false,
+      uniforms:{ uTime:{value:0}, uAmt:{value:0} },
+      vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader:`varying vec2 vUv; uniform float uTime; uniform float uAmt;
+        float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        void main(){ vec2 uv=vUv; float a=0.0;
+          for(int i=0;i<4;i++){ float fi=float(i); float col=hash(vec2(fi,3.0));
+            float x=uv.x*16.0+col*7.0; float id=floor(x); float fx=fract(x)-0.5;
+            float sp=0.25+hash(vec2(id,fi))*0.55;
+            float y=fract(uv.y*1.4+uTime*sp+hash(vec2(id,1.0)));
+            a+=smoothstep(0.10,0.0,abs(fx))*smoothstep(0.0,0.04,y)*smoothstep(0.5,0.05,y)*0.35; }
+          vec2 g=uv*vec2(46.0,30.0); vec2 id=floor(g); vec2 f=fract(g)-0.5; float h=hash(id);
+          a+=smoothstep(0.20,0.10,length(f))*step(0.8,h)*0.5;
+          gl_FragColor=vec4(vec3(0.72,0.82,0.92),clamp(a,0.0,0.6)*uAmt); }` });
+    rainGlass=new THREE.Mesh(new THREE.PlaneGeometry(1,1),rainGlassMat);
+    rainGlass.position.z=-0.5; rainGlass.renderOrder=999; rainGlass.frustumCulled=false; rainGlass.visible=false;
+    camera.add(rainGlass); scene.add(camera);
+    const hh=2*0.5*Math.tan(THREE.MathUtils.degToRad(35))*1.2, ww=hh*(innerWidth/innerHeight)*1.2; rainGlass.scale.set(ww,hh,1); }
+  // Township fire-drum smoke (braai/shebeen fires): a few chimneys of drifting grey
+  { const geo=new THREE.BufferGeometry(); const arr=new Float32Array(72*3); for(let i=0;i<72;i++) arr[i*3+1]=-100;
+    geo.setAttribute('position',new THREE.BufferAttribute(arr,3));
+    const c=document.createElement('canvas'); c.width=c.height=64; const g2=c.getContext('2d'); const rg=g2.createRadialGradient(32,32,2,32,32,30);
+    rg.addColorStop(0,'rgba(255,255,255,0.75)'); rg.addColorStop(1,'rgba(255,255,255,0)'); g2.fillStyle=rg; g2.fillRect(0,0,64,64);
+    const tex=new THREE.CanvasTexture(c);
+    fireSmoke=new THREE.Points(geo,new THREE.PointsMaterial({color:0x8b8f93,size:2.6,map:tex,transparent:true,opacity:0.22,depthWrite:false}));
+    fireSmoke.frustumCulled=false; scene.add(fireSmoke);
+    for(let i=0;i<72;i++) fireData.push({life:0,vx:0,vy:0,vz:0});
+    for(const tv of (worldData?.taverns||[]).slice(0,4)) fireEmitters.push({x:tv.x+5,z:tv.z+7});
+    if(!fireEmitters.length) for(const pl of Object.values(PLACES).slice(0,4)) fireEmitters.push({x:pl.x+30,z:pl.z+30}); }
 
   $('loadText').textContent='Building townships, CBD towers & taxi ranks…';
   await new Promise(r=>setTimeout(r,30));
@@ -848,7 +896,7 @@ async function buildGame(){
   for(const rank of worldData.ranks){ const m=makePerson(THREE,9000+Math.floor(Math.random()*900));
     const vest=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.34,0.44,10,1,true),new THREE.MeshStandardMaterial({color:0xf97316,roughness:0.85,side:THREE.DoubleSide}));
     vest.position.y=1.22; vest.scale.z=0.82; m.add(vest);
-    m.position.set(rank.x+9,(rank.y||0),rank.z+11); m.rotation.y=Math.atan2(rank.x-m.position.x,rank.z-m.position.z); m.userData.role='marshal'; scene.add(m); marshals.push(m);
+    m.position.set(rank.x+9,(rank.y||0),rank.z+6.5); m.rotation.y=Math.atan2(rank.x-m.position.x,rank.z-m.position.z); m.userData.role='marshal'; scene.add(m); marshals.push(m);
     registerPedInspector(m,()=>'Queue Marshal — loads taxis by route, calls the destination'); }
   // Street vendors on township street edges (spaza-front trading shares the road reserve)
   { let placed=0, eligV=0; const rndV=seededRandom(4242);
@@ -1126,7 +1174,8 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyV') vehicleState.indicator=0;
 });
 addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='KeyZ'||e.code==='KeyX') vehicleState.indicator=0; });
-addEventListener('resize',()=>{ if(renderer){ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); if(composer) composer.setSize(innerWidth,innerHeight); } updatePipRect(); });
+addEventListener('resize',()=>{ if(renderer){ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); if(composer) composer.setSize(innerWidth,innerHeight);
+  if(rainGlass){ const hh=2*0.5*Math.tan(THREE.MathUtils.degToRad(35))*1.2, ww=hh*(innerWidth/innerHeight)*1.2; rainGlass.scale.set(ww,hh,1); } } updatePipRect(); });
 function bindMouse(){
   const c=$('gameCanvas');
   c.addEventListener('mousedown',e=>{ dragging=true; lastMouse={x:e.clientX,y:e.clientY}; downInfo={x:e.clientX,y:e.clientY,t:performance.now()}; });
@@ -1181,7 +1230,7 @@ function interact(){
   const speed=inVehicle?Math.abs(vehicleState.speed):0;
   // drop off first if at dest & onboard
   if(shift&&inVehicle){
-    for(const p of shift.passengers.filter(p=>p.state==='onboard')){ const d=dist({x:px,z:pz},PLACES[p.destId]); if(d<32){ if(speed<1.5){ dropAllAt(PLACES[p.destId].id); return; } else { toast('Stop completely to drop passengers (speed '+Math.round(speed*3)+' km/h).'); return; } } }
+    for(const p of shift.passengers.filter(p=>p.state==='onboard')){ const d=stopDist(p.destId,px,pz); if(d<32){ if(speed<1.5){ dropAllAt(PLACES[p.destId].id); return; } else { toast('Stop completely to drop passengers (speed '+Math.round(speed*3)+' km/h).'); return; } } }
   }
   // board passenger
   const wp=waitingNear(px,pz,16);
@@ -1563,6 +1612,22 @@ function updateEnvironment(dt){
     if(Math.hypot(bd.x-px,bd.z-pz)>70||bd.h<0.15){ bd.h=1.5+Math.random()*5; const a=Math.random()*Math.PI*2, d=8+Math.random()*35; bd.x=px+Math.sin(a)*d; bd.z=pz+Math.cos(a)*d; }
     m.position.set(bd.x,(worldData.heightAt?worldData.heightAt(bd.x,bd.z):0)+Math.max(0.1,bd.h)*0.25,bd.z);
     m.rotation.set(Math.sin(elapsed*2.2+bd.spin)*0.9, elapsed*1.7+bd.spin, Math.cos(elapsed*1.9+bd.spin)*0.6); }
+  // Rain on the windscreen (dashboard view only) + heat haze at midday
+  if(rainGlass){ rainGlass.visible=inVehicle&&camMode===2&&amtRain>0.04;
+    rainGlassMat.uniforms.uTime.value=elapsed; rainGlassMat.uniforms.uAmt.value=amtRain*Math.min(1,Math.abs(vehicleState.speed)/8+0.35); }
+  if(heatEffectRef){ const hot=clock>10&&clock<16&&amtRain<0.12&&amtFog<0.12&&!night;
+    heatEffectRef.uniforms.get('uTime').value=elapsed; heatEffectRef.uniforms.get('uAmt').value=hot?0.75:0; }
+  // Township fire-drum smoke
+  if(fireSmoke){ const arr=fireSmoke.geometry.attributes.position;
+    fireAcc+=dt*7; let spawned=0;
+    for(let i=0;i<fireData.length&&spawned<fireAcc;i++){ const d=fireData[i]; if(d.life>0) continue;
+      const e=fireEmitters[Math.floor(Math.random()*fireEmitters.length)]; if(!e) break;
+      d.life=3+Math.random()*3; d.vx=(Math.random()-0.5)*0.5+0.55; d.vy=1.4+Math.random()*0.9; d.vz=(Math.random()-0.5)*0.5;
+      arr.setXYZ(i,e.x+(Math.random()-0.5),(worldData.heightAt?worldData.heightAt(e.x,e.z):0)+0.8,e.z+(Math.random()-0.5)); spawned++; }
+    fireAcc-=spawned;
+    for(let i=0;i<fireData.length;i++){ const d=fireData[i]; if(d.life<=0){ arr.setY(i,-100); continue; } d.life-=dt;
+      arr.setX(i,arr.getX(i)+d.vx*dt); arr.setY(i,arr.getY(i)+d.vy*dt); arr.setZ(i,arr.getZ(i)+d.vz*dt); }
+    arr.needsUpdate=true; }
   // weather: fully automatic — timed re-rolls blended over ~5s (prev -> current via weather.mix)
   if(weather.mix<1) weather.mix=Math.min(1,weather.mix+dt/5);
   weather.timer-=dt;
@@ -1677,7 +1742,7 @@ function updatePrompt(){
   const px=inVehicle?playerVehicle.position.x:onFootPerson.position.x, pz=inVehicle?playerVehicle.position.z:onFootPerson.position.z;
   let txt='';
   if(inVehicle&&shift){ const wp=waitingNear(px,pz,16); if(wp&&Math.abs(vehicleState.speed)<1.5) txt=`${wp.name} is boarding automatically — hold still… (F to hurry them)`;
-    else { for(const p of shift.passengers.filter(p=>p.state==='onboard')){ if(dist({x:px,z:pz},PLACES[p.destId])<32&&Math.abs(vehicleState.speed)<1.5) txt=`${PLACES[p.destId].name} — your passengers hop off automatically` ; } } }
+    else { for(const p of shift.passengers.filter(p=>p.state==='onboard')){ if(stopDist(p.destId,px,pz)<32&&Math.abs(vehicleState.speed)<1.5) txt=`${PLACES[p.destId].name} — your passengers hop off automatically` ; } } }
   if(!txt){ for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16&&inVehicle&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — refuel (${fmtR(refuelCostFull().cost)} to full)${ignition?' — ignition must be OFF (I) first':''}`; } }
   if(!txt){ const np=nearestPlace(px,pz); const rank=worldData.ranks.find(r=>r.placeId===np.id); if(rank&&Math.hypot(rank.x-px,rank.z-pz)<24) txt=`Press F — ${np.name} Taxi Rank (choose route)`; }
   if(!txt&&!inVehicle) txt='Press E — enter your '+VEHICLES[S.vehicle].short;
@@ -1768,10 +1833,10 @@ function loop(now){
     // aware of an approaching taxi: turn to face it and step to the kerb
     if(ddh<70){ const want=Math.atan2(dxh,dzh); h.rotation.y+=normAngle(want-h.rotation.y)*(1-Math.exp(-3*dtSim)); h.updateMatrix(); } }
   if(shift&&inVehicle&&Math.abs(vehicleState.speed)<1.5&&leavingPax.length===0){
-    for(const p of shift.passengers){ if(p.state!=='onboard') continue; const dp=PLACES[p.destId];
-      if(Math.hypot(playerVehicle.position.x-dp.x,playerVehicle.position.z-dp.z)<30){ dropAllAt(p.destId); break; } } }
+    for(const p of shift.passengers){ if(p.state!=='onboard') continue;
+      if(stopDist(p.destId,playerVehicle.position.x,playerVehicle.position.z)<30){ dropAllAt(p.destId); break; } } }
   if(shift&&inVehicle&&Math.abs(vehicleState.speed)<1.5&&simElapsed>=autoBoardAt&&leavingPax.length===0&&!shift.passengers.some(p=>p.state==='boarding')&&onboardCount()<capacity()){
-    const nearStop=(shift.stops||[]).some(sid=>{ const sp=PLACES[sid]; return Math.hypot(playerVehicle.position.x-sp.x,playerVehicle.position.z-sp.z)<34; });
+    const nearStop=(shift.stops||[]).some(sid=>stopDist(sid,playerVehicle.position.x,playerVehicle.position.z)<34);
     const dpA=nearStop?playerVehicle.position:doorWorldPos(); let bestP=null,bdA=nearStop?34:13;
     for(const p of shift.passengers){ if(p.state!=='waiting') continue; const ddA=Math.hypot(p.x-dpA.x,p.z-dpA.z); if(ddA<bdA){bdA=ddA;bestP=p;} }
     if(bestP){ autoBoardAt=simElapsed+0.9; boardPassenger(bestP,true); } }
@@ -1788,7 +1853,7 @@ function loop(now){
         if(wdd<48&&p.hailX!==undefined&&p.hailX!==null){ const hx2=p.hailX-p.mesh.position.x, hz2=p.hailZ-p.mesh.position.z, hd2=Math.hypot(hx2,hz2);
           if(hd2>0.4){ const st=Math.min(hd2,1.6*dtSim); p.mesh.position.x+=hx2/hd2*st; p.mesh.position.z+=hz2/hd2*st; p.x=p.mesh.position.x; p.z=p.mesh.position.z;
             if(worldData.heightAt) p.mesh.position.y=worldData.heightAt(p.mesh.position.x,p.mesh.position.z); animatePerson(p.mesh,elapsed,0.7); } } } }
-    if(p.state==='onboard'){ const destP=PLACES[p.destId]; const dd=Math.hypot(playerVehicle.position.x-destP.x,playerVehicle.position.z-destP.z);
+    if(p.state==='onboard'){ const dd=stopDist(p.destId,playerVehicle.position.x,playerVehicle.position.z);
       if(dd<170-(p.id%4)*35&&!p.calledStop){ p.calledStop=true; const ph=STOP_PHRASES[p.id%STOP_PHRASES.length]; speech(`${ph} (${p.name})`); logDispatch(`${p.name}: "${ph}" — stop coming up at ${p.destName}`,'good'); audio.beep(880,0.1,'sine',0.07); }
       if(dd<45&&Math.abs(vehicleState.speed)>3&&!p.missedStop){ p.missedStop=true; stats.missedStops=(stats.missedStops||0)+1; speech(`Haibo! ${p.destName} was my stop! (${p.name})`); logDispatch(`${p.name} missed their stop at ${p.destName}`,'alert'); } }
     if(p.state==='boarding'&&p.mesh){ const dp=doorWorldPos(); const dx=dp.x-p.mesh.position.x,dz=dp.z-p.mesh.position.z,d=Math.hypot(dx,dz);
@@ -1796,13 +1861,13 @@ function loop(now){
       else finalizeBoarding(p); }
   }
   // Rank etiquette: full taxis leave first (bonus); leaving early draws the marshal's call
-  if(shift&&!shift.leftRank&&inVehicle){ const o=shift.origin;
-    if(Math.hypot(playerVehicle.position.x-o.x,playerVehicle.position.z-o.z)>38){ shift.leftRank=true;
+  if(shift&&!shift.leftRank&&inVehicle){ const o=shift.origin; const ork=rankFor(o.id); const ox=ork?ork.x:o.x, oz=ork?ork.z:o.z;
+    if(Math.hypot(playerVehicle.position.x-ox,playerVehicle.position.z-oz)>38){ shift.leftRank=true;
       if(onboardCount()>=capacity()){ S.xp+=20; toast('Ugcwele! Full taxi leaving the rank — sharp departure, +20 XP'); logDispatch('Full-load departure +20 XP','good'); spawnConfetti(); saveGame(true); }
       else { const waitingLeft=shift.passengers.filter(p=>p.state==='waiting').length;
         if(waitingLeft){ speech(`Marshal: taxi left before the queue loaded — ${waitingLeft} still waiting!`); logDispatch(`Departed ${o.name} rank with seats empty — ${waitingLeft} left in queue`,'alert'); } } } }
   if(shift&&inVehicle&&elapsed>marshalSayAt){ const o=shift.origin; const waitingHere=shift.passengers.filter(p=>p.state==='waiting').length;
-    if(waitingHere&&Math.hypot(playerVehicle.position.x-o.x,playerVehicle.position.z-o.z)<32){ marshalSayAt=elapsed+14; speech(`Marshal: ${shift.route.name} — ${waitingHere} in the queue, fill up!`); } }
+    if(waitingHere&&(()=>{ const rk=rankFor(o.id); return Math.hypot(playerVehicle.position.x-(rk?rk.x:o.x),playerVehicle.position.z-(rk?rk.z:o.z))<32; })()){ marshalSayAt=elapsed+14; speech(`Marshal: ${shift.route.name} — ${waitingHere} in the queue, fill up!`); } }
   if(shift&&onboardCount()>0&&elapsed>chatterAt){ chatterAt=elapsed+16+Math.random()*14; speech(CHATTER[Math.floor(Math.random()*CHATTER.length)]+' — passenger'); }
   updateSeatedPassengers(dtSim);
   updateFarePasses(dtSim);
