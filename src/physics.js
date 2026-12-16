@@ -447,7 +447,7 @@ export async function createVehiclePhysics(cfg) {
       if (vis.pivot) {
         if (vis.pivot.userData.baseY === undefined) vis.pivot.userData.baseY = vis.pivot.position.y;
         vis.pivot.position.y = vis.pivot.userData.baseY + (w.compression - staticComp);
-        vis.pivot.rotation.y = w.front ? -state.steer : 0;
+        vis.pivot.rotation.y = w.front ? state.steer : 0; // positive steer = left, same as the physics
       }
       if (vis.mesh) vis.mesh.rotation.x -= w.omega * dt;
     }

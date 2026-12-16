@@ -119,9 +119,9 @@ export function animatePerson(g,t,speedFactor=1){
   // arms counter-swing against the legs, with a little elbow follow-through
   u.armL.rotation.x=dampTo(u.armL.rotation.x,-s*0.8,14,dt);
   u.armR.rotation.x=dampTo(u.armR.rotation.x,s*0.8,14,dt);
-  const c=Math.cos(ph); // heel-kick knee flex while each leg swings through
-  if(u.shinL) u.shinL.rotation.x=Math.max(0,c)*0.62*mv;
-  if(u.shinR) u.shinR.rotation.x=Math.max(0,-c)*0.62*mv;
+  const c=Math.cos(ph); // heel-kick knee flex: only on the FORWARD swing (sin decreasing), or it reads as walking backwards
+  if(u.shinL) u.shinL.rotation.x=Math.max(0,-c)*0.62*mv;
+  if(u.shinR) u.shinR.rotation.x=Math.max(0,c)*0.62*mv;
   const b=u.body;
   if(b){
     b.rotation.z=u.sway*Math.sin(ph)*mv;                    // hip sway

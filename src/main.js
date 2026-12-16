@@ -5,7 +5,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
 import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
-import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js';
+import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
 
@@ -163,7 +163,7 @@ function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=play
   const onboardPax=shift?shift.passengers.filter(q=>q.state==='onboard'&&q.seatIdx!==undefined):[];
   for(const q of onboardPax){ if(q.seatMesh){ q.seatMesh.parent?.remove(q.seatMesh); q.seatMesh=null; } }
   farePasses=[];
-  scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
+  _glassKey=''; scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
   const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } }
   ensureCabin(); dropPhysics(); if((S.settings.handling||'realistic')==='realistic') ensurePhysics(); }
 function syncCustomiseUI(){
@@ -1440,16 +1440,31 @@ function updatePlayer(dt){
     audio.setEngine(rpm,engineOn&&inVehicle,Math.abs(vehicleState.speed)*3);
     vehicleState.rpm=rpm; vehicleState.engineOn=engineOn&&condition()>2;
   } else {
-    // on foot
-    const fx=-Math.sin(vehicleState.heading), fz=-Math.cos(vehicleState.heading);
-    // movement relative to camera orbit yaw
-    let mx=0,mz=0; const cy=camOrbit.yaw+vehicleState.heading;
-    // simple: W forward (heading), A/D strafe relative to heading, mouse orbit rotates heading view via camOrbit offset — keep heading based
+    // on foot: camera-relative movement with acceleration and world collision
+    const viewYaw=camOrbit.followYaw!==undefined?(camOrbit.followYaw+camOrbit.yaw):vehicleState.heading;
+    const fx=-Math.sin(viewYaw), fz=-Math.cos(viewYaw); // away from the camera
+    let mx=0,mz=0;
     if(keyDown('KeyW','ArrowUp')){ mx+=fx; mz+=fz; }
     if(keyDown('KeyS','ArrowDown')){ mx-=fx; mz-=fz; }
     if(keyDown('KeyA','ArrowLeft')){ mx+=fz; mz-=fx; }
     if(keyDown('KeyD','ArrowRight')){ mx-=fz; mz+=fx; }
-    const ml=Math.hypot(mx,mz); if(ml>0){ mx/=ml;mz/=ml; onFootPerson.position.x+=mx*7*dt; onFootPerson.position.z+=mz*7*dt; onFootPerson.rotation.y=Math.atan2(mx,mz)+Math.PI; vehicleState.heading=Math.atan2(mx,mz)+Math.PI; animatePerson(onFootPerson,elapsed,1); }
+    const ml=Math.hypot(mx,mz); if(ml>0){ mx/=ml; mz/=ml; }
+    const ud=onFootPerson.userData, vel=ud.walkVel||(ud.walkVel={x:0,z:0});
+    const MAXW=7;
+    vel.x=expDamp(vel.x,mx*MAXW,10,dt); vel.z=expDamp(vel.z,mz*MAXW,10,dt);
+    const wsp=Math.hypot(vel.x,vel.z);
+    if(wsp>0.08){
+      let nx=onFootPerson.position.x+vel.x*dt, nz=onFootPerson.position.z+vel.z*dt;
+      const py=onFootPerson.position.y;
+      if(worldData?.colliders) colliderIndexFor(worldData.colliders).query(nx,nz,2.5,c=>{
+        if(c.circle){ const rr=(c.r||0.3)+0.4, dx=nx-c.x, dz=nz-c.z, dd=Math.hypot(dx,dz);
+          if(dd<rr){ const s=rr/(dd||1); nx=c.x+dx*s; nz=c.z+dz*s; } return false; }
+        if(c.y0!==undefined&&(py+1.8)<c.y0) return false; // walk under elevated decks
+        const rp=resolvePointOBB(nx,nz,c,0.45); if(rp){ nx=rp.x; nz=rp.z; } return false; });
+      onFootPerson.position.x=nx; onFootPerson.position.z=nz;
+      onFootPerson.rotation.y=dampAngle(onFootPerson.rotation.y,Math.atan2(vel.x,vel.z),12,dt);
+      animatePerson(onFootPerson,elapsed,Math.min(1.25,wsp/4.5));
+    } else animatePerson(onFootPerson,elapsed,0.12);
     onFootPerson.position.y=worldData?.heightAt?worldData.heightAt(onFootPerson.position.x,onFootPerson.position.z):0;
     playerVehicle.position.y=worldData?.heightAt?worldData.heightAt(playerVehicle.position.x,playerVehicle.position.z):0; playerVehicle.rotation.x=0; playerVehicle.rotation.z=0;
     audio.setEngine(0,false,0);
@@ -1726,7 +1741,27 @@ function toastWeather(){ const m={sunny:'Weather clearing over Gauteng — 26°C
 function weatherLabel(){ const m={sunny:'Sunny',cloudy:'Cloudy',rain:'Rain',fog:'Mist'}; const temp=weather.current==='rain'?'18°C':weather.current==='fog'?'14°C':weather.current==='cloudy'?'21°C':'26°C'; return `${m[weather.current]||'Sunny'} • ${temp}`; }
 
 // ---------- Camera ----------
+// The exterior glass is a dark tint (opacity 0.95). From inside the cabin that reads as a
+// black windscreen, so while the dashboard camera is active the glass goes almost clear.
+let _glassKey='';
+function updateInteriorGlass(){
+  if(!playerVehicle) return;
+  const key=(inVehicle?1:0)+':'+camMode+':'+(S.vehicle||'');
+  if(key===_glassKey) return; _glassKey=key;
+  const inside=inVehicle&&camMode===2;
+  playerVehicle.traverse(o=>{
+    const mats=!o.material?[]:(Array.isArray(o.material)?o.material:[o.material]);
+    for(const m of mats){
+      if(!m.userData||!m.userData.glass) continue;
+      if(m.userData._glassOpacity===undefined){ m.userData._glassOpacity=m.opacity; m.userData._glassDepthWrite=m.depthWrite; }
+      m.opacity=inside?0.05:m.userData._glassOpacity;
+      m.depthWrite=inside?false:m.userData._glassDepthWrite;
+      m.needsUpdate=true;
+    }
+  });
+}
 function updateCamera(dt){
+  updateInteriorGlass();
   if(cabin) cabin.visible=inVehicle&&camMode===2;
   const focus=inVehicle?playerVehicle.position:onFootPerson.position;
   const hAt=worldData?.heightAt;
@@ -1761,7 +1796,7 @@ function updateCamera(dt){
   }
   // Spring-arm chase: the follow direction eases toward the car's heading instead of snapping to it,
   // so turning at speed swings the view smoothly instead of whipping the car around the screen.
-  const followTgt=inVehicle?vehicleState.heading:vehicleState.heading+Math.PI;
+  const followTgt=inVehicle?vehicleState.heading:onFootPerson.rotation.y+Math.PI;
   camOrbit.followYaw=camOrbit.followYaw===undefined?followTgt:dampAngle(camOrbit.followYaw,followTgt,inVehicle?3.4:2.6,dt);
   const viewYaw=camOrbit.followYaw+camOrbit.yaw;
   const dist=camOrbit.dist+(inVehicle?clamp(Math.abs(vehicleState.speed)*0.045,0,3.2):0);

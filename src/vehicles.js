@@ -120,6 +120,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   paintBump.wrapS=paintBump.wrapT=THREE.RepeatWrapping; paintBump.repeat.set(6,6);
   const paint=new THREE.MeshPhysicalMaterial({color,roughness:0.3,metalness:0.12,clearcoat:0.85,clearcoatRoughness:0.14,bumpMap:paintBump,bumpScale:0.012,envMap,envMapIntensity:envMap?1.15:0});
   const glass=new THREE.MeshPhysicalMaterial({color:0x0a141f,roughness:0.32,metalness:0,transparent:true,opacity:0.95,clearcoat:0.5,clearcoatRoughness:0.3,envMap,envMapIntensity:envMap?0.35:0,side:THREE.DoubleSide}); // matte dark tint: reads as glass at every angle, never a sky mirror
+  glass.userData.glass=true; // tagged so the interior camera can make it see-through from inside
   const dark=new THREE.MeshStandardMaterial({color:0x14181d,roughness:0.72,metalness:0.25});
   const chrome=new THREE.MeshStandardMaterial({color:0xdfe6ee,roughness:0.24,metalness:0.6,envMap,envMapIntensity:envMap?1.2:0});
   const seed=hashStr(typeId+':'+(opts.plateSeed??color));
