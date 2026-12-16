@@ -177,7 +177,7 @@ export async function createVehiclePhysics(cfg) {
   }
   const wheelInertia = 4.2; // wheel + brake disc + half-shaft, not just the rim
   // Tyre compound: taxi/bus rubber is harder and less grippy than a performance car's.
-  const gripScale = spec.kind === 'minibus' ? 0.79 : (spec.kind === 'truck' || spec.kind === 'bus') ? 0.80 : 0.92;
+  const gripScale = spec.kind === 'minibus' ? 0.90 : (spec.kind === 'truck' || spec.kind === 'bus') ? 0.86 : 0.94;
 
   // ---- chunked terrain + static colliders ------------------------------------------------
   const CHUNK = 220, CH_RAD = 2, STAT_RAD = 200;
@@ -365,10 +365,11 @@ export async function createVehiclePhysics(cfg) {
       const sp = surfaceParams(surf);
       const corner = w.name[1] === 'L' ? damageZones.left : damageZones.right;
       const mu = sp.mu * gripScale * loadFactor(Fz) * (1 - corner / 300);
+      const muLong = mu * 1.15; // tyres make more peak force longitudinally than laterally
       // ---- wheel spin ----
       // The tyre is far stiffer than a 1/60 s explicit step, so the wheel angular velocity is
       // solved implicitly (a few Newton iterations) instead of integrated Euler-style.
-      let brakeT = (w.front ? 1800 : 1000) * brakeIn;
+      let brakeT = (w.front ? 2600 : 1600) * brakeIn;
       if (!w.front) brakeT += (input.handbrake || 0) * 1600;
       if (!throttleIn && w.driven && !clutch) brakeT += 40 + rpm * 0.03; // engine braking / driveline drag
       let driveT = w.driveTorque;
@@ -376,8 +377,8 @@ export async function createVehiclePhysics(cfg) {
       let omega = w.omega;
       for (let it = 0; it < 4; it++) {
         const s = slipOf(omega);
-        const fx = Fz * mu * tyreCurve(s, 'long');
-        const dfx = Fz * mu * (tyreCurve(s + 1e-3, 'long') - tyreCurve(s - 1e-3, 'long')) / 2e-3 * wheelR / vRef;
+        const fx = Fz * muLong * tyreCurve(s, 'long');
+        const dfx = Fz * muLong * (tyreCurve(s + 1e-3, 'long') - tyreCurve(s - 1e-3, 'long')) / 2e-3 * wheelR / vRef;
         const resid = wheelInertia * (omega - w.omega) / h - driveT + fx * wheelR;
         omega -= resid / Math.max(1e-6, wheelInertia / h + dfx * wheelR);
       }
@@ -389,7 +390,7 @@ export async function createVehiclePhysics(cfg) {
       if (!isFinite(omega)) omega = 0;
       w.omega = clamp(omega, -500, 500);
       const slipRatio = slipOf(w.omega);
-      const fx0 = Fz * mu * tyreCurve(slipRatio, 'long');
+      const fx0 = Fz * muLong * tyreCurve(slipRatio, 'long');
       const fy0 = -Fz * mu * tyreCurve(slipAngle, 'lat');
       const fc = frictionCircle(fx0, fy0, mu * Fz);
       const rr = -Math.sign(vLong) * sp.roll * Fz;
