@@ -174,7 +174,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const mk=(off,wScale,lScale,mat)=>{ const m=new THREE.Mesh(bendGeo(new THREE.PlaneGeometry(W*wScale,len*lScale,1,6)),mat);
       m.position.set(0,(y1+y2)/2+ny*off,(z1+z2)/2+nz*off); m.rotation.x=slope; g.add(m); return m; };
     const sealMat=new THREE.MeshStandardMaterial({color:0x14181d,roughness:0.72,metalness:0.25,side:THREE.DoubleSide});
-    mk(0.085,widthScale*1.05,0.99,sealMat); // rubber seal backing (double-sided so the border shows from outside too)
+    mk(0.085,widthScale*1.05,0.99,sealMat).userData.interiorHide=true; // rubber seal backing (double-sided so the border shows from outside too) — hidden from the cabin camera
     return mk(0.105,widthScale,0.94,glass); // offsets clear the extrude bevel, which pushes the body slope ~0.07 beyond the nominal profile line
   }
   if(meta?.shieldBase&&meta?.shieldTop&&spec.kind!=='truck') addWindshield(meta.shieldBase.z,meta.shieldBase.y,meta.shieldTop.z,meta.shieldTop.y,0.84,meta.shieldCtrl||null); // bent to the body slope curve for cars/bakkies
@@ -207,7 +207,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
       for(const pts of winList){
         const cen=pts.reduce((a,p)=>[a[0]+p[0]/pts.length,a[1]+p[1]/pts.length],[0,0]);
         const sealPts=pts.map(p=>[cen[0]+(p[0]-cen[0])*1.07+(p[0]>=cen[0]?0.02:-0.02),cen[1]+(p[1]-cen[1])*1.07+(p[1]>=cen[1]?0.02:-0.02)]);
-        const seal=new THREE.Mesh(sideWinGeo(sealPts),dark); seal.position.x=s*(W/2+0.028); g.add(seal);
+        const seal=new THREE.Mesh(sideWinGeo(sealPts),dark); seal.position.x=s*(W/2+0.028); seal.userData.interiorHide=true; g.add(seal);
         const win=new THREE.Mesh(sideWinGeo(pts),glass); win.position.x=s*(W/2+0.045); g.add(win); }
       { const wr=(spec.kind==='bus'||L>6.3)?0.55:0.39;
         for(const az of [-L*0.32,L*0.32]){ const arch=new THREE.Mesh(new THREE.TorusGeometry(wr+0.07,0.055,6,14,Math.PI),dark); arch.position.set(s*(W/2+0.01),wr,az); arch.rotation.y=Math.PI/2; g.add(arch); } }

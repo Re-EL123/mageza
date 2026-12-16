@@ -1750,6 +1750,8 @@ function updateInteriorGlass(){
   if(key===_glassKey) return; _glassKey=key;
   const inside=inVehicle&&camMode===2;
   playerVehicle.traverse(o=>{
+    // opaque dark backings behind the glass (seals) would fill the first-person view
+    if(o.userData&&o.userData.interiorHide) o.visible=!inside;
     const mats=!o.material?[]:(Array.isArray(o.material)?o.material:[o.material]);
     for(const m of mats){
       if(!m.userData||!m.userData.glass) continue;
