@@ -515,11 +515,11 @@ export function buildWorld(THREE, scene){
         const g2=new THREE.BufferGeometry(); g2.setAttribute('position',new THREE.Float32BufferAttribute(pp,3)); g2.setIndex(ii); g2.computeVertexNormals();
         const m=new THREE.Mesh(g2,mat); m.receiveShadow=true; m.frustumCulled=false; scene.add(m); return m; };
       const bw=line.type==='gautrain'?4.4:5.2;
-      stripGeo([-bw/2,bw/2],0.07,ballastMat);
+      stripGeo([-bw/2,bw/2],0.3,ballastMat); // raised bed: coarse terrain mesh (46u grid) can poke through a flush strip
       { // twin rails: two separate strips (inner pair bridge would slab across the gauge)
-        for(const rc of [[-0.83,-0.67],[0.67,0.83]]) stripGeo(rc,0.17,steelMat); }
+        for(const rc of [[-0.83,-0.67],[0.67,0.83]]) stripGeo(rc,0.42,steelMat); }
       for(let d=0;d<len;d+=2.4){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
-        sleeperXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:heightAt(pt.x,pt.z)+0.1}); }
+        sleeperXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:heightAt(pt.x,pt.z)+0.36}); }
       const stationObjs=[];
       for(const [sName,sx,sz] of line.stations){
         let bi=0,bd=1e18; rows.forEach((r,ri)=>{ const dd=Math.hypot(r.x-sx,r.z-sz); if(dd<bd){bd=dd;bi=ri;} });
