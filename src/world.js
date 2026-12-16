@@ -1,6 +1,7 @@
 import { seededRandom, dist } from './logic.js';
 import { buildVehicleMesh } from './vehicles.js';
 import { OSM_CORRIDORS } from './osm_corridors.js';
+import { RAIL_LINES } from './rail_data.js';
 
 // Scaled Gauteng geography (1 unit ≈ 12 m). Real relative positions of places,
 // compressed for browser playability. Roads follow graph nodes, never straight teleport lines.
@@ -24,43 +25,7 @@ export const PLACES = {
   pietermaritzburg:{id:'pietermaritzburg',name:'Pietermaritzburg',x:276,z:1356,district:'suburban'},
   richardsbay:{id:'richardsbay',name:'Richards Bay',x:1339,z:1087,district:'industrial'},
 };
-// Railways on the fitted geography: Gautrain, PRASA Metrorail, Shosholoza Meyl.
-// pts/stations in game coords; trains are spawned from these in main.js.
-export const RAIL_LINES = [
-  {id:'gautrain_main', name:'Gautrain — Johannesburg to Pretoria', type:'gautrain',
-   pts:[[-355,-24],[-290,-190],[-146,-417],[-30,-500],[79,-552],[280,-820],[565,-1229]],
-   stations:[['Park Station',-355,-24],['Rosebank',-290,-190],['Sandton',-146,-417],['Midrand',79,-552],['Centurion',280,-820],['Pretoria',565,-1229]]},
-  {id:'gautrain_airport', name:'Gautrain — Sandton to OR Tambo', type:'gautrain',
-   pts:[[-146,-417],[30,-360],[180,-300],[330,-240]],
-   stations:[['Sandton',-146,-417],['Rhodesfield',30,-360],['OR Tambo',330,-240]]},
-  {id:'metro_soweto', name:'Metrorail — Johannesburg to Soweto', type:'metro',
-   pts:[[-355,-24],[-430,-55],[-520,-85],[-623,-102],[-700,-112]],
-   stations:[['Park Station',-355,-24],['Crown',-430,-55],['Soweto',-623,-102]]},
-  {id:'metro_east', name:'Metrorail — East Rand line', type:'metro',
-   pts:[[-355,-24],[-290,40],[-240,95],[-196,152],[-48,168],[52,150],[210,140]],
-   stations:[['Park Station',-355,-24],['Denver',-290,40],['Germiston',-196,152],['Boksburg',-48,168],['Benoni',52,150],['Daveyton',210,140]]},
-  {id:'metro_tembisa', name:'Metrorail — Johannesburg to Pretoria', type:'metro',
-   pts:[[-355,-24],[-260,10],[-90,-80],[90,-187],[221,-437],[380,-760],[470,-980],[565,-1229]],
-   stations:[['Park Station',-355,-24],['Kaalfontein',-90,-80],['Tembisa',221,-437],['Olifantsfontein',380,-760],['Pretoria',565,-1229]]},
-  {id:'metro_randfontein', name:'Metrorail — Randfontein line', type:'metro',
-   pts:[[-355,-24],[-440,-160],[-527,-295],[-700,-325]],
-   stations:[['Park Station',-355,-24],['Roodepoort',-527,-295],['Randfontein',-700,-325]]},
-  {id:'metro_vereeniging', name:'Metrorail — Vereeniging line', type:'metro',
-   pts:[[-355,-24],[-345,180],[-320,420],[-292,652]],
-   stations:[['Park Station',-355,-24],['Lenasia',-345,180],['Vereeniging',-292,652]]},
-  {id:'metro_katlehong', name:'Metrorail — Germiston to Katlehong', type:'metro',
-   pts:[[-196,152],[-280,260],[-350,360],[-410,441]],
-   stations:[['Germiston',-196,152],['Katlehong',-410,441]]},
-  {id:'shosholoza_durban', name:'Shosholoza Meyl — Johannesburg to Durban', type:'shosholoza',
-   pts:[[-355,-24],[-240,80],[-196,152],[120,320],[372,570],[400,900],[276,1356],[480,1460],[689,1524]],
-   stations:[['Johannesburg',-355,-24],['Germiston',-196,152],['Pietermaritzburg',276,1356],['Durban',689,1524]]},
-  {id:'metro_northcoast', name:'Metrorail — Durban North Coast line', type:'metro',
-   pts:[[689,1524],[950,1300],[1235,1064],[1339,1087]],
-   stations:[['Durban',689,1524],['Empangeni',1235,1064],['Richards Bay',1339,1087]]},
-  {id:'shosholoza_kruger', name:'Shosholoza Meyl — Johannesburg to Komatiipoort', type:'shosholoza',
-   pts:[[-355,-24],[79,-552],[565,-1229],[900,-1050],[1250,-820],[1500,-620]],
-   stations:[['Johannesburg',-355,-24],['Midrand',79,-552],['Pretoria',565,-1229],['Komatiipoort',1500,-620]]},
-];
+export { RAIL_LINES };
 export const ROUTES = [
   {id:'kat-germ',signLabel:'GERMISTON',signColor:'#facc15',gesture:{raise:2.9,wave:false},from:'katlehong',to:'germiston',name:'Katlehong → Germiston',farePerKm:9},
   {id:'germ-job',signLabel:'JOBURG',signColor:'#2563eb',gesture:{raise:2.6,wave:true},from:'germiston',to:'joburg',name:'Germiston → Johannesburg CBD',farePerKm:9},
@@ -488,11 +453,9 @@ export function buildWorld(THREE, scene){
       return [x,z]; };
     for(const line of RAIL_LINES){
       let curve=new THREE.CatmullRomCurve3(line.pts.map(q=>adjPt(q)).map(q=>new THREE.Vector3(q[0],0,q[1])),false,'catmullrom',0.15);
-      { // chords between adjusted control points can still cut past a rank: push sampled points radially out to 40u from every rank, then rebuild the curve through them
+      for(let pass=0;pass<2;pass++){ // chords between adjusted control points can still cut past a rank: push samples laterally away (twice: spline sag needs a second pass)
         const rankPts=Object.values(PLACES).map(pl=>[pl.x+14,pl.z+16]);
         const rawPts=curve.getSpacedPoints(Math.max(24,Math.ceil(curve.getLength()/8)));
-        // One consistent push side per rank (from the closest-approach sample's tangent):
-        // per-sample tangents flip at bends and zig-zag the track back through the rank.
         const rankPush=rankPts.map(([rx,rz])=>{
           let bi=0,bd=1e18; rawPts.forEach((pt,i)=>{ const d=Math.hypot(pt.x-rx,pt.z-rz); if(d<bd){bd=d;bi=i;} });
           const pa=rawPts[Math.max(0,bi-1)], pb=rawPts[Math.min(rawPts.length-1,bi+1)];
@@ -500,8 +463,8 @@ export function buildWorld(THREE, scene){
           const px=-tz, pz=tx, sd0=(rx-rawPts[bi].x)*px+(rz-rawPts[bi].z)*pz;
           return {rx,rz,px,pz,side:sd0>=0?-1:1}; });
         const pushed=rawPts.map(pt=>{ let {x,z}=pt;
-          for(const {rx,rz,px,pz,side} of rankPush){ if(Math.hypot(x-rx,z-rz)>64) continue;
-            const u=(x-rx)*px+(z-rz)*pz, need=40-u*side;
+          for(const {rx,rz,px,pz,side} of rankPush){ if(Math.hypot(x-rx,z-rz)>72) continue;
+            const u=(x-rx)*px+(z-rz)*pz, need=48-u*side;
             if(need>0){ x+=px*side*need; z+=pz*side*need; } }
           return new THREE.Vector3(x,0,z); });
         const dec=[pushed[0]]; for(let i=3;i<pushed.length-1;i+=3) dec.push(pushed[i]); dec.push(pushed[pushed.length-1]);
@@ -533,7 +496,7 @@ export function buildWorld(THREE, scene){
         for(let i=0;i<rows.length-1;i++) for(let ci=0;ci<cols.length-1;ci++){ const a=i*cols.length+ci,b=a+cols.length; ii.push(a,b,a+1,b,b+1,a+1); }
         const g2=new THREE.BufferGeometry(); g2.setAttribute('position',new THREE.Float32BufferAttribute(pp,3)); g2.setIndex(ii); g2.computeVertexNormals();
         const m=new THREE.Mesh(g2,mat); m.receiveShadow=true; m.frustumCulled=false; scene.add(m); return m; };
-      const bw=line.type==='gautrain'?4.4:5.2;
+      const bw=line.type==='gautrain'?6.8:7.6; // double track: two lines at +/-1.7 (SA railways run left)
       stripGeo([-bw/2,bw/2],0.95,ballastMat); // raised embankment bed: coarse terrain mesh (46u grid) can poke through a flush strip
       stripGeo([-bw/2,-bw/2],[0.95,-0.6],ballastMat); stripGeo([bw/2,bw/2],[0.95,-0.6],ballastMat); // embankment skirts
       { // bridge furniture at crossings: parapets along the deck edges + piers either side of the road
@@ -547,14 +510,15 @@ export function buildWorld(THREE, scene){
             pier.position.set(pr.x,pr.gy+pierH/2-0.3,pr.z); pier.rotation.y=yaw; pier.castShadow=true; scene.add(pier);
             worldBits.colliders.push({circle:true,x:pr.x,z:pr.z,r:1.1}); } } }
       { // twin rails: two separate strips (inner pair bridge would slab across the gauge)
-        for(const rc of [[-0.83,-0.67],[0.67,0.83]]) stripGeo(rc,1.12,steelMat); }
+        for(const rc of [[-2.55,-2.35],[-1.85,-1.65],[1.65,1.85],[2.35,2.55]]) stripGeo(rc,1.12,steelMat); } // rails for both tracks
       for(let d=0;d<len;d+=2.4){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
-        { const rIdx=Math.max(0,Math.min(rows.length-1,Math.round(d/(len/nS)))); sleeperXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:rows[rIdx].y+1.06}); } }
+        { const rIdx=Math.max(0,Math.min(rows.length-1,Math.round(d/(len/nS)))); const yawS=Math.atan2(tan.x,tan.z);
+          for(const so of [-1.7,1.7]) sleeperXf.push({x:pt.x-tan.z*so,z:pt.z+tan.x*so,yaw:yawS,y:rows[rIdx].y+1.06}); } }
       const stationObjs=[];
       for(const [sName,sx,sz] of line.stations){
         let bi=0,bd=1e18; rows.forEach((r,ri)=>{ const dd=Math.hypot(r.x-sx,r.z-sz); if(dd<bd){bd=dd;bi=ri;} });
         const r=rows[bi]; const yaw=Math.atan2(r.tx,r.tz);
-        const px2=r.x+r.nx*3.4, pz2=r.z+r.nz*3.4, py2=r.y;
+        const px2=r.x+r.nx*5.0, pz2=r.z+r.nz*5.0, py2=r.y; // platform clear of the outer track (centre 1.7 + train halfwidth)
         const platMat=new THREE.MeshStandardMaterial({color:0x9aa0a4,roughness:0.9});
         const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat);
         plat.position.set(px2,py2+1.03,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
@@ -587,7 +551,7 @@ export function buildWorld(THREE, scene){
         if(!best||best.d>280) continue;
         const {rl,row,ri}=best; const yaw=Math.atan2(row.tx,row.tz);
         const side=((pl.x-row.x)*row.nx+(pl.z-row.z)*row.nz)>=0?1:-1;
-        const px2=row.x+row.nx*side*3.4, pz2=row.z+row.nz*side*3.4;
+        const px2=row.x+row.nx*side*5.0, pz2=row.z+row.nz*side*5.0;
         const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat2);
         plat.position.set(px2,row.y+1.03,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
         worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:8,rot:yaw});
