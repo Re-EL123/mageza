@@ -467,8 +467,8 @@ export function buildWorld(THREE, scene){
   }
   let railDistC=()=>99; // assigned by the rail block below: distance to nearest rail point
   // --- Railways: ballast beds, rails, sleepers, stations (geometry; trains live in main.js) ---
-  { const ballastMat=new THREE.MeshStandardMaterial({color:0x4a4238,roughness:1});
-    const steelMat=new THREE.MeshStandardMaterial({color:0xb9bdc2,roughness:0.32,metalness:0.9,envMapIntensity:0.9});
+  { const ballastMat=new THREE.MeshStandardMaterial({color:0x4a4238,roughness:1,side:THREE.DoubleSide}); // strip winding faces down: double-side or the bed is invisible from above
+    const steelMat=new THREE.MeshStandardMaterial({color:0xb9bdc2,roughness:0.32,metalness:0.9,envMapIntensity:0.9,side:THREE.DoubleSide});
     const sleeperMat=new THREE.MeshStandardMaterial({color:0x3d332a,roughness:1});
     const sleeperXf=[];
     worldBits.railLines=[];
