@@ -94,6 +94,21 @@ give a short hoot when blocked. Pedestrians and cyclists watch vehicle paths (`t
 path prediction): pedestrians step clear of an approaching vehicle's line, cyclists ease off.
 Waiting shift passengers face their incoming taxi and shuffle to the kerb as it approaches.
 
+## OpenStreetMap geography (v2.6)
+The map is rebuilt from real OSM data (`tools/osm_rebuild.py`, stdlib-only so it runs
+anywhere; `tools/qgis_osm_rebuild.py` is the PyQGIS GUI equivalent, and
+`tools/osm_pbf.py` is a minimal PBF reader):
+- **Place positions** from Nominatim, affine-fitted (per region: Gauteng, KZN) into game
+  coordinates anchored on the previous layout — real relative geography (Kempton Park
+  south-west of Tembisa, Pretoria on its true bearing from Joburg) at the same compressed
+  scale, so route distances stay game-friendly.
+- **Numbered-route alignments**: motorway/trunk/primary/secondary/tertiary ways (incl.
+  slip roads) fetched via Overpass for Gauteng + the KZN corridor, chained between places
+  over a point-bucket graph (multi-source Dijkstra), simplified, and emitted as
+  `src/osm_corridors.js`. `buildGraph` adopts these polylines as the road curves for those
+  arterials (N1 spine via M1/Buccleuch/Midrand, N3 to Durban, N12, R101, R512, R59, M17,
+  M5, R21…); the rest keep the modelled alignments. Data © OpenStreetMap contributors, ODbL.
+
 ## Performance pass (v2.4)
 Profiling (CPU samples in-browser) showed the lag was mostly JS, not the GPU: road/height
 queries rescanned every edge with fresh allocations hundreds of times per frame, and every

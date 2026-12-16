@@ -167,95 +167,69 @@ def project(lat, lon, coeffs_g, coeffs_k):
 
 
 def chain_corridors(ways_by_ref, coords, coeffs_g, coeffs_k, node_xy):
-    """Dijkstra over way-endpoint clusters per route ref; emits one simplified polyline per arterial."""
+    """Global point-bucket graph over the whole fetched numbered network, then per-arterial
+    shortest path (multi-source Dijkstra from the buckets nearest each place). Per-ref
+    candidate sets kept disconnecting at interchanges (ref-less pieces, slip roads);
+    the shortest motorway path between places IS the real corridor alignment."""
     import heapq
-    out = {}
-    refs = {}
+    def bucket(pt):
+        return (round(pt[0] / 12), round(pt[1] / 12))  # 12u cells bridge ref-less junction pieces
+    buckets = {}; adj = {}
     for w in ways_by_ref.values():
-        refs.setdefault(w['ref'], []).append(w)
+        pts = [coords[n] for n in w['refs'] if n in coords]
+        for pt in pts:
+            b = bucket(pt)
+            c = buckets.setdefault(b, [0.0, 0.0, 0]); c[0] += pt[0]; c[1] += pt[1]; c[2] += 1
+        for i in range(len(pts) - 1):
+            u, v = bucket(pts[i]), bucket(pts[i + 1])
+            if u == v: continue
+            length = math.hypot(pts[i+1][0]-pts[i][0], pts[i+1][1]-pts[i][1])
+            adj.setdefault(u, []).append((v, length)); adj.setdefault(v, []).append((u, length))
+    reps = {b: (sx / n, sz / n) for b, (sx, sz, n) in buckets.items()}
+    print(f'  global graph: {len(reps)} buckets')
+    def nearest(pt, k=16, maxd=400):
+        ranked = sorted((math.hypot(x-pt[0], z-pt[1]), b) for b, (x, z) in reps.items())
+        return [(b, d) for d, b in ranked[:k] if d <= maxd]
+    out = {}
     for a_id, b_id, ref in ARTERIALS:
-        cand = refs.get(ref, [])
-        if not cand or a_id not in node_xy or b_id not in node_xy:
+        if a_id not in node_xy or b_id not in node_xy:
             continue
-        # endpoint clustering (union-find over endpoints within 18u)
-        eps = []
-        for wi, w in enumerate(cand):
-            for end_i, nid in ((0, w['refs'][0]), (1, w['refs'][-1])):
-                if nid in coords:
-                    eps.append((wi, end_i, coords[nid]))
-        parent = list(range(len(eps)))
-
-        def find(i):
-            while parent[i] != i:
-                parent[i] = parent[parent[i]]; i = parent[i]
-            return i
-        grid = {}
-        for i, (_, _, (x, z)) in enumerate(eps):
-            key = (int(x // 18), int(z // 18))
-            for dx in (-1, 0, 1):
-                for dz in (-1, 0, 1):
-                    for j in grid.get((key[0] + dx, key[1] + dz), []):
-                        if math.hypot(eps[j][2][0] - x, eps[j][2][1] - z) < 18:
-                            ra, rb = find(i), find(j)
-                            if ra != rb: parent[ra] = rb
-            grid.setdefault(key, []).append(i)
-        cluster_of_ep = [find(i) for i in range(len(eps))]
-        way_ends = {}
-        for ei, (wi, end_i, pt) in enumerate(eps):
-            way_ends.setdefault(wi, [None, None])[end_i] = cluster_of_ep[ei]
-        adj = {}
-        for wi, w in enumerate(cand):
-            if wi not in way_ends or None in way_ends[wi]: continue
-            u, v = way_ends[wi]
-            pts = [coords[n] for n in w['refs'] if n in coords]
-            if len(pts) < 2: continue
-            length = sum(math.hypot(pts[i+1][0]-pts[i][0], pts[i+1][1]-pts[i][1]) for i in range(len(pts)-1))
-            adj.setdefault(u, []).append((v, wi, length)); adj.setdefault(v, []).append((u, wi, length))
-        def nearest_cluster(pt):
-            best, bd = None, 1e18
-            cents = {}
-            for ei, (_, _, p) in enumerate(eps):
-                c = cluster_of_ep[ei]; cents[c] = cents.get(c, (0, 0, 0)); x0, z0, n0 = cents[c]; cents[c] = (x0+p[0], z0+p[1], n0+1)
-            for c, (sx, sz, n0) in cents.items():
-                d = math.hypot(sx/n0-pt[0], sz/n0-pt[1])
-                if d < bd: bd, best = d, c
-            return best
-        start_c, goal_c = nearest_cluster(node_xy[a_id]), nearest_cluster(node_xy[b_id])
-        if start_c is None or goal_c is None: continue
-        dist = {start_c: 0}; prev = {}; pq = [(0, start_c)]
+        starts = nearest(node_xy[a_id]); goals = nearest(node_xy[b_id])
+        if not starts or not goals:
+            continue
+        goal_set = {c for c, _ in goals}
+        dist = {}; prev = {}; pq = []
+        for c, d0 in starts:
+            dist[c] = d0; heapq.heappush(pq, (d0, c))
+        goal_c = None
         while pq:
             du, u = heapq.heappop(pq)
-            if u == goal_c: break
+            if u in goal_set:
+                goal_c = u; break
             if du > dist.get(u, 1e18): continue
-            for v, wi, length in adj.get(u, []):
+            for v, length in adj.get(u, []):
                 nd = du + length
                 if nd < dist.get(v, 1e18):
-                    dist[v] = nd; prev[v] = (u, wi); heapq.heappush(pq, (nd, v))
-        if goal_c not in dist: continue
-        chain = []; cur = goal_c
-        while cur != start_c:
-            pu, wi = prev[cur]; chain.append(wi); cur = pu
-        chain.reverse()
-        # stitch polylines head-to-tail
-        line = []; at = start_c
-        for wi in chain:
-            w = cand[wi]; pts = [coords[n] for n in w['refs'] if n in coords]
-            ends = way_ends[wi]
-            if ends[1] == at: pts = pts[::-1]
-            if line and pts and math.hypot(pts[0][0]-line[-1][0], pts[0][1]-line[-1][1]) < 20:
-                pts = pts[1:]
-            line.extend(pts)
-            at = ends[1] if ends[0] == at else ends[0]
-        # simplify: keep points at least 13u apart (plus endpoints), cap ~64 pts
-        simp = [line[0]]
-        for p in line[1:-1]:
-            if math.hypot(p[0]-simp[-1][0], p[1]-simp[-1][1]) >= 13: simp.append(p)
-        simp.append(line[-1])
-        while len(simp) > 64:
+                    dist[v] = nd; prev[v] = u; heapq.heappush(pq, (nd, v))
+        if goal_c is None:
+            continue
+        path = []; cur = goal_c
+        while True:
+            path.append(reps[cur])
+            if cur not in prev: break
+            cur = prev[cur]
+        path.reverse()
+        if len(path) < 3:
+            continue
+        simp = [path[0]]
+        for pt in path[1:-1]:
+            if math.hypot(pt[0]-simp[-1][0], pt[1]-simp[-1][1]) >= 7: simp.append(pt)
+        simp.append(path[-1])
+        while len(simp) > 90:
             simp = simp[::2] + ([] if len(simp) % 2 else [simp[-1]])
         key = '|'.join(sorted([a_id, b_id]))
         out[key] = [[round(x), round(z)] for x, z in simp]
-        print(f'  {key}: {len(chain)} ways -> {len(simp)} pts')
+        print(f'  {key} ({ref}): {len(path)} buckets -> {len(simp)} pts')
     return out
 
 
@@ -294,6 +268,52 @@ def build_corridors(pbf_path):
     dest = os.path.join(ROOT, 'src', 'osm_corridors.js')
     with open(dest, 'w') as f:
         f.write('// Generated by tools/osm_rebuild.py from OpenStreetMap data (ODbL). Do not edit by hand.\n')
+        f.write('export const OSM_CORRIDORS = ' + json.dumps(corridors) + ';\n')
+    print(f'wrote {dest} with {len(corridors)} corridors')
+    return corridors
+
+
+def build_corridors_overpass(json_paths):
+    """Same chaining as the PBF path, fed from Overpass JSON (out geom)."""
+    places = json.load(open(os.path.join(ROOT, 'data', 'osm_places.json')))
+    fitted = json.load(open(os.path.join(ROOT, 'data', 'osm_fitted_places.json')))
+    node_xy = {k: tuple(v) for k, v in fitted.items() if not k.startswith('_')}
+    node_xy.update(EXTRA_GAME)
+    g_ids = [p for p in ANCHORS if p not in KZN] + list(EXTRA_ANCHORS)
+    k_ids = [p for p in ANCHORS if p in KZN] + ['empangeni']
+    anchors_all = {**ANCHORS, **EXTRA_CURRENT}
+    coeffs_g = affine_coeffs(g_ids, places, anchors_all)
+    coeffs_k = affine_coeffs(k_ids, places, anchors_all)
+    wanted_refs = {r for _, _, r in ARTERIALS}
+    ways_by_ref = {}; coords = {}
+    for path in json_paths:
+        data = json.load(open(path))
+        for el in data.get('elements', []):
+            if el.get('type') != 'way':
+                continue
+            tags = el.get('tags', {}); ref = tags.get('ref', ''); hw = tags.get('highway', '')
+            if hw.endswith('_link') or hw in ('motorway', 'trunk'):
+                # motorway/trunk skeleton is routable regardless of ref (e.g. M1 links Joburg CBD to the N1 at Buccleuch);
+                # keep the wanted route ref when present (incl. multi-refs like 'N1;N4'), else wildcard connector
+                ref = next((r.strip() for r in ref.split(';') if r.strip() in wanted_refs), '__link__')
+            elif ref not in wanted_refs or hw not in ('primary', 'secondary', 'tertiary'):
+                continue
+            geom = el.get('geometry', [])
+            if len(geom) < 2:
+                continue
+            refs = []
+            node_ids = el.get('nodes') or []
+            for pi, pt in enumerate(geom):
+                nid = node_ids[pi] if pi < len(node_ids) else (el['id'] << 12) | pi
+                if nid not in coords:
+                    coords[nid] = project(pt['lat'], pt['lon'], coeffs_g, coeffs_k)
+                refs.append(nid)
+            ways_by_ref[el['id']] = {'ref': ref, 'refs': refs}
+    print(f'overpass: {len(ways_by_ref)} numbered-route ways')
+    corridors = chain_corridors(ways_by_ref, coords, coeffs_g, coeffs_k, node_xy)
+    dest = os.path.join(ROOT, 'src', 'osm_corridors.js')
+    with open(dest, 'w') as f:
+        f.write('// Generated by tools/osm_rebuild.py from OpenStreetMap data (ODbL, Overpass). Do not edit by hand.\n')
         f.write('export const OSM_CORRIDORS = ' + json.dumps(corridors) + ';\n')
     print(f'wrote {dest} with {len(corridors)} corridors')
     return corridors
