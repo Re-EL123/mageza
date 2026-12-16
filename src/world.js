@@ -931,6 +931,18 @@ export function buildWorld(THREE, scene){
   const trees=scatter(700,()=>({x:-1400+rnd()*3000,z:-1300+rnd()*3100,clear:14}));
   const trunkGeo=new THREE.CylinderGeometry(0.22,0.42,3.6,6), trunkMat=new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1});
   const canopyGeo=new THREE.SphereGeometry(2.5,8,6), canopyMat=new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1});
+  // GPU wind: sway in the vertex shader (nearly free on instanced canopies), with a gust front that
+  // travels across the map rather than every tree moving in lockstep.
+  canopyMat.onBeforeCompile=sh=>{
+    sh.uniforms.uTime={value:0}; sh.uniforms.uGust={value:0.6};
+    sh.vertexShader='uniform float uTime; uniform float uGust;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      vec3 iw=vec3(instanceMatrix[3][0],instanceMatrix[3][1],instanceMatrix[3][2]);
+      float hgt=max(0.0,transformed.y+2.5)*0.35;
+      float gust=0.55+0.45*sin(uTime*0.55-iw.x*0.018-iw.z*0.022);
+      float sway=sin(uTime*1.4+iw.x*0.05+iw.z*0.04)*0.06+sin(uTime*2.3+iw.z*0.07)*0.025;
+      transformed.x+=(sway*uGust+gust*0.03)*hgt;
+      transformed.z+=cos(uTime*1.1+iw.x*0.03+iw.z*0.05)*0.045*uGust*hgt;`);
+    canopyMat.userData.shader=sh; };
   const canopyCols=[0x4a7038,0x5d8a44,0x6b7f3a,0x3f612f,0x71863c];
   const treeChunks=new Map();
   for(const t of trees){ addCircleCollider(t.x,t.z,0.4); const k=Math.floor(t.x/700)+','+Math.floor(t.z/700); if(!treeChunks.has(k)) treeChunks.set(k,[]); treeChunks.get(k).push(t); }
@@ -942,6 +954,7 @@ export function buildWorld(THREE, scene){
       const blobs=[[0,4.7,0,1],[1.5,4.0,0.6,0.72],[-1.4,4.15,-0.55,0.78]];
       blobs.forEach(([ox,oy,oz,bs],bi)=>{ dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x+ox*s,gy+oy*s,t.z+oz*s); dummy.scale.set(s*bs,s*bs*0.82,s*bs); dummy.updateMatrix(); canopy.setMatrixAt(i*3+bi,dummy.matrix); canopy.setColorAt(i*3+bi,new THREE.Color(canopyCols[Math.floor(rnd()*canopyCols.length)])); }); });
     canopy.castShadow=true; scene.add(trunk,canopy); }
+  worldBits.treeWind=canopyMat;
 
   // Streetlights along roads (instanced poles + lamp heads emissive at night)
   const lampPts=[];

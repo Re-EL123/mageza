@@ -96,16 +96,86 @@ export function makePerson(THREE,seed=1){
   // Build + height variety (silhouette, not just colour)
   const widthS=0.9+rnd()*0.28, heightS=0.93+rnd()*0.15;
   g.scale.set(widthS,heightS,widthS);
-  g.userData={legL:ll.pivot,legR:lr.pivot,shinL:ll.knee,shinR:lr.knee,armL,armR,phase:rnd()*6};
+  // Everything hangs off a body group so gait can add hip sway / bob / lean without fighting
+  // the root transform that callers position and turn each frame.
+  const body=new THREE.Group();
+  for(const ch of [...g.children]) body.add(ch);
+  g.add(body);
+  g.userData={legL:ll.pivot,legR:lr.pivot,shinL:ll.knee,shinR:lr.knee,armL,armR,body,head,phase:rnd()*6,
+    gait:0.88+rnd()*0.26, pace:0.9+rnd()*0.24,                      // each walker moves differently
+    sway:0.028+rnd()*0.028, shoulder:0.035+rnd()*0.035, bob:0.02+rnd()*0.02,
+    lean:0.025+rnd()*0.05, posture:(rnd()-0.5)*0.07, fidgetSeed:rnd()*100,
+    turnRate:5.5+rnd()*3.5};
   g.traverse(o=>{if(o.isMesh){ o.geometry.computeBoundingSphere(); o.castShadow=(o.geometry.boundingSphere?.radius||0)>0.16; }});
   return g;
 }
+const dampTo=(cur,tgt,k,dt)=>cur+(tgt-cur)*(1-Math.exp(-k*dt));
 export function animatePerson(g,t,speedFactor=1){
-  const u=g.userData, ph=t*9*u.phase+u.phase, s=Math.sin(ph)*0.55*speedFactor;
-  u.legL.rotation.x=s; u.legR.rotation.x=-s; u.armL.rotation.x=-s*0.7; u.armR.rotation.x=s*0.7;
+  const u=g.userData; if(!u||!u.legL) return;
+  const dt=Math.min(0.06,Math.max(0.001,t-(u._lastT??t))); u._lastT=t; // framerate-independent smoothing
+  const mv=Math.min(1.25,speedFactor);
+  const ph=t*(9*u.gait*u.pace)+u.phase, s=Math.sin(ph)*0.55*mv;
+  u.legL.rotation.x=s; u.legR.rotation.x=-s;
+  // arms counter-swing against the legs, with a little elbow follow-through
+  u.armL.rotation.x=dampTo(u.armL.rotation.x,-s*0.8,14,dt);
+  u.armR.rotation.x=dampTo(u.armR.rotation.x,s*0.8,14,dt);
   const c=Math.cos(ph); // heel-kick knee flex while each leg swings through
-  if(u.shinL) u.shinL.rotation.x=Math.max(0,c)*0.6*speedFactor;
-  if(u.shinR) u.shinR.rotation.x=Math.max(0,-c)*0.6*speedFactor;
+  if(u.shinL) u.shinL.rotation.x=Math.max(0,c)*0.62*mv;
+  if(u.shinR) u.shinR.rotation.x=Math.max(0,-c)*0.62*mv;
+  const b=u.body;
+  if(b){
+    b.rotation.z=u.sway*Math.sin(ph)*mv;                    // hip sway
+    b.rotation.y=-u.shoulder*Math.sin(ph)*mv;               // shoulders counter-rotate
+    b.position.y=Math.abs(Math.cos(ph))*u.bob*mv;           // vertical bob at double step rate
+    b.position.x=0;
+    b.rotation.x=u.posture+u.lean*mv;                       // forward lean scales with pace
+  }
+  // Idle life: weight shifts, looking around, a phone check, a scratch. Blended by how still they are.
+  const idle=1-Math.min(1,speedFactor*3);
+  const h=u.head;
+  if(idle>0.05&&b){
+    const sd=u.fidgetSeed, cyc=(t*0.22+sd)%1;
+    b.rotation.z+=Math.sin(t*0.9+sd)*0.03*idle;              // weight shift
+    b.position.x=Math.sin(t*0.45+sd)*0.02*idle;
+    if(h){
+      let hy=Math.sin(t*0.5+sd)*0.45, hx=0;
+      if(cyc<0.14){ hy=0; hx=0.5; }                           // phone check: head down
+      else if(cyc<0.2){ hx=-0.1; hy=Math.sin(t*7)*0.2; }      // scratch: head jiggles
+      else if(cyc<0.3){ hy=Math.sin(t*0.8+sd)*0.15; }         // glance about
+      h.rotation.y=dampTo(h.rotation.y,hy*idle,4,dt);
+      h.rotation.x=dampTo(h.rotation.x,hx*idle,5,dt);
+      if(cyc<0.14) u.armR.rotation.x=dampTo(u.armR.rotation.x,-1.25,7,dt);
+      else if(cyc<0.2) u.armR.rotation.x=dampTo(u.armR.rotation.x,-2.0,9,dt);
+    }
+  } else if(h){
+    h.rotation.y=dampTo(h.rotation.y,0,4,dt); h.rotation.x=dampTo(h.rotation.x,0,4,dt);
+    if(u.armR.rotation.x<-1.2) u.armR.rotation.x=dampTo(u.armR.rotation.x,0,6,dt);
+  }
+}
+// Seated passengers: respond to real acceleration (pitch), cornering (roll), road bumps,
+// head lurch on hard stops and nodding off on long steady hauls.
+export function animateSeated(m,dt,opts={}){
+  const u=m?.userData; if(!u||!u.body) return;
+  const st=u.seatAnim||(u.seatAnim={pitch:0,roll:0,lurch:0,drowsy:0});
+  const accel=opts.accel||0, lateral=opts.lateral||0, bump=opts.bump||0, speed=opts.speed||0, trip=opts.trip||0;
+  st.pitch=dampTo(st.pitch,accel*0.012,5,dt);
+  st.roll=dampTo(st.roll,lateral*0.014,4,dt);
+  const shake=Math.sin((opts.time||0)*13+m.id)*bump*0.02*Math.min(1,speed/10);
+  u.body.rotation.x=st.pitch+shake;
+  u.body.rotation.z=st.roll+Math.sin((opts.time||0)*2.2+m.id)*0.006;
+  // head: whiplash on deceleration, droop when tired and steady, snap awake on any change
+  const h=u.head;
+  if(h){
+    st.lurch=dampTo(st.lurch,accel< -6?-0.4:accel>5?0.22:0,6,dt);
+    const tired=Math.min(1,Math.max(0,(trip-90)/120));
+    const steady=trip>120&&Math.abs(accel)<1.2?1:0;
+    st.drowsy=dampTo(st.drowsy,tired*steady,0.35,dt);
+    h.rotation.x=st.lurch-st.drowsy*0.55+Math.sin((opts.time||0)*0.7+m.id)*st.drowsy*0.08;
+    h.rotation.z=st.drowsy*0.18+Math.sin((opts.time||0)*1.3+m.id)*0.01;
+    h.rotation.y=dampTo(h.rotation.y,Math.sin((opts.time||0)*0.23+m.id)*(1-st.drowsy)*0.35,1.5,dt);
+  }
+  u.armL.rotation.x=dampTo(u.armL.rotation.x,-0.75+st.pitch*1.5,6,dt);
+  u.armR.rotation.x=dampTo(u.armR.rotation.x,-0.9+st.pitch*1.5,6,dt);
 }
 
 // Earliest vehicle whose swept path comes within minD of (x,z) within lookT seconds.
@@ -270,8 +340,13 @@ export class Pedestrian{
     const pool=near.length?near:Object.values(this.world.graph); const n=pool[Math.floor(Math.random()*pool.length)];
     // pavements/shoulders at the roadside rather than across the veld
     this.target={x:n.x+(Math.random()*16-8),z:n.z+(Math.random()*16-8)}; }
+  turnTo(h,dt){ // damped facing: people pivot, they never snap 180°
+    if(this.visHeading===undefined) this.visHeading=this.heading;
+    let d=h-this.visHeading; while(d>Math.PI)d-=Math.PI*2; while(d<-Math.PI)d+=Math.PI*2;
+    this.visHeading+=d*(1-Math.exp(-(this.mesh.userData?.turnRate||7)*dt));
+    this.mesh.rotation.y=this.visHeading; }
   update(dt,t,ctx){
-    if(this.startle>0){ this.startle=Math.max(0,this.startle-dt*1.5); this.heading=this.startleDir; this.mesh.rotation.y=this.heading;
+    if(this.startle>0){ this.startle=Math.max(0,this.startle-dt*1.5); this.heading=this.startleDir; this.turnTo(this.heading,dt);
       const hop=Math.sin((1-this.startle)*Math.PI)*0.22; this.pos.y=(this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0)+hop;
       animatePerson(this.mesh,t,0.25); this.waitTime=Math.max(this.waitTime,0.3); return; }
     // Aware of traffic: if a vehicle's swept path will pass within 3u of me in <1.25 s, step clear
@@ -281,7 +356,7 @@ export class Pedestrian{
         this._dodgeT=0.55; this._dodgeX=px; this._dodgeZ=pz; } }
     if((this._dodgeT||0)>0){ this._dodgeT-=dt; const dsp=this.speed*2.1;
       this.pos.x+=this._dodgeX*dsp*dt; this.pos.z+=this._dodgeZ*dsp*dt;
-      this.heading=Math.atan2(this._dodgeX,this._dodgeZ); this.mesh.rotation.y=this.heading;
+      this.heading=Math.atan2(this._dodgeX,this._dodgeZ); this.turnTo(this.heading,dt);
       this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
       this.target=null; animatePerson(this.mesh,t,1.4); return; }
     if(this.waitTime>0){ this.waitTime-=dt; animatePerson(this.mesh,t,0.15); return; }
@@ -289,13 +364,13 @@ export class Pedestrian{
     if(t-(this._fwT||0)>0.4){ this._fwT=t; const info=nearestRoadInfo(this.world,this.pos.x,this.pos.z);
       if(info.freeway&&info.dist<13){ const sx=this.pos.x-info.px, sz=this.pos.z-info.pz, sl=Math.hypot(sx,sz)||1;
         this.pos.x+=sx/sl*7*dt; this.pos.z+=sz/sl*7*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
-        this.mesh.rotation.y=Math.atan2(sx,sz); this.target=null; animatePerson(this.mesh,t,1); return; } }
+        this.turnTo(Math.atan2(sx,sz),dt); this.target=null; animatePerson(this.mesh,t,1); return; } }
     if(!this.target) this.pickTarget();
     const dx=this.target.x-this.pos.x, dz=this.target.z-this.pos.z, d=Math.hypot(dx,dz);
     if(d<2){ this.pickTarget(); this.waitTime=Math.random()*2; return; }
     this.heading=Math.atan2(dx,dz);
     this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
-    this.mesh.rotation.y=this.heading;
+    this.turnTo(this.heading,dt);
     // Buildings are solid for pedestrians too
     if(this.world.colliders){ colliderIndexFor(this.world.colliders).query(this.pos.x,this.pos.z,2.5,c=>{ if(c.circle) return false;
       if(c.y0!==undefined&&(this.pos.y+1.8)<c.y0) return false; // elevated platform overhead: walk under freely

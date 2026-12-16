@@ -124,6 +124,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const chrome=new THREE.MeshStandardMaterial({color:0xdfe6ee,roughness:0.24,metalness:0.6,envMap,envMapIntensity:envMap?1.2:0});
   const seed=hashStr(typeId+':'+(opts.plateSeed??color));
   let meta=null, bodyMesh=null, policeLights=null;
+  const wipers=[];
 
   // --- Shaped body ---
   if(spec.kind==='truck'){
@@ -221,7 +222,8 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
       const slope=Math.atan2(sdz,sdy), wnz=-sdy/sl, wny=sdz/sl, f=0.2;
       for(const s of [-1,1]){ const wiper=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.42,0.018),dark);
         wiper.position.set(s*W*0.22, meta.shieldBase.y+sdy*f+wny*0.13, meta.shieldBase.z+sdz*f+wnz*0.13);
-        wiper.rotation.x=slope; wiper.rotateZ(s*0.38); g.add(wiper); } }
+        wiper.rotation.x=slope; wiper.rotateZ(s*0.38);
+        wiper.userData={slope,baseZ:s*0.38,side:s}; wipers.push(wiper); g.add(wiper); } }
     const grilleTex=decalTex(THREE,'grille-'+(spec.retro||typeId),512,192,(ctx,w,h)=>{ ctx.fillStyle='#111827'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#d1d5db'; for(let i=0;i<4;i++) ctx.fillRect(24,26+i*38,w-48,12); ctx.fillStyle='#facc15'; ctx.beginPath(); ctx.arc(w/2,h/2,26,0,7); ctx.fill(); });
     const grille=new THREE.Mesh(new THREE.PlaneGeometry(W*0.58,0.38),new THREE.MeshBasicMaterial({map:grilleTex})); grille.position.set(0,0.8,-L/2-0.06); grille.rotation.y=Math.PI; g.add(grille);
     const rearGlass=new THREE.Mesh(new THREE.BoxGeometry(W*0.62,0.62,0.05),glass); rearGlass.position.set(0,1.62,L/2+0.03); g.add(rearGlass);
@@ -352,7 +354,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const trimMat=new THREE.MeshStandardMaterial({color:opts.trimColor??0x14181d,roughness:0.65,metalness:0.2});
   const dash=new THREE.Mesh(new RoundedBoxGeometry(W*0.82,0.32,0.55,2,0.1),trimMat); dash.position.set(0,(meta?.beltY||1)+0.08,dashZ); g.add(dash);
   const wheelT=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.04,6,16),trimMat); wheelT.position.set(W*0.23,(meta?.beltY||1)+0.22,dashZ+0.28); wheelT.rotation.x=0.55; g.add(wheelT);
-  g.userData={spec,wheels,headLamps:[headL,headR],brakeLamps:[brakeL,brakeR],indicators:{FL:indFL,FR:indFR,RL:indRL,RR:indRR},dash,steeringWheel:wheelT,body:bodyMesh,policeLights};
+  g.userData={spec,wheels,wipers,headLamps:[headL,headR],brakeLamps:[brakeL,brakeR],indicators:{FL:indFL,FR:indFR,RL:indRL,RR:indRR},dash,steeringWheel:wheelT,body:bodyMesh,policeLights};
   g.traverse(o=>{ if(o.isMesh){ o.geometry.computeBoundingSphere(); o.castShadow=(o.geometry.boundingSphere?.radius||0)>0.22; } });
   return g;
 }
