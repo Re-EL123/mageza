@@ -317,3 +317,198 @@ def build_corridors_overpass(json_paths):
         f.write('export const OSM_CORRIDORS = ' + json.dumps(corridors) + ';\n')
     print(f'wrote {dest} with {len(corridors)} corridors')
     return corridors
+
+
+# ---------------- Railways from OSM (stations + track graph) ----------------
+RAIL_SERVICES = [
+    # id, name, train type, chain of station-name queries (tried in order per leg)
+    ('gautrain_main', 'Gautrain - Johannesburg Park to Pretoria', 'gautrain',
+     [['Johannesburg Park Station', 'Park Station'], ['Rosebank'], ['Sandton'], ['Midrand'], ['Pretoria Gautrain Station', 'Pretoria']]),
+    ('gautrain_airport', 'Gautrain - Sandton to OR Tambo', 'gautrain',
+     [['Sandton'], ['Rhodesfield'], ['O.R. Tambo']]),
+    ('metro_soweto', 'Metrorail - Johannesburg to Soweto', 'metro',
+     [['Park Station', 'Johannesburg Park Station'], ['Crown'], ['Naledi', 'Meadowlands', 'Orlando']]),
+    ('metro_east', 'Metrorail - East Rand line', 'metro',
+     [['Park Station', 'Johannesburg Park Station'], ['Germiston'], ['Benoni'], ['Daveyton']]),
+    ('metro_tembisa', 'Metrorail - Johannesburg to Pretoria', 'metro',
+     [['Park Station', 'Johannesburg Park Station'], ['Kaalfontein'], ['Tembisa'], ['Pretoria']]),
+    ('metro_randfontein', 'Metrorail - Randfontein line', 'metro',
+     [['Park Station', 'Johannesburg Park Station'], ['Roodepoort'], ['Randfontein']]),
+    ('metro_vereeniging', 'Metrorail - Vereeniging line', 'metro',
+     [['Park Station', 'Johannesburg Park Station'], ['Lenasia'], ['Vereeniging']]),
+    ('metro_katlehong', 'Metrorail - Germiston to Katlehong', 'metro',
+     [['Germiston'], ['Katlehong']]),
+    ('shosholoza_kruger', 'Shosholoza Meyl - Johannesburg to Komatiipoort', 'shosholoza',
+     [['Johannesburg Park Station', 'Park Station'], ['Pretoria'], ['Komatipoort','Komatiipoort']]),
+    ('shosholoza_durban', 'Shosholoza Meyl - Johannesburg to Durban', 'shosholoza',
+     [['Park Station', 'Johannesburg Park Station'], ['Germiston'], ['Berea Road']]),
+    ('shosholoza_durban', 'Shosholoza Meyl - Johannesburg to Durban', 'shosholoza',
+     [['Park Station', 'Johannesburg Park Station'], ['Germiston'], ['Berea Road']]),
+    ('metro_northcoast', 'Metrorail - Durban North Coast line', 'metro',
+     [['Berea Road'], ['Empangeni'], ['Richards Bay']]),
+]
+# Hand alignments retained where the OSM graph is not (yet) fetched (KZN rail ways pending)
+RAIL_FALLBACK = {
+    'shosholoza_durban': {'name': 'Shosholoza Meyl - Johannesburg to Durban', 'type': 'shosholoza',
+        'pts': [[-355,-24],[-240,80],[-196,152],[120,320],[372,570],[400,900],[276,1356],[480,1460],[689,1524]],
+        'stations': [['Johannesburg',-355,-24],['Germiston',-196,152],['Pietermaritzburg',276,1356],['Durban',689,1524]]},
+    'metro_northcoast': {'name': 'Metrorail - Durban North Coast line', 'type': 'metro',
+        'pts': [[689,1524],[950,1300],[1235,1064],[1339,1087]],
+        'stations': [['Durban',689,1524],['Empangeni',1235,1064],['Richards Bay',1339,1087]]},
+    'gautrain_airport': {'name': 'Gautrain - Sandton to OR Tambo', 'type': 'gautrain',
+        'pts': [[-146,-417],[30,-360],[180,-300],[330,-240]],
+        'stations': [['Sandton',-146,-417],['Rhodesfield',30,-360],['OR Tambo',330,-240]]},
+    'shosholoza_kruger': {'name': 'Shosholoza Meyl - Johannesburg to Komatiipoort', 'type': 'shosholoza',
+        'pts': [[-355,-24],[79,-552],[565,-1229],[900,-1050],[1250,-820],[1500,-620]],
+        'stations': [['Johannesburg',-355,-24],['Midrand',79,-552],['Pretoria',565,-1229],['Komatiipoort',1500,-620]]},
+}
+
+
+def _load_osm_stations(paths, coeffs_g, coeffs_k):
+    stations = []
+    for path in paths:
+        try:
+            data = json.load(open(path))
+        except Exception as e:
+            print('  skip unreadable', path, e); continue
+        for el in data.get('elements', []):
+            tags = el.get('tags', {}); name = tags.get('name', '')
+            if not name:
+                continue
+            if el['type'] == 'node':
+                la, lo = el['lat'], el['lon']
+            elif el.get('geometry'):
+                g = el['geometry']; la = sum(p['lat'] for p in g)/len(g); lo = sum(p['lon'] for p in g)/len(g)
+            else:
+                continue
+            stations.append({'name': name, 'xy': project(la, lo, coeffs_g, coeffs_k), 'lat': la, 'lon': lo})
+    return stations
+
+
+def _find_station(stations, queries):
+    for q in queries:
+        ql = q.lower()
+        exact = [s for s in stations if s['name'].lower() == ql]
+        if exact: return exact[0]
+        contains = [s for s in stations if ql in s['name'].lower()]
+        if contains:
+            contains.sort(key=lambda s: len(s['name']))
+            return contains[0]
+    return None
+
+
+def build_rail_overpass(rail_json_paths, station_json_paths):
+    import heapq
+    places = json.load(open(os.path.join(ROOT, 'data', 'osm_places.json')))
+    g_ids = [p for p in ANCHORS if p not in KZN] + list(EXTRA_ANCHORS)
+    k_ids = [p for p in ANCHORS if p in KZN] + ['empangeni']
+    anchors_all = {**ANCHORS, **EXTRA_CURRENT}
+    coeffs_g = affine_coeffs(g_ids, places, anchors_all)
+    coeffs_k = affine_coeffs(k_ids, places, anchors_all)
+    stations = _load_osm_stations(station_json_paths, coeffs_g, coeffs_k)
+    print(f'OSM stations loaded: {len(stations)}')
+    # global point-bucket graph over all fetched rail ways (12u cells bridge junction gaps)
+    def bucket(pt): return (round(pt[0]/12), round(pt[1]/12))
+    buckets = {}; adj = {}
+    nways = 0
+    for path in rail_json_paths:
+        try:
+            data = json.load(open(path))
+        except Exception as e:
+            print('  skip unreadable', path, e); continue
+        for el in data.get('elements', []):
+            if el.get('type') != 'way':
+                continue
+            geom = el.get('geometry', [])
+            if len(geom) < 2:
+                continue
+            nways += 1
+            pts = [project(p['lat'], p['lon'], coeffs_g, coeffs_k) for p in geom]
+            for pt in pts:
+                b = bucket(pt); c = buckets.setdefault(b, [0.0, 0.0, 0]); c[0] += pt[0]; c[1] += pt[1]; c[2] += 1
+            for i in range(len(pts)-1):
+                u, v = bucket(pts[i]), bucket(pts[i+1])
+                if u == v: continue
+                length = math.hypot(pts[i+1][0]-pts[i][0], pts[i+1][1]-pts[i][1])
+                adj.setdefault(u, []).append((v, length)); adj.setdefault(v, []).append((u, length))
+    reps = {b: (sx/n, sz/n) for b, (sx, sz, n) in buckets.items()}
+    print(f'rail graph: {nways} ways, {len(reps)} buckets')
+    def nearest(pt, k=16, maxd=400):
+        ranked = sorted((math.hypot(x-pt[0], z-pt[1]), b) for b, (x, z) in reps.items())
+        return [(b, d) for d, b in ranked[:k] if d <= maxd]
+    def path_between(pa, pb):
+        starts = nearest(pa); goals = nearest(pb)
+        if not starts or not goals: return None
+        goal_set = {c for c, _ in goals}
+        dist = {}; prev = {}; pq = []
+        for c, d0 in starts:
+            dist[c] = d0; heapq.heappush(pq, (d0, c))
+        goal_c = None
+        while pq:
+            du, u = heapq.heappop(pq)
+            if u in goal_set:
+                goal_c = u; break
+            if du > dist.get(u, 1e18): continue
+            for v, length in adj.get(u, []):
+                nd = du + length
+                if nd < dist.get(v, 1e18):
+                    dist[v] = nd; prev[v] = u; heapq.heappush(pq, (nd, v))
+        if goal_c is None: return None
+        path = []; cur = goal_c
+        while True:
+            path.append(reps[cur])
+            if cur not in prev: break
+            cur = prev[cur]
+        path.reverse()
+        return path
+    out_lines = []
+    seen_sids = set()
+    for sid, sname, stype, chain in RAIL_SERVICES:
+        if sid in seen_sids: continue
+        seen_sids.add(sid)
+        pts_all = None; ok = True
+        for i in range(len(chain)-1):
+            sa = _find_station(stations, chain[i]); sb = _find_station(stations, chain[i+1])
+            if not sa or not sb:
+                print(f'  {sid}: station not found for leg {chain[i]} -> {chain[i+1]}'); ok = False; break
+            seg = path_between(sa['xy'], sb['xy'])
+            if not seg or len(seg) < 2:
+                print(f'  {sid}: no OSM path {chain[i]} -> {chain[i+1]}'); ok = False; break
+            pts_all = seg if pts_all is None else pts_all + seg[1:]
+        if not ok or not pts_all:
+            if sid in RAIL_FALLBACK:
+                fb = RAIL_FALLBACK[sid]
+                out_lines.append({'id': sid, 'name': fb['name'], 'type': fb['type'], 'pts': fb['pts'], 'stations': fb['stations']})
+                print(f'  {sid}: using hand fallback alignment')
+            continue
+        simp = [pts_all[0]]
+        for pt in pts_all[1:-1]:
+            if math.hypot(pt[0]-simp[-1][0], pt[1]-simp[-1][1]) >= 7: simp.append(pt)
+        simp.append(pts_all[-1])
+        while len(simp) > 140:
+            simp = simp[::2] + ([] if len(simp) % 2 else [simp[-1]])
+        # stations on/near this alignment (from OSM station data, within 14u of the path)
+        st_list = []
+        for s in stations:
+            sx, sz = s['xy']
+            dmin = min(math.hypot(sx-px, sz-pz) for px, pz in simp)
+            if dmin < 14:
+                st_list.append([s['name'], round(sx), round(sz)])
+        # ensure chain stations are present even if their OSM point sits a bit off the path
+        for qchain in chain:
+            s_found = _find_station(stations, qchain)
+            if s_found and not any(abs(sx-s_found['xy'][0]) < 20 and abs(sz-s_found['xy'][1]) < 20 for _, sx, sz in st_list):
+                st_list.append([s_found['name'], round(s_found['xy'][0]), round(s_found['xy'][1])])
+        out_lines.append({'id': sid, 'name': sname, 'type': stype,
+                          'pts': [[round(x), round(z)] for x, z in simp], 'stations': st_list})
+        print(f'  {sid}: {len(simp)} pts, {len(st_list)} stations')
+    for sid, fb in RAIL_FALLBACK.items():
+        if not any(l['id'] == sid for l in out_lines):
+            out_lines.append({'id': sid, 'name': fb['name'], 'type': fb['type'], 'pts': fb['pts'], 'stations': fb['stations']})
+            print(f'  {sid}: hand fallback alignment')
+    dest = os.path.join(ROOT, 'src', 'rail_data.js')
+    with open(dest, 'w') as f:
+        f.write('// Generated by tools/osm_rebuild.py from OpenStreetMap rail data (ODbL). Do not edit by hand.\n')
+        f.write('export const RAIL_LINES = ' + json.dumps(out_lines) + ';\n')
+    print(f'wrote {dest} with {len(out_lines)} rail lines')
+    return out_lines
