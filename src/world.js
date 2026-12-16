@@ -48,9 +48,15 @@ export const RAIL_LINES = [
   {id:'metro_vereeniging', name:'Metrorail — Vereeniging line', type:'metro',
    pts:[[-355,-24],[-345,180],[-320,420],[-292,652]],
    stations:[['Park Station',-355,-24],['Lenasia',-345,180],['Vereeniging',-292,652]]},
+  {id:'metro_katlehong', name:'Metrorail — Germiston to Katlehong', type:'metro',
+   pts:[[-196,152],[-280,260],[-350,360],[-410,441]],
+   stations:[['Germiston',-196,152],['Katlehong',-410,441]]},
   {id:'shosholoza_durban', name:'Shosholoza Meyl — Johannesburg to Durban', type:'shosholoza',
    pts:[[-355,-24],[-240,80],[-196,152],[120,320],[372,570],[400,900],[276,1356],[480,1460],[689,1524]],
    stations:[['Johannesburg',-355,-24],['Germiston',-196,152],['Pietermaritzburg',276,1356],['Durban',689,1524]]},
+  {id:'metro_northcoast', name:'Metrorail — Durban North Coast line', type:'metro',
+   pts:[[689,1524],[950,1300],[1235,1064],[1339,1087]],
+   stations:[['Durban',689,1524],['Empangeni',1235,1064],['Richards Bay',1339,1087]]},
   {id:'shosholoza_kruger', name:'Shosholoza Meyl — Johannesburg to Komatiipoort', type:'shosholoza',
    pts:[[-355,-24],[79,-552],[565,-1229],[900,-1050],[1250,-820],[1500,-620]],
    stations:[['Johannesburg',-355,-24],['Midrand',79,-552],['Pretoria',565,-1229],['Komatiipoort',1500,-620]]},
@@ -507,6 +513,19 @@ export function buildWorld(THREE, scene){
       for(let i=0;i<=nS;i++){ const p0=sp[Math.max(0,i-1)],p1=sp[Math.min(nS,i+1)];
         let dx=p1.x-p0.x,dz=p1.z-p0.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
         rows.push({x:sp[i].x,z:sp[i].z,nx:-dz,nz:dx,tx:dx,tz:dz,y:heightAt(sp[i].x,sp[i].z)}); }
+      { // grade separation: where the line crosses a road, raise it on a bridge bump (parapets/piers below)
+        const onRoad=rows.map(r=>{ const info=nearestRoadInfo(world,r.x,r.z);
+          const hw2=info.freeway?(info.cls[0]==='N'?11:9.5):(info.cls||'').startsWith('R')?7.5:(info.cls||'').startsWith('M')?7:info.surf==='gravel'?4.5:6;
+          return info.dist<hw2+2.5; });
+        const bump=new Array(rows.length).fill(0); const crossings=[]; let ci0=-1;
+        for(let i=0;i<=rows.length;i++){ const on=i<rows.length&&onRoad[i];
+          if(on&&ci0<0) ci0=i;
+          if(!on&&ci0>=0){ const cMid=Math.round((ci0+i-1)/2); crossings.push(cMid);
+            const rowStep=len/nS;
+            for(let j=0;j<rows.length;j++){ const d=Math.abs(j-cMid)*rowStep; if(d<26) bump[j]=Math.max(bump[j],5.2*0.5*(1+Math.cos(Math.PI*d/26))); }
+            ci0=-1; } }
+        rows.forEach((r,i)=>{ r.gy=r.y; r.y+=bump[i]; r.bump=bump[i]; });
+        line._crossings=crossings; }
       for(const r of rows) railPtsAll.push([r.x,r.z]);
       const stripGeo=(cols,yOff,mat)=>{
         const pp=[],ii=[];
@@ -517,10 +536,20 @@ export function buildWorld(THREE, scene){
       const bw=line.type==='gautrain'?4.4:5.2;
       stripGeo([-bw/2,bw/2],0.95,ballastMat); // raised embankment bed: coarse terrain mesh (46u grid) can poke through a flush strip
       stripGeo([-bw/2,-bw/2],[0.95,-0.6],ballastMat); stripGeo([bw/2,bw/2],[0.95,-0.6],ballastMat); // embankment skirts
+      { // bridge furniture at crossings: parapets along the deck edges + piers either side of the road
+        const concMat=new THREE.MeshStandardMaterial({color:0xa8adb0,roughness:0.85});
+        for(const cMid of line._crossings||[]){ const r=rows[cMid]; const yaw=Math.atan2(r.tx,r.tz);
+          for(const sd of [-1,1]){ const par=new THREE.Mesh(new THREE.BoxGeometry(0.35,0.55,44),concMat);
+            par.position.set(r.x+r.nx*sd*(bw/2+0.2), r.gy+r.bump+1.22, r.z+r.nz*sd*(bw/2+0.2)); par.rotation.y=yaw; par.castShadow=true; par.receiveShadow=true; scene.add(par); }
+          const rowStep=len/nS;
+          for(const offU of [-11,11]){ const pi2=Math.max(0,Math.min(rows.length-1,cMid+Math.round(offU/rowStep))); const pr=rows[pi2];
+            const pierH=pr.bump+1.1; const pier=new THREE.Mesh(new THREE.BoxGeometry(1.5,pierH,1.5),concMat);
+            pier.position.set(pr.x,pr.gy+pierH/2-0.3,pr.z); pier.rotation.y=yaw; pier.castShadow=true; scene.add(pier);
+            worldBits.colliders.push({circle:true,x:pr.x,z:pr.z,r:1.1}); } } }
       { // twin rails: two separate strips (inner pair bridge would slab across the gauge)
         for(const rc of [[-0.83,-0.67],[0.67,0.83]]) stripGeo(rc,1.12,steelMat); }
       for(let d=0;d<len;d+=2.4){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
-        sleeperXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:heightAt(pt.x,pt.z)+1.06}); }
+        { const rIdx=Math.max(0,Math.min(rows.length-1,Math.round(d/(len/nS)))); sleeperXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:rows[rIdx].y+1.06}); } }
       const stationObjs=[];
       for(const [sName,sx,sz] of line.stations){
         let bi=0,bd=1e18; rows.forEach((r,ri)=>{ const dd=Math.hypot(r.x-sx,r.z-sz); if(dd<bd){bd=dd;bi=ri;} });
@@ -545,8 +574,38 @@ export function buildWorld(THREE, scene){
         board.position.set(px2+r.nx*1.2,py2+2.0,pz2+r.nz*1.2); board.rotation.y=yaw+Math.PI/2; scene.add(board);
         stationObjs.push({name:sName,x:sx,z:sz,s:len*bi/nS});
       }
-      worldBits.railLines.push({def:line,curve,len,stations:stationObjs});
+      worldBits.railLines.push({def:line,curve,len,stations:stationObjs,rows,rowsY:rows.map(r=>r.y),rowStep:len/nS});
     }
+    { // A station for every town: nearest track point on any line, platform on the town's side.
+      const platMat2=new THREE.MeshStandardMaterial({color:0x9aa0a4,roughness:0.9});
+      const shelterMat2=new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4});
+      const allStations=()=>worldBits.railLines.flatMap(rl=>rl.stations.map(s=>[s.x,s.z]));
+      for(const pl of Object.values(PLACES)){
+        if(allStations().some(([sx,sz])=>Math.hypot(sx-pl.x,sz-pl.z)<25)) continue; // already served
+        let best=null;
+        for(const rl of worldBits.railLines){ rl.rows.forEach((r,ri)=>{ const d=Math.hypot(r.x-pl.x,r.z-pl.z); if(!best||d<best.d) best={rl,row:r,ri,d}; }); }
+        if(!best||best.d>280) continue;
+        const {rl,row,ri}=best; const yaw=Math.atan2(row.tx,row.tz);
+        const side=((pl.x-row.x)*row.nx+(pl.z-row.z)*row.nz)>=0?1:-1;
+        const px2=row.x+row.nx*side*3.4, pz2=row.z+row.nz*side*3.4;
+        const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat2);
+        plat.position.set(px2,row.y+1.03,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
+        worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:8,rot:yaw});
+        const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,9),shelterMat2);
+        roof.position.set(px2+row.nx*side*0.4,row.y+2.6,pz2+row.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
+        for(const dz2 of [-4,4]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat2);
+          const ox=Math.sin(yaw), oz=Math.cos(yaw);
+          post.position.set(px2+row.nx*side*0.4+ox*dz2,row.y+1.3,pz2+row.nz*side*0.4+oz*dz2); scene.add(post); }
+        const sName=pl.name.replace(' CBD','')+' Station';
+        const signTex=canvasTexture(512,96,(g,w,h)=>{ g.fillStyle='#0b3d66'; g.beginPath(); g.roundRect(2,2,w-4,h-4,14); g.fill();
+          g.strokeStyle='rgba(255,255,255,0.9)'; g.lineWidth=5; g.stroke();
+          g.fillStyle='#fff'; g.textAlign='center'; let fs=44; g.font=`900 ${fs}px Arial`;
+          while(g.measureText(sName.toUpperCase()).width>470&&fs>18){ fs-=4; g.font=`900 ${fs}px Arial`; }
+          g.fillText(sName.toUpperCase(),w/2,62); });
+        const board=new THREE.Mesh(new THREE.PlaneGeometry(3.6,0.7),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));
+        board.position.set(px2+row.nx*side*1.2,row.y+2.0,pz2+row.nz*side*1.2); board.rotation.y=yaw+Math.PI/2; scene.add(board);
+        rl.stations.push({name:sName,x:row.x,z:row.z,s:rl.len*ri/Math.max(1,rl.rows.length-1)});
+      } }
     { const railGrid=new Map();
       for(const [px,pz] of railPtsAll){ const k=Math.floor(px/20)+','+Math.floor(pz/20); if(!railGrid.has(k)) railGrid.set(k,[]); railGrid.get(k).push([px,pz]); }
       railDistC=(x,z)=>{ let best=99; const cx=Math.floor(x/20), cz=Math.floor(z/20);

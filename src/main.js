@@ -936,13 +936,13 @@ const TRAIN_PLANS={
   gautrain_main:{type:'gautrain',cars:4,speed:30,sets:2}, gautrain_airport:{type:'gautrain',cars:4,speed:30,sets:1},
   metro_soweto:{type:'metro',cars:4,speed:17,sets:2}, metro_east:{type:'metro',cars:4,speed:17,sets:1},
   metro_tembisa:{type:'metro',cars:4,speed:18,sets:2}, metro_randfontein:{type:'metro',cars:4,speed:17,sets:1},
-  metro_vereeniging:{type:'metro',cars:4,speed:17,sets:1},
+  metro_vereeniging:{type:'metro',cars:4,speed:17,sets:1}, metro_katlehong:{type:'metro',cars:4,speed:17,sets:1}, metro_northcoast:{type:'metro',cars:4,speed:18,sets:1},
   shosholoza_durban:{type:'shosholoza',cars:6,speed:21,sets:1}, shosholoza_kruger:{type:'shosholoza',cars:5,speed:21,sets:1} };
 function spawnTrains(){
   for(const rl of worldData.railLines||[]){ const plan=TRAIN_PLANS[rl.def.id]; if(!plan) continue;
     for(let si=0;si<plan.sets;si++){
       const built=buildTrainMesh(THREE,plan.type,plan.cars); scene.add(built.group);
-      const tr={def:rl.def,curve:rl.curve,len:rl.len,speed:plan.speed,s:plan.sets>1?rl.len*(si/plan.sets):Math.random()*rl.len,dir:si%2?-1:1,dwell:0,cars:built.cars,root:built.group,plan,stations:rl.stations};
+      const tr={def:rl.def,curve:rl.curve,len:rl.len,speed:plan.speed,s:plan.sets>1?rl.len*(si/plan.sets):Math.random()*rl.len,dir:si%2?-1:1,dwell:0,cars:built.cars,root:built.group,plan,stations:rl.stations,rowsY:rl.rowsY,rowStep:rl.rowStep};
       trains.push(tr);
       const car0=built.cars[0];
       registerInspectable(built.group,()=>({title:rl.def.name,short:`${plan.type==='gautrain'?'Gautrain':plan.type==='metro'?'PRASA Metrorail':'Shosholoza Meyl'} • ${Math.round(tr.speed*3)} km/h`,
@@ -963,7 +963,9 @@ function updateTrains(dt){
       const sc=Math.max(0,Math.min(tr.len, tr.s-tr.dir*i*20.6));
       const u=sc/tr.len; const pt=tr.curve.getPointAt(u), tan=tr.curve.getTangentAt(u);
       const fx=tan.x*tr.dir, fz=tan.z*tr.dir;
-      car.position.set(pt.x,(worldData.heightAt?worldData.heightAt(pt.x,pt.z):0)+0.58,pt.z); // bogie axles (local bottom 0.54) sit on the rail head (+1.12)
+      let baseY=worldData.heightAt?worldData.heightAt(pt.x,pt.z):0;
+      if(tr.rowsY&&tr.rowsY.length>1){ const f=Math.max(0,Math.min(tr.rowsY.length-1,sc/tr.rowStep)); const i0=Math.floor(f); baseY=tr.rowsY[i0]+(tr.rowsY[Math.min(tr.rowsY.length-1,i0+1)]-tr.rowsY[i0])*(f-i0); }
+      car.position.set(pt.x,baseY+0.58,pt.z); // bogie axles (local bottom 0.54) sit on the rail head (profile+1.12)
       car.rotation.y=Math.atan2(-fx,-fz);
       car.x=pt.x; car.z=pt.z; car.vx=fx*tr.speed; car.vz=fz*tr.speed; car.heading=car.rotation.y; });
     const lp=tr.cars[0].position;
