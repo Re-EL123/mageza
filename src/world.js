@@ -253,7 +253,7 @@ export function buildWorld(THREE, scene){
   const {graph,edges,surface,meta,curves,sections}=buildGraph(); const world={graph,edges,surface,meta,curves,sections};
   // Two-level road network: national corridors stay resident, local streets stream in chunks
   world.levels=buildRoadLevels(graph,edges,meta,{chunkSize:400,places:PLACES});
-  world.streamer=makeChunkStreamer(world.levels.chunks,{radius:700,maxActive:10});
+  world.streamer=makeChunkStreamer(world.levels.chunks,{radius:2200,maxActive:64}); // roads stay visible across the whole view; streaming only sheds far chunks
   const heightAt=(x,z)=>flattenedHeight(x,z,graph,edges,curves);
   world.heightAt=heightAt; worldBits.heightAt=heightAt; worldBits.world=world;
   // Road-clash test for furniture placed along other corridors (rail stations etc.): true only if
@@ -372,8 +372,8 @@ export function buildWorld(THREE, scene){
   // Regroup the merged ribbons by road chunk (national corridors in one always-loaded group) so
   // distant streets can be unloaded from the GPU: geometry is rebuilt from the raw arrays on entry
   // and disposed on exit, driven by the chunk streamer.
-  worldBits.roadMaterial=new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,bumpScale:0.35,vertexColors:true,roughness:0.95,side:THREE.DoubleSide});
-  const lineMaterial=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+  worldBits.roadMaterial=new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,bumpScale:0.35,vertexColors:true,roughness:0.95,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}); // depth-bias the road over the ground: at distance the 9cm lift is below depth precision and grass showed through
+  const lineMaterial=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
   const roadGroups=new Map();
   for(const rg of edgeRanges){
     const key=rg.national?'national':rg.chunk;

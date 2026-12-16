@@ -2206,7 +2206,7 @@ function loop(now){
 function stepDownQuality(fps){
   perfLevel++;
   if(perfLevel===1&&composer){ composer=null; postfxWanted=false; logDispatch(`Auto quality: post-processing off (${fps.toFixed(0)} fps)`,'alert'); toast('Performance mode: post-processing off for smoother driving'); return; }
-  if(world?.streamer) world.streamer.maxActive=Math.max(4,10-perfLevel*2); // stream fewer street chunks when quality drops
+  if(world?.streamer) world.streamer.maxActive=Math.max(24,64-perfLevel*8); // shed only distant street chunks when quality drops
   if(perfLevel<=3){ const pr=Math.max(1,(renderer.getPixelRatio()||1)-0.3); renderer.setPixelRatio(pr);
     if(perfLevel===3&&sun){ sun.castShadow=false; toast('Performance mode: shadows off, resolution lowered'); }
     logDispatch(`Auto quality: resolution x${pr.toFixed(2)} (${fps.toFixed(0)} fps)`,'alert'); }
