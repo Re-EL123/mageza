@@ -1,6 +1,6 @@
-import { buildVehicleMesh, VEHICLES } from './vehicles.js?v=p1';
-import { shortestPath, seededRandom, dist, resolvePointOBB, colliderIndexFor } from './logic.js?v=p1';
-import { nearestRoadInfo, curvePoints } from './world.js?v=p1';
+import { buildVehicleMesh, VEHICLES } from './vehicles.js';
+import { shortestPath, seededRandom, dist, resolvePointOBB, colliderIndexFor } from './logic.js';
+import { nearestRoadInfo, curvePoints } from './world.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 export const PHRASES = [
