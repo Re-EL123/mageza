@@ -5,7 +5,7 @@ import { leftOf, threatAt } from '../src/systems.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges}=buildGraph();
-for(const r of ROUTES){ const p=shortestPath(graph,edges,r.from,r.to); assert(p.length>=2, `route ${r.id} has path`); const km=pathLengthKm(graph,p,0.012); assert(km>1&&km<25, `route ${r.id} km sane ${km}`); console.log(`${r.name}: ${p.length} nodes, ${km.toFixed(1)} km`); }
+for(const r of ROUTES){ const p=shortestPath(graph,edges,r.from,r.to); assert(p.length>=2, `route ${r.id} has path`); const km=pathLengthKm(graph,p,0.012); assert(km>0.5&&km<30, `route ${r.id} km sane ${km}`); /* OSM-fitted scale: Durban-Umlazi ~0.9km in-game */ console.log(`${r.name}: ${p.length} nodes, ${km.toFixed(1)} km`); }
 // Fare math
 assert(fareForDistanceKm(10,1,100)>fareForDistanceKm(10,1,40),'satisfaction affects fare');
 assert(Math.round(fareForDistanceKm(10,2,100))===Math.round(fareForDistanceKm(10,1,100)*2),'multi-passenger fare scales');

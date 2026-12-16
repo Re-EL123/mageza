@@ -1,0 +1,112 @@
+{
+ "katlehong": {
+  "lat": -26.338611,
+  "lon": 28.151111,
+  "name": "Katlehong, Ekurhuleni Ward 49, City of Ekurhuleni Metropolitan Municipality, Gauteng, 1431, South Africa"
+ },
+ "germiston": {
+  "lat": -26.229444,
+  "lon": 28.180556,
+  "name": "Germiston, City of Ekurhuleni Metropolitan Municipality, Gauteng, 1411, South Africa"
+ },
+ "joburg": {
+  "lat": -26.205,
+  "lon": 28.049722,
+  "name": "Johannesburg, City of Johannesburg Metropolitan Municipality, Gauteng, 2001, South Africa"
+ },
+ "soweto": {
+  "lat": -26.2227778,
+  "lon": 27.89,
+  "name": "Soweto, City of Johannesburg Metropolitan Municipality, Gauteng, 1852, South Africa"
+ },
+ "alberton": {
+  "lat": -26.2669894,
+  "lon": 28.1220546,
+  "name": "Alberton, City of Ekurhuleni Metropolitan Municipality, Gauteng, 1449, South Africa"
+ },
+ "tembisa": {
+  "lat": -26.0097146,
+  "lon": 28.2314606,
+  "name": "Tembisa, Mampuru Street, Sithame, Ekurhuleni Ward 6, Thembisa, City of Ekurhuleni Metropolitan Municipality, Gauteng, 1628, South Africa"
+ },
+ "pretoria": {
+  "lat": -25.7459277,
+  "lon": 28.1879101,
+  "name": "Pretoria, City of Tshwane Metropolitan Municipality, Gauteng, 0142, South Africa"
+ },
+ "alexandra": {
+  "lat": -26.104444,
+  "lon": 28.098889,
+  "name": "Alexandra, Johannesburg Ward 105, Sandton, City of Johannesburg Metropolitan Municipality, Gauteng, 2014, South Africa"
+ },
+ "sandton": {
+  "lat": -26.0682406,
+  "lon": 28.0479844,
+  "name": "Sandton, Johannesburg Ward 103, Sandton, City of Johannesburg Metropolitan Municipality, Gauteng, 1617, South Africa"
+ },
+ "benoni": {
+  "lat": -26.1930356,
+  "lon": 28.3082376,
+  "name": "Benoni, City of Ekurhuleni Metropolitan Municipality, Gauteng, 1500, South Africa"
+ },
+ "boksburg": {
+  "lat": -26.2124639,
+  "lon": 28.2617471,
+  "name": "Boksburg, City of Ekurhuleni Metropolitan Municipality, Gauteng, 1459, South Africa"
+ },
+ "kempton": {
+  "lat": -26.0964372,
+  "lon": 28.2336325,
+  "name": "Kempton Park, City of Ekurhuleni Metropolitan Municipality, Gauteng, 1619, South Africa"
+ },
+ "randburg": {
+  "lat": -26.0913588,
+  "lon": 28.002109,
+  "name": "Randburg, City of Johannesburg Metropolitan Municipality, Gauteng, 2194, South Africa"
+ },
+ "durban": {
+  "lat": -29.8618145,
+  "lon": 31.009909,
+  "name": "Durban, eThekwini Metropolitan Municipality, KwaZulu-Natal, 4057, South Africa"
+ },
+ "umlazi": {
+  "lat": -29.9525,
+  "lon": 30.900278,
+  "name": "Umlazi, eThekwini Metropolitan Municipality, KwaZulu-Natal, 4060, South Africa"
+ },
+ "pietermaritzburg": {
+  "lat": -29.6,
+  "lon": 30.3788889,
+  "name": "Pietermaritzburg, Msunduzi Local Municipality, uMgungundlovu District Municipality, KwaZulu-Natal, 3201, South Africa"
+ },
+ "richardsbay": {
+  "lat": -28.7707857,
+  "lon": 32.0577775,
+  "name": "Richards Bay, uMhlathuze Local Municipality, King Cetswayo District Municipality, KwaZulu-Natal, 3900, South Africa"
+ },
+ "midrand": {
+  "lat": -25.999262,
+  "lon": 28.125912,
+  "name": "Midrand, City of Johannesburg Metropolitan Municipality, Gauteng, 1682, South Africa"
+ },
+ "roodepoort": {
+  "lat": -26.156663,
+  "lon": 27.8855649,
+  "name": "Roodepoort, City of Johannesburg Metropolitan Municipality, Gauteng, South Africa"
+ },
+ "edenvale": {
+  "lat": -26.1366667,
+  "lon": 28.1511111,
+  "name": "Edenvale, Ekurhuleni Ward 19, City of Ekurhuleni Metropolitan Municipality, Gauteng, 1609, South Africa"
+ },
+ "diepsloot": {
+  "lat": -25.9309502,
+  "lon": 28.0105905,
+  "name": "Diepsloot, City of Johannesburg Metropolitan Municipality, Gauteng, South Africa"
+ },
+ "empangeni": {
+  "lat": -28.746111,
+  "lon": 31.897222,
+  "name": "Empangeni, uMhlathuze Local Municipality, King Cetswayo District Municipality, KwaZulu-Natal, 3380, South Africa"
+ }
+}

@@ -1,27 +1,28 @@
 import { seededRandom, dist } from './logic.js';
 import { buildVehicleMesh } from './vehicles.js';
+import { OSM_CORRIDORS } from './osm_corridors.js';
 
 // Scaled Gauteng geography (1 unit ≈ 12 m). Real relative positions of places,
 // compressed for browser playability. Roads follow graph nodes, never straight teleport lines.
 export const PLACES = {
-  katlehong:{id:'katlehong',name:'Katlehong',x:-620,z:470,district:'township'},
-  germiston:{id:'germiston',name:'Germiston',x:-330,z:240,district:'industrial'},
-  joburg:{id:'joburg',name:'Johannesburg CBD',x:-90,z:-60,district:'cbd'},
-  soweto:{id:'soweto',name:'Soweto',x:-560,z:-70,district:'township'},
-  alberton:{id:'alberton',name:'Alberton',x:-430,z:360,district:'suburban'},
-  tembisa:{id:'tembisa',name:'Tembisa',x:290,z:-640,district:'township'},
-  pretoria:{id:'pretoria',name:'Pretoria',x:430,z:-940,district:'cbd'},
-  alexandra:{id:'alexandra',name:'Alexandra',x:60,z:-340,district:'township'},
-  sandton:{id:'sandton',name:'Sandton',x:-10,z:-460,district:'suburban'},
-  benoni:{id:'benoni',name:'Benoni',x:-40,z:340,district:'suburban'},
-  boksburg:{id:'boksburg',name:'Boksburg',x:-190,z:340,district:'industrial'},
-  kempton:{id:'kempton',name:'Kempton Park',x:210,z:-500,district:'suburban'},
-  randburg:{id:'randburg',name:'Randburg',x:-360,z:-360,district:'suburban'},
+  katlehong:{id:'katlehong',name:'Katlehong',x:-410,z:441,district:'township'},
+  germiston:{id:'germiston',name:'Germiston',x:-196,z:152,district:'industrial'},
+  joburg:{id:'joburg',name:'Johannesburg CBD',x:-355,z:-24,district:'cbd'},
+  soweto:{id:'soweto',name:'Soweto',x:-623,z:-102,district:'township'},
+  alberton:{id:'alberton',name:'Alberton',x:-342,z:212,district:'suburban'},
+  tembisa:{id:'tembisa',name:'Tembisa',x:221,z:-437,district:'township'},
+  pretoria:{id:'pretoria',name:'Pretoria',x:565,z:-1229,district:'cbd'},
+  alexandra:{id:'alexandra',name:'Alexandra',x:-125,z:-273,district:'township'},
+  sandton:{id:'sandton',name:'Sandton',x:-146,z:-417,district:'suburban'},
+  benoni:{id:'benoni',name:'Benoni',x:52,z:150,district:'suburban'},
+  boksburg:{id:'boksburg',name:'Boksburg',x:-48,z:168,district:'industrial'},
+  kempton:{id:'kempton',name:'Kempton Park',x:90,z:-187,district:'suburban'},
+  randburg:{id:'randburg',name:'Randburg',x:-250,z:-388,district:'suburban'},
   // KwaZulu-Natal (second playable region, reached via the N3)
-  durban:{id:'durban',name:'Durban',x:680,z:1480,district:'cbd'},
-  umlazi:{id:'umlazi',name:'Umlazi',x:610,z:1620,district:'township'},
-  pietermaritzburg:{id:'pietermaritzburg',name:'Pietermaritzburg',x:300,z:1330,district:'suburban'},
-  richardsbay:{id:'richardsbay',name:'Richards Bay',x:1450,z:980,district:'industrial'},
+  durban:{id:'durban',name:'Durban',x:689,z:1524,district:'cbd'},
+  umlazi:{id:'umlazi',name:'Umlazi',x:621,z:1559,district:'township'},
+  pietermaritzburg:{id:'pietermaritzburg',name:'Pietermaritzburg',x:276,z:1356,district:'suburban'},
+  richardsbay:{id:'richardsbay',name:'Richards Bay',x:1339,z:1087,district:'industrial'},
 };
 export const ROUTES = [
   {id:'kat-germ',signLabel:'GERMISTON',signColor:'#facc15',gesture:{raise:2.9,wave:false},from:'katlehong',to:'germiston',name:'Katlehong → Germiston',farePerKm:9},
@@ -47,14 +48,14 @@ export function buildGraph(){
   };
   // Grid street network (local streets; southern rows unpaved gravel)
   const xs=[-800,-600,-400,-200,0,200,400,600,800];
-  const zs=[-1000,-800,-600,-400,-200,0,200,400,600];
+  const zs=[-1200,-1000,-800,-600,-400,-200,0,200,400,600]; // OSM-fitted extent (Pretoria z=-1229)
   for(const x of xs) for(const z of zs) graph[`g_${x}_${z}`]={id:`g_${x}_${z}`,x,z};
   for(let i=0;i<xs.length;i++) for(let j=0;j<zs.length;j++){
     if(i<xs.length-1) addEdge(`g_${xs[i]}_${zs[j]}`,`g_${xs[i+1]}_${zs[j]}`, zs[j]>=400?'gravel':'main', zs[j]>=400?'gravel':'local');
     if(j<zs.length-1) addEdge(`g_${xs[i]}_${zs[j]}`,`g_${xs[i]}_${zs[j+1]}`, xs[i]===-400&&zs[j]<0?'highway':'main', xs[i]===-400&&zs[j]<0?'N1':'local', xs[i]===-400&&zs[j]<0, xs[i]===-400&&zs[j]<0?'N1 Western Bypass':'');
   }
   // Junction / corridor nodes (ring-road interchanges + off-map route exits)
-  const extraNodes={midrand:[120,-720],roodepoort:[-700,-250],edenvale:[300,-380],diepsloot:[-180,-790],n1north:[520,-1300],n7west:[-1120,-330],r28west:[-1020,-60],n3exit:[280,760],r59south:[-380,800],n12east:[920,-430],n3kzn:[470,1130],empangeni:[1120,1180]};
+  const extraNodes={midrand:[79,-552],roodepoort:[-527,-295],edenvale:[-97,-138],diepsloot:[11,-841],n1north:[655,-1589],n7west:[-947,-375],r28west:[-847,-105],n3exit:[372,570],r59south:[-292,652],n12east:[523,-188],n3kzn:[446,1156],empangeni:[1235,1064]};
   for(const [id,[x,z]] of Object.entries(extraNodes)) graph[id]={id,x,z};
   // Named places connect to nearest grid nodes
   for(const p of Object.values(PLACES)){
@@ -109,7 +110,7 @@ export function buildGraph(){
   ];
   for(const [a,b,t,cls,fw,nm] of arterials) addEdge(a,b,t,cls,fw,nm);
   // Extra gravel spurs (township / rural driving)
-  graph['gravel1']={id:'gravel1',x:-720,z:620}; graph['gravel2']={id:'gravel2',x:-500,z:650}; graph['gravel3']={id:'gravel3',x:520,z:420}; graph['gravel4']={id:'gravel4',x:640,z:260};
+  graph['gravel1']={id:'gravel1',x:-632,z:472}; graph['gravel2']={id:'gravel2',x:-412,z:502}; graph['gravel3']={id:'gravel3',x:612,z:230}; graph['gravel4']={id:'gravel4',x:732,z:70};
   addEdge('gravel1','gravel2','gravel','gravel'); addEdge('gravel2','alberton','gravel','gravel'); addEdge('gravel3','gravel4','gravel','gravel'); addEdge('gravel4','benoni','gravel','gravel');
   // Township street patterns (leaf spurs off each place node, so inter-place routes are unchanged):
   // matchbox grids (wide avenues), tight RDP cul-de-sac loops, organic informal gravel tracks.
@@ -129,11 +130,11 @@ export function buildGraph(){
     addEdge(linkId,entry,surf,cls,false,sectionName);
     sections.push({name:sectionName,kind,x:graph[entry].x,z:graph[entry].z,placeId:linkId,entry});
   }
-  streetGrid('kat7',-450,330,0.15,5,4,62,62,1.5,'main','matchbox','Katlehong Ext 7','katlehong',()=>false);
-  streetGrid('sowold',-380,-150,-0.10,5,4,68,68,1.5,'main','matchbox','Soweto Old Section','soweto',()=>false);
-  streetGrid('tem9',120,-520,0.35,5,4,46,46,1.2,'main','rdp','Tembisa Ext 9','tembisa',(i,j,d)=> d==='h'?(j===3&&i%2===0):(i===4&&j%2===1));
-  streetGrid('alexinf',180,-450,0.5,5,4,36,36,6,'gravel','informal','Alexandra Inf.','alexandra',(i,j,d)=> d==='h'?((i*3+j*5)%4===0):((i+j*2)%4===0));
-  streetGrid('umlsec',460,1500,-0.2,5,4,56,56,1.5,'main','rdp','Umlazi Section','umlazi',(i,j,d)=> d==='v'?(j===3&&i%2===1):false);
+  streetGrid('kat7',-240,301,0.15,5,4,62,62,1.5,'main','matchbox','Katlehong Ext 7','katlehong',()=>false);
+  streetGrid('sowold',-443,-182,-0.10,5,4,68,68,1.5,'main','matchbox','Soweto Old Section','soweto',()=>false);
+  streetGrid('tem9',51,-317,0.35,5,4,46,46,1.2,'main','rdp','Tembisa Ext 9','tembisa',(i,j,d)=> d==='h'?(j===3&&i%2===0):(i===4&&j%2===1));
+  streetGrid('alexinf',-5,-383,0.5,5,4,36,36,6,'gravel','informal','Alexandra Inf.','alexandra',(i,j,d)=> d==='h'?((i*3+j*5)%4===0):((i+j*2)%4===0));
+  streetGrid('umlsec',471,1439,-0.2,5,4,56,56,1.5,'main','rdp','Umlazi Section','umlazi',(i,j,d)=> d==='v'?(j===3&&i%2===1):false);
   // Curved alignments: long roads meander gently (envelope tapers to zero at junctions)
   const curves={};
   const hashKey=k=>{ let h=2166136261; for(const ch of k){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619)>>>0; } return h; };
@@ -147,6 +148,12 @@ export function buildGraph(){
       pts.push({x:A.x+(B.x-A.x)*t+nx*off, z:A.z+(B.z-A.z)*t+nz*off}); }
     pts.push({x:B.x,z:B.z});
     curves[key]={a,pts};
+    const oc=OSM_CORRIDORS?.[key];
+    if(oc&&oc.length>1){ // real OSM alignment for this numbered route replaces the sine meander
+      const raw=[{x:A.x,z:A.z},...oc.map(q=>({x:q[0],z:q[1]})),{x:B.x,z:B.z}];
+      const clean=[raw[0]];
+      for(const q of raw.slice(1)) if(Math.hypot(q.x-clean[clean.length-1].x,q.z-clean[clean.length-1].z)>3) clean.push(q);
+      if(clean.length>2) curves[key]={a,pts:clean}; }
   }
   return {graph,edges,surface,meta,curves,sections};
 }
@@ -849,7 +856,7 @@ export function buildWorld(THREE, scene){
     const limTex=canvasTexture(128,128,(g,w,h)=>{ g.fillStyle='#fff'; g.beginPath(); g.arc(64,64,60,0,7); g.fill(); g.strokeStyle='#dc2626'; g.lineWidth=14; g.beginPath(); g.arc(64,64,52,0,7); g.stroke(); g.fillStyle='#111827'; g.font='900 44px Arial'; g.textAlign='center'; g.fillText(String(cam.limitKmh),64,80); });
     const lim=new THREE.Mesh(new THREE.CircleGeometry(1.3,20),new THREE.MeshBasicMaterial({map:limTex,transparent:true,side:THREE.DoubleSide})); lim.position.set(cam.x+2.2,gy+4.6,cam.z); lim.rotation.y=0.6; scene.add(lim); }
   // Roadblock cones on Joburg→Pretoria highway
-  worldBits.roadblock={x:-30,z:-300};
+  worldBits.roadblock={x:-60,z:-410};
   for(let i=0;i<8;i++){ const cone=new THREE.Mesh(new THREE.ConeGeometry(0.55,1.3,8),new THREE.MeshStandardMaterial({color:0xf97316})); cone.position.set(worldBits.roadblock.x-7+i*2,heightAt(worldBits.roadblock.x-7+i*2,worldBits.roadblock.z)+0.65,worldBits.roadblock.z); scene.add(cone); }
   scene.traverse(o=>{ if(o.isInstancedMesh){ o.computeBoundingSphere(); o.frustumCulled=true; } }); // exact counts now: real bounds mean real culling (was: disappearing at origin)
   scene.traverse(o=>{ if(o.isMesh&&!o.isInstancedMesh){ o.updateMatrix(); o.matrixAutoUpdate=false; } }); // static world furniture: freeze local matrices

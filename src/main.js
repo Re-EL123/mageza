@@ -1376,7 +1376,7 @@ function updateCamera(dt){
   camera.lookAt(lx,ly,lz);
 }
 // ---------- Minimaps ----------
-function worldToMap(x,z,w,h){ const mx=(x+1150)/2300*w; const my=(z+1400)/3150*h; return [mx,my]; }
+function worldToMap(x,z,w,h){ const mx=(x+1250)/2900*w; const my=(z+1500)/3400*h; return [mx,my]; } // OSM-fitted extent
 function drawMinimap(canvas,big=false){
   if(!world||!canvas) return; const ctx=canvas.getContext('2d'); const W=canvas.width,H=canvas.height;
   ctx.fillStyle=big?'#13241a':'#0d2018'; ctx.fillRect(0,0,W,H);
