@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js?v=r2';
-import { buildVehicleMesh, buildTrainMesh, VEHICLES } from './vehicles.js?v=r2';
-import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js?v=r2';
-import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js?v=r2';
-import { loadSave, storeSave, clearSave } from './save.js?v=r2';
-import { seededRandom } from './logic.js?v=r2';
+import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
+import { buildVehicleMesh, buildTrainMesh, VEHICLES } from './vehicles.js';
+import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
+import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js';
+import { loadSave, storeSave, clearSave } from './save.js';
+import { seededRandom } from './logic.js';
 
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -691,26 +691,27 @@ async function initPostFX(){
     })));
     const grain = new pp.NoiseEffect({ blendFunction: pp.BlendFunction.OVERLAY, premultiply: true });
     grain.blendMode.opacity.value = 0.04;
-    // Heat haze over hot asphalt at midday: a subtle screen-space refraction near the horizon
-    class HeatEffect extends pp.Effect {
-      constructor(){ super('HeatHaze', `uniform float uTime; uniform float uAmt;
-        void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
-          vec2 p=uv-0.5;
-          float horizon=smoothstep(0.2,-0.2,p.y);
-          float shimmer=sin(uv.y*180.0+uTime*4.0)*0.5+sin(uv.x*120.0-uTime*3.0)*0.5;
-          vec2 off=vec2(shimmer*0.0012, cos(uv.x*160.0+uTime*5.0)*0.0008)*horizon*uAmt;
-          outputColor=texture2D(inputBuffer,uv+off);
-        }`, { blendFunction: pp.BlendFunction.NORMAL, uniforms: new Map([['uTime', new THREE.Uniform(0)], ['uAmt', new THREE.Uniform(0)]]) }); }
-    }
-    const heat=new HeatEffect(); heatEffectRef=heat;
-    composer.addPass(new pp.EffectPass(camera,
-      new pp.BloomEffect({ intensity: 0.32, luminanceThreshold: 0.85, luminanceSmoothing: 0.4, mipmapBlur: true, radius: 0.6, levels: 6 }),
-      heat,
-      new pp.LUT3DEffect(makeGradeLut(), { blendFunction: pp.BlendFunction.SRC }),
-      grain,
-      new pp.VignetteEffect({ offset: 0.26, darkness: 0.5 }),
-      new pp.ToneMappingEffect({ mode: pp.ToneMappingMode.ACES_FILMIC })
-    ));
+    // Heat haze over hot asphalt at midday: a subtle screen-space refraction near the horizon.
+    // Isolated so a shader/API mismatch can never take the whole post stack down with it.
+    let heat=null;
+    try{
+      class HeatEffect extends pp.Effect {
+        constructor(){ super('HeatHaze', `uniform float uTime; uniform float uAmt;
+          void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
+            vec2 p=uv-0.5;
+            float horizon=smoothstep(0.2,-0.2,p.y);
+            float shimmer=sin(uv.y*180.0+uTime*4.0)*0.5+sin(uv.x*120.0-uTime*3.0)*0.5;
+            vec2 off=vec2(shimmer*0.0012, cos(uv.x*160.0+uTime*5.0)*0.0008)*horizon*uAmt;
+            outputColor=texture2D(inputBuffer,uv+off);
+          }`, { blendFunction: pp.BlendFunction.NORMAL, uniforms: new Map([['uTime', new THREE.Uniform(0)], ['uAmt', new THREE.Uniform(0)]]) }); }
+      }
+      heat=new HeatEffect(); heatEffectRef=heat;
+    }catch(e){ heat=null; heatEffectRef=null; console.warn('Heat haze unavailable',e); }
+    const midFx=[new pp.BloomEffect({ intensity: 0.32, luminanceThreshold: 0.85, luminanceSmoothing: 0.4, mipmapBlur: true, radius: 0.6, levels: 6 })];
+    if(heat) midFx.push(heat);
+    midFx.push(new pp.LUT3DEffect(makeGradeLut(), { blendFunction: pp.BlendFunction.SRC }), grain,
+      new pp.VignetteEffect({ offset: 0.26, darkness: 0.5 }), new pp.ToneMappingEffect({ mode: pp.ToneMappingMode.ACES_FILMIC }));
+    composer.addPass(new pp.EffectPass(camera,...midFx));
     composer.addPass(new pp.EffectPass(camera, new pp.SMAAEffect({ preset: pp.SMAAPreset.HIGH })));
   }catch(err){ composer=null; console.warn('PostFX unavailable - direct render fallback', err); }
 }
@@ -2013,4 +2014,4 @@ function wireUI(){
 wireUI(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); renderLog();
 requestAnimationFrame(loop);
 // expose for automated tests / debugging
-window.__mageza={rev:'space2',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic}) };
+window.__mageza={rev:'space3',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic}) };
