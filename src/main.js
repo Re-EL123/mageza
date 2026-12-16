@@ -965,9 +965,10 @@ function updateTrains(dt){
       const fx=tan.x*tr.dir, fz=tan.z*tr.dir;
       let baseY=worldData.heightAt?worldData.heightAt(pt.x,pt.z):0;
       if(tr.rowsY&&tr.rowsY.length>1){ const f=Math.max(0,Math.min(tr.rowsY.length-1,sc/tr.rowStep)); const i0=Math.floor(f); baseY=tr.rowsY[i0]+(tr.rowsY[Math.min(tr.rowsY.length-1,i0+1)]-tr.rowsY[i0])*(f-i0); }
-      car.position.set(pt.x,baseY+0.58,pt.z); // bogie axles (local bottom 0.54) sit on the rail head (profile+1.12)
+      const lo=1.7*tr.dir, lx2=tan.z*lo, lz2=-tan.x*lo; // left-hand running: offset to the left of travel
+      car.position.set(pt.x+lx2,baseY+0.58,pt.z+lz2); // bogie axles (local bottom 0.54) sit on the rail head (profile+1.12)
       car.rotation.y=Math.atan2(-fx,-fz);
-      car.x=pt.x; car.z=pt.z; car.vx=fx*tr.speed; car.vz=fz*tr.speed; car.heading=car.rotation.y; });
+      car.x=pt.x+lx2; car.z=pt.z+lz2; car.vx=fx*tr.speed; car.vz=fz*tr.speed; car.heading=car.rotation.y; });
     const lp=tr.cars[0].position;
     tr.root.visible=Math.hypot(lp.x-playerVehicle.position.x,lp.z-playerVehicle.position.z)<850; }
 }
