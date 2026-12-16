@@ -1277,7 +1277,7 @@ export function buildWorld(THREE, scene){
       approaches.push({otherId:other.id,dx,dz,half}); }
     const phaseAxes=[]; const approachGroup={};
     for(const ap of approaches){ const axis=((Math.atan2(ap.dz,ap.dx)%Math.PI)+Math.PI)%Math.PI;
-      let gi=phaseAxes.findIndex(ax=>{ let d=Math.abs(ax-axis); d=Math.min(d,Math.PI-d); return d<0.45; });
+      let gi=phaseAxes.findIndex(ax=>{ let d=Math.abs(ax-axis); d=Math.min(d,Math.PI-d); return d<0.3; }); // only near-opposite directions share a phase
       if(gi<0){ phaseAxes.push(axis); gi=phaseAxes.length-1; }
       ap.group=gi; approachGroup[ap.otherId]=gi; }
     const lampMatsByGroup=phaseAxes.map(()=>cols.map(c=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.12,roughness:0.3})));

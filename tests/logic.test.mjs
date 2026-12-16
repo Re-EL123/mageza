@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
-import { leftOf, threatAt } from '../src/systems.js';
+import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges}=buildGraph();
@@ -76,4 +76,11 @@ for(const [ux,uz] of [[1,0],[0,-1],[0.6,0.8],[-0.8,0.6]]){ const l=leftOf(ux,uz)
   assert.strictEqual(threatAt(east,-20,0,1.3,3),null,'vehicle moving away -> no threat');
   const selfRef={}; const withSelf=[{x:15,z:1,vx:0,vz:0,ref:selfRef},{x:0,z:0,vx:10,vz:0}];
   assert.strictEqual(threatAt(withSelf,15,1,1.3,3,selfRef)?.v?.vx,10,'skip excludes own entry'); }
+// Multi-phase signals: never two conflicting groups moving, every group gets a turn, countdowns sane
+{ const tl={groups:4,phase:2};
+  for(let tm=0;tm<120;tm+=0.25){ let moving=0; for(let g=0;g<4;g++){ const inf=lightStateInfo(tl,tm,g); if(inf.state!=='red') moving++; assert(inf.remaining>=0&&inf.remaining<=40,'remaining in range'); }
+    assert(moving<=1,'at most one axis group has green/amber at a time'); }
+  const seen=new Set(); for(let tm=0;tm<60;tm+=0.5) for(let g=0;g<4;g++) if(lightStateInfo(tl,tm,g).state==='green') seen.add(g);
+  assert.strictEqual(seen.size,4,'every approach group gets a green window');
+  const single={groups:1,phase:0}; for(let tm=0;tm<30;tm+=1) assert.strictEqual(lightStateInfo(single,tm,0).state,'green','single-axis junction stays green'); }
 console.log('ALL LOGIC TESTS PASSED');

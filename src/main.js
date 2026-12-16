@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
 import { buildVehicleMesh, buildTrainMesh, VEHICLES } from './vehicles.js';
-import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, nearestNodeFor, normAngle, PHRASES } from './systems.js';
+import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -1128,6 +1128,8 @@ function spawnTrafficCar(){
   else { const pl=Object.values(PLACES)[Math.floor(Math.random()*Object.keys(PLACES).length)];
     const nearPl=allNodes.filter(n=>Math.hypot(n.x-pl.x,n.z-pl.z)<330);
     node=nearPl.length?pickWeightedNode(nearPl):world.graph[pl.id]; }
+  // never materialise a car on top of the player
+  for(let guard=0; playerVehicle&&inVehicle&&node&&Math.hypot(node.x-playerVehicle.position.x,node.z-playerVehicle.position.z)<40&&guard<8; guard++) node=pickWeightedNode(allNodes);
   const wgt=trafficNodeWeights().get(node.id)||1;
   const highwayPool=['corolla','corolla','polo','golf','hilux','ranger','bus','truck','quantum','sprinter'];
   const mixedPool=['quantum','hiace','nv350','foton','siyaya','supert','zolabudd','sprinter','daily','corolla','polo','golf','hilux','ranger','bus','truck'];
@@ -1265,6 +1267,13 @@ function updatePlayer(dt){
   const sp=surfaceParams(surf);
   { if(info0.freeway) sp.label=info0.cls+' Freeway'; else if(info0.cls.startsWith('R')) sp.label=info0.cls+' Road'; else if(info0.cls.startsWith('M')) sp.label=info0.cls+' Metro'; }
   $('surfaceVal').textContent=sp.label+((ignition&&!ignAutoOff)?'':' • IGN OFF'); $('limitVal').textContent='limit '+speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z,info0);
+  { const sv=$('signalVal'); let best=null,bestAlong=0;
+    for(const tl of worldData.trafficLights){ const dxn=playerVehicle.position.x-tl.x, dzn=playerVehicle.position.z-tl.z, dn=Math.hypot(dxn,dzn); if(dn>70||dn<1) continue;
+      for(const a of tl.approaches||[]){ const along=(dxn*a.dx+dzn*a.dz)/dn, lat=Math.abs(-dxn*a.dz+dzn*a.dx);
+        if(along>0.5&&lat<11&&along>bestAlong){ bestAlong=along; best={tl,a,dn}; } } }
+    if(best){ const inf=lightStateInfo(best.tl,simElapsed,best.a.group); sv.textContent=' • signal '+inf.state.toUpperCase()+(inf.remaining<900?' '+Math.ceil(inf.remaining)+'s':'');
+      sv.style.color=inf.state==='green'?'#4ade80':inf.state==='amber'?'#facc15':'#f87171'; }
+    else sv.textContent=''; }
   if(inVehicle){
     const fwdIn=keyDown('KeyW','ArrowUp'), backIn=keyDown('KeyS','ArrowDown');
     const leftIn=keyDown('KeyA','ArrowLeft'), rightIn=keyDown('KeyD','ArrowRight');
@@ -1415,10 +1424,16 @@ function collideWorld(dt){
       const mtv=satOBB(playerOBB(),obb); if(!mtv) continue;
       const tm=vehicleMass(ts); const share=tm/(pm+tm);
       const tvx=Math.sin(t.heading)*t.speed, tvz=Math.cos(t.heading)*t.speed;
-      const relVn=((fx*vehicleState.speed)-tvx)*mtv.nx+((fz*vehicleState.speed)-tvz)*mtv.nz;
+      const pvx=fx*vehicleState.speed, pvz=fz*vehicleState.speed;
+      const relVn=(pvx-tvx)*mtv.nx+(pvz-tvz)*mtv.nz;
       p.x-=mtv.nx*mtv.depth*share; p.z-=mtv.nz*mtv.depth*share;
       t.pos.x+=mtv.nx*mtv.depth*(1-share); t.pos.z+=mtv.nz*mtv.depth*(1-share);
-      if(relVn>0){ vehicleState.speed-=relVn*(tm/(pm+tm))*1.35; t.speed+=relVn*(pm/(pm+tm))*0.7; if(relVn>impactVn) impactVn=relVn; }
+      const tvn=tvx*mtv.nx+tvz*mtv.nz, pvn=pvx*mtv.nx+pvz*mtv.nz; // who is closing on whom
+      if(relVn>0){
+        vehicleState.speed-=relVn*(tm/(pm+tm))*1.35;
+        if(tvn>pvn+1){ t.speed=Math.max(0,t.speed-(tvn-pvn)*0.8); t._blockedT=Math.max(t._blockedT||0,2); } // NPC hit me: brake, don't accelerate
+        else t.speed+=relVn*(pm/(pm+tm))*0.7;
+        if(relVn>impactVn) impactVn=relVn; }
       hit=true; any=true; break;
     }
     if(!any){ for(const tr of trains){ for(const car of tr.cars){ if(car.x===undefined) continue;
@@ -1811,7 +1826,7 @@ function loop(now){
       if(dP<170&&Math.abs(vehicleState.speed)*3>speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z)+15){ t.cruise=34; if(Math.random()<dt*0.5){ const nn=nearestNodeFor(world,playerVehicle.position.x,playerVehicle.position.z); t.path=shortestPath(world.graph,world.edges,nearestNodeFor(world,t.pos.x,t.pos.z),nn); t.pathIdx=1; t._wpFor=-1; } }
       else t.cruise=20;
     }
-    t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,playerVel:awarePlayerVel,others:traffic,roadUsers:awareRoadUsers,time:simElapsed,night:(clock<6||clock>18.2),horn:hornEvent,onHonkBack:()=>{ if(simElapsed-lastHonkBack>2){ lastHonkBack=simElapsed; audio.beep(410,0.16,'square',0.07); } }});
+    t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,playerVel:awarePlayerVel,playerHalfLen:(VEHICLES[S.vehicle].len||5)/2,playerHalfWid:(VEHICLES[S.vehicle].wid||2)/2,others:traffic,roadUsers:awareRoadUsers,time:simElapsed,night:(clock<6||clock>18.2),horn:hornEvent,onHonkBack:()=>{ if(simElapsed-lastHonkBack>2){ lastHonkBack=simElapsed; audio.beep(410,0.16,'square',0.07); } }});
   }
   for(const ped of peds) ped.update(dtSim,simElapsed,{vehicles:awareVehicles});
   for(const bk of bikes) bk.update(dtSim,simElapsed,{vehicles:awareVehicles});
