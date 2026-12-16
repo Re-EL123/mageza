@@ -325,6 +325,9 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const discGeo=new THREE.CylinderGeometry(rimR*0.55,rimR*0.55,0.05,14); discGeo.rotateZ(Math.PI/2);
     const disc=new THREE.Mesh(discGeo,discMat); disc.position.x=-x*0.1; spinner.add(disc);
     g.add(pivot); wheels.push({pivot,mesh:spinner,front:z<0,x});
+    // body-coloured wheel-arch flare (minibus/bus get their own dark trim above)
+    if(spec.kind!=='minibus'&&spec.kind!=='bus'){ const arch=new THREE.Mesh(new THREE.TorusGeometry(outerR+0.06,0.045,6,14,Math.PI),paint);
+      arch.position.set(x*(W/2+0.005),outerR,z); arch.rotation.y=Math.PI/2; g.add(arch); }
   }
 
   // --- Lamp clusters ---
