@@ -187,6 +187,8 @@
     <label>Weather <span class="set-note"><i data-lucide="cloud-sun"></i> Automatic — Gauteng weather changes on its own (Highveld sun, cloud, afternoon rain, morning mist)</span></label>
     <label><input id="setMute" type="checkbox"> Mute audio</label>
     <label>Camera mode <select id="setCamera"><option value="0">Third person chase</option><option value="1">Bonnet</option><option value="2">Dashboard</option><option value="3">God view (aerial)</option></select></label>
+    <label>Driving controls <select id="setControls"><option value="auto">Automatic (arcade)</option><option value="manual">Manual with clutch</option><option value="tilt">Tilt steering (phone)</option></select></label>
+    <label><span class="set-note"><i data-lucide="gauge"></i> Racing wheel / pedals: plug in a wheel and it maps to steering, throttle and brake automatically. Manual mode: Shift = clutch, X = gear up, Z = gear down.</span></label>
     <div class="row"><button id="btnSaveSettings" class="btn primary">Save</button><button id="btnCloseSettings" class="btn ghost">Close</button></div>
     <hr><button id="btnResetSave" class="btn danger">Reset save progress</button>
   </div></div>
@@ -199,7 +201,8 @@
     <ul>
       <li><b>W/S/A/D/arrows</b> — drive (left-hand traffic!) • <b>Space</b> handbrake • <b>E</b> enter/exit Quantum</li>
       <li><b>F</b> — board passengers / choose route at rank / refuel at pump</li>
-      <li><b>C</b> camera, <b>L</b> headlights, <b>H</b> horn, <b>Z/X</b> indicators (V cancels), <b>M</b> map, <b>Esc</b> pause</li>
+      <li><b>C</b> camera, <b>L</b> headlights, <b>H</b> horn, <b>Z/X</b> indicators (V cancels), <b>M</b> map, <b>O</b> sliding door, <b>Esc</b> pause</li>
+      <li><b>Manual mode</b> (Settings → Driving controls): <b>Shift</b> clutch, <b>[ / ]</b> gear down/up, <b>I</b> restart after a stall. A racing wheel or gamepad maps to steering, throttle and brake automatically; phones can use tilt steering.</li>
       <li>Speeding past cameras or a Metro Police car = fine. Running reds = fine. Overloading = fine.</li>
       <li>Gravel roads (township spurs) = less grip, more dust. Rain = slippery.</li>
       <li>Languages at the rank: English, isiZulu, isiXhosa, Sesotho, Setswana, Afrikaans.</li>
@@ -216,5 +219,5 @@
 
   <div id="loading" class="hidden"><div class="load-card"><div class="spinner"></div><h2>Building Gauteng…</h2><p id="loadText">Laying roads from Katlehong to Pretoria</p></div></div>
 </div>
-<script type="module" src="src/main.js"></script>
+<script type="module" src="src/main.js?v=i1"></script>
 </body></html>

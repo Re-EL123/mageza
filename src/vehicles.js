@@ -441,3 +441,99 @@ export function buildTrainMesh(THREE,type,carCount=4){
 export function groundHeightAt(x,z){
   return Math.sin(x*0.006)*Math.cos(z*0.005)*2.2 + Math.sin((x+z)*0.003)*1.4;
 }
+
+// --- Full cabin interior for first-person driving (dashboard view) ---
+// Built per player vehicle and attached in main. All parts are children of one group so it can be
+// shown only in dashboard mode. Returns userData hooks for live gauges, GPS, mirror, indicators.
+export function buildCabinInterior(THREE,spec){
+  const g=new THREE.Group();
+  const W=spec.wid,L=spec.len,H=spec.h;
+  const dashZ=-L*0.30;
+  const eyeX=W*0.22, eyeY=Math.max(1.05,Math.min(1.55,H*0.58)), eyeZ=-L*0.12;
+  const roofY=Math.min(H*0.88,eyeY+0.58);
+  const seatY=0.52;
+  const trimMat=new THREE.MeshStandardMaterial({color:0x2a2f36,roughness:0.78,metalness:0.08,emissive:0x05070a});
+  const softMat=new THREE.MeshStandardMaterial({color:0x3c424a,roughness:0.95,emissive:0x040507});
+  const darkMat=new THREE.MeshStandardMaterial({color:0x14171b,roughness:0.55,metalness:0.25,emissive:0x030405});
+  const chromeMat=new THREE.MeshStandardMaterial({color:0xbfc7cf,roughness:0.25,metalness:0.85});
+  const fabricMat=new THREE.MeshStandardMaterial({color:0x4a3f36,roughness:1,emissive:0x050404});
+  const glassMat=new THREE.MeshStandardMaterial({color:0x0e1a24,roughness:0.08,metalness:0.6,transparent:true,opacity:0.85});
+  const box=(w,h,d,mat,x,y,z,ry=0,rx=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.rotation.y=ry; m.rotation.x=rx; m.castShadow=false; m.receiveShadow=false; g.add(m); return m; };
+  // dashboard mass: top pad, lower fascia, centre console and glovebox
+  box(W*0.94,0.13,0.55,trimMat,0,eyeY-0.26,dashZ,0,0);
+  box(W*0.92,0.34,0.16,trimMat,0,eyeY-0.48,dashZ+0.24,0,0);
+  box(W*0.9,0.28,0.26,darkMat,0,eyeY-0.66,dashZ+0.18);
+  box(0.30,0.42,0.55,darkMat,0,eyeY-0.55,dashZ+0.42);
+  box(0.22,0.16,0.05,darkMat,0,eyeY-0.44,dashZ+0.70);
+  box(W*0.32,0.2,0.05,softMat,-W*0.28,eyeY-0.47,dashZ+0.24);
+  // instrument cluster: textured face + live needles
+  const gaugeTex=decalTex(THREE,'cabin-gauge-'+spec.id,384,160,(ctx,w,h)=>{
+    ctx.fillStyle='#0b0d10'; ctx.fillRect(0,0,w,h);
+    const dial=(cx,cy,r,label)=>{ ctx.strokeStyle='#2a3038'; ctx.lineWidth=10; ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.stroke();
+      ctx.strokeStyle='#9aa6b2'; ctx.lineWidth=3; for(let i=0;i<=10;i++){ const a=Math.PI*0.78+ i/10*Math.PI*1.44; ctx.beginPath(); ctx.moveTo(cx+Math.cos(a)*(r-8),cy+Math.sin(a)*(r-8)); ctx.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r); ctx.stroke(); }
+      ctx.fillStyle='#c7d1da'; ctx.font='bold 14px Arial'; ctx.textAlign='center'; ctx.fillText(label,cx,cy+r*0.55); };
+    dial(96,80,60,'km/h'); dial(268,86,44,'r/min');
+    ctx.fillStyle='#7d8995'; ctx.font='11px Arial'; ctx.fillText('FUEL',330,36); ctx.strokeStyle='#56616c'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(330,44,34,Math.PI*1.15,Math.PI*1.85); ctx.stroke();
+    ctx.fillStyle='#f59e0b'; ctx.fillRect(18,18,10,4);
+  });
+  const cluster=new THREE.Group(); cluster.position.set(eyeX,eyeY-0.31,dashZ+0.09); g.add(cluster);
+  const hood=box(0.46,0.1,0.2,trimMat,0,0.11,0.02); hood.rotation.x=-0.15;
+  const face=new THREE.Mesh(new THREE.PlaneGeometry(0.40,0.17),new THREE.MeshBasicMaterial({map:gaugeTex})); face.position.set(0,0,0.055); cluster.add(face);
+  const mkNeedle=(x,len,col)=>{ const p=new THREE.Group(); p.position.set(x,0,0.062); const n=new THREE.Mesh(new THREE.BoxGeometry(0.007,len,0.004),new THREE.MeshBasicMaterial({color:col})); n.position.y=len/2; p.add(n); cluster.add(p); return p; };
+  const speedNeedle=mkNeedle(-0.06,0.085,0xff5a3c), rpmNeedle=mkNeedle(0.12,0.07,0xfbbf24), fuelNeedle=mkNeedle(0.185,-0.05,0x60a5fa);
+  fuelNeedle.rotation.z=Math.PI*0.55;
+  // steering wheel (rim, three spokes, hub) + column
+  const wheel=new THREE.Group(); wheel.position.set(eyeX,eyeY-0.33,dashZ+0.40); wheel.rotation.x=-0.5; g.add(wheel);
+  const rim=new THREE.Mesh(new THREE.TorusGeometry(0.185,0.021,8,26),darkMat); wheel.add(rim);
+  for(const a of [0,Math.PI*0.5,Math.PI*1.5]){ const sp=new THREE.Mesh(new THREE.BoxGeometry(a===0?0.34:0.03,0.03,0.02),darkMat); sp.rotation.z=a; wheel.add(sp); }
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.055,0.06,0.03,12),trimMat); hub.rotation.x=Math.PI/2; wheel.add(hub);
+  const column=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.045,0.35,8),darkMat); column.rotation.x=Math.PI/2; column.position.set(0,0,-0.2); wheel.add(column);
+  // indicator / wiper stalks
+  box(0.24,0.02,0.02,chromeMat,eyeX-0.25,eyeY-0.30,dashZ+0.34);
+  box(0.22,0.02,0.02,chromeMat,eyeX-0.23,eyeY-0.36,dashZ+0.32);
+  // cluster indicator arrows
+  const indMatL=new THREE.MeshBasicMaterial({color:0x23c55e,transparent:true,opacity:0.15});
+  const indMatR=new THREE.MeshBasicMaterial({color:0x23c55e,transparent:true,opacity:0.15});
+  const indL=new THREE.Mesh(new THREE.PlaneGeometry(0.035,0.03),indMatL); indL.position.set(eyeX-0.16,eyeY-0.25,dashZ+0.065); g.add(indL);
+  const indR=new THREE.Mesh(new THREE.PlaneGeometry(0.035,0.03),indMatR); indR.position.set(eyeX+0.16,eyeY-0.25,dashZ+0.065); g.add(indR);
+  // GPS screen (canvas texture updated from main)
+  const gpsCanvas=document.createElement('canvas'); gpsCanvas.width=256; gpsCanvas.height=128;
+  const gpsTex=new THREE.CanvasTexture(gpsCanvas); gpsTex.colorSpace=THREE.SRGBColorSpace;
+  const gps=new THREE.Mesh(new THREE.PlaneGeometry(0.24,0.12),new THREE.MeshBasicMaterial({map:gpsTex}));
+  gps.position.set(0,eyeY-0.47,dashZ+0.31); gps.rotation.x=-0.22; g.add(gps);
+  // seats + door cards + roof + pillars
+  box(0.46,0.13,0.5,fabricMat,eyeX,seatY,eyeZ+0.45);
+  box(0.46,0.55,0.12,fabricMat,eyeX,seatY+0.30,eyeZ+0.70,0,-0.12);
+  box(0.24,0.16,0.12,fabricMat,eyeX,seatY+0.64,eyeZ+0.74);
+  box(0.5,0.13,0.5,fabricMat,-W*0.18,seatY,eyeZ+0.45);
+  box(0.5,0.55,0.12,fabricMat,-W*0.18,seatY+0.30,eyeZ+0.70,0,-0.12);
+  box(W*0.86,0.14,0.45,fabricMat,0,seatY,eyeZ+1.75); // rear bench
+  for(const s of [-1,1]){ const dx=s*(W/2-0.035);
+    box(0.05,0.55,1.5,softMat,dx,seatY+0.15,eyeZ+0.25);
+    box(0.09,0.07,0.36,trimMat,dx-s*0.03,seatY+0.30,eyeZ+0.55);
+    box(0.05,0.04,0.1,darkMat,dx-s*0.04,seatY+0.32,eyeZ+0.32);
+    box(0.12,0.05,0.05,chromeMat,dx-s*0.05,seatY+0.22,eyeZ+0.12);
+  }
+  box(W*0.88,0.04,2.3,softMat,0,roofY,eyeZ+0.5);
+  for(const s of [-1,1]){ const pil=box(0.09,roofY-eyeY+0.35,0.12,trimMat,s*(W/2-0.09),(roofY+eyeY-0.3)/2,dashZ+0.24); pil.rotation.z=s*0.18; }
+  box(0.3,0.03,0.16,softMat,-W*0.22,roofY-0.03,dashZ+0.42);
+  // interior rear-view mirror (render target is assigned from main)
+  const mirrorMat=new THREE.MeshBasicMaterial({color:0x1a232c});
+  const mirrorHousing=box(0.30,0.09,0.03,darkMat,0,roofY-0.10,dashZ+0.78);
+  const mirror=new THREE.Mesh(new THREE.PlaneGeometry(0.26,0.065),mirrorMat); mirror.position.set(0,roofY-0.10,dashZ+0.795); g.add(mirror);
+  box(0.03,0.10,0.03,darkMat,0,roofY-0.05,dashZ+0.775);
+  // exterior side mirrors with glass facing the driver
+  for(const s of [-1,1]){ box(0.14,0.09,0.05,darkMat,s*(W/2+0.13),eyeY-0.18,dashZ+0.05);
+    const gl=new THREE.Mesh(new THREE.PlaneGeometry(0.12,0.075),glassMat); gl.position.set(s*(W/2+0.13),eyeY-0.18,dashZ+0.045); gl.rotation.y=s*0.55; g.add(gl); }
+  // pedals + gear lever
+  for(const [px,pw] of [[eyeX-0.14,0.08],[eyeX,0.06],[eyeX+0.14,0.09]]) box(pw,0.12,0.03,darkMat,px,0.18,dashZ+0.62,0,-0.5);
+  const lever=new THREE.Mesh(new THREE.CylinderGeometry(0.015,0.02,0.3,8),chromeMat); lever.position.set(0,eyeY-0.36,dashZ+0.55); lever.rotation.x=0.3; g.add(lever);
+  box(0.06,0.05,0.06,darkMat,0,eyeY-0.22,dashZ+0.60);
+  // cabin light: warm point light so the interior reads at night without lighting every NPC
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(0.035,8,6),new THREE.MeshBasicMaterial({color:0xffe6c0})); bulb.position.set(0,roofY-0.06,eyeZ+0.3); g.add(bulb);
+  const cabinLight=new THREE.PointLight(0xffe0b0,0.6,5.5,2); cabinLight.position.copy(bulb.position); g.add(cabinLight);
+  g.userData={specId:spec.id,eye:{x:eyeX,y:eyeY,z:eyeZ},dashZ,roofY,wheel,needles:{speed:speedNeedle,rpm:rpmNeedle,fuel:fuelNeedle},
+    gps:{canvas:gpsCanvas,ctx:gpsCanvas.getContext('2d'),tex:gpsTex},mirror,mirrorMat,indL,indR,indMats:[indMatL,indMatR],cabinLight};
+  g.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } });
+  return g;
+}

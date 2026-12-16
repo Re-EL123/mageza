@@ -2,17 +2,19 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
-import { buildVehicleMesh, buildTrainMesh, VEHICLES } from './vehicles.js';
-import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
-import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js';
-import { loadSave, storeSave, clearSave } from './save.js';
-import { seededRandom } from './logic.js';
+import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js?v=i1';
+import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, VEHICLES } from './vehicles.js?v=i1';
+import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js?v=i1';
+import { shortestPath, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor } from './logic.js?v=i1';
+import { loadSave, storeSave, clearSave } from './save.js?v=i1';
+import { seededRandom } from './logic.js?v=i1';
 
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // Framerate-independent smoothing: the same feel at 30, 60 or 144 fps.
 const expDamp=(cur,tgt,k,dt)=>cur+(tgt-cur)*(1-Math.exp(-k*dt));
+// Same, but along the shortest arc for angles.
+const dampAngle=(cur,tgt,k,dt)=>cur+normAngle(tgt-cur)*(1-Math.exp(-k*dt));
 const fmtR=n=>'R'+Math.round(n).toLocaleString('en-ZA');
 window.lucide?.createIcons?.();
 
@@ -35,6 +37,8 @@ let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
 let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null, dustAcc=0, lightningTimer=0, lightningFlash=0;
 let rainRipples=null, rippleData=[], cloudShadows=[], birdData=[], bagData=[], ambientBagMat=null;
 let skidMesh=null, skidIdx=0, skidDist=0;
+let cabin=null, cabinFor=null, mirrorRT=null, mirrorCam=null, mirrorFrame=0;
+let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0;
 let rainGlass=null, rainGlassMat=null, heatEffectRef=null, fireSmoke=null, fireData=[], fireEmitters=[], fireAcc=0;
 let coldStartAt=-99;
 let envTex=null, skyDome=null, skyUniforms=null;
@@ -70,6 +74,7 @@ function initMultiplayer(){
   }catch(err){ console.error('mp',err); }
 }
 let padInput={up:false,down:false,left:false,right:false,hand:false}, padPrev={};
+addEventListener('deviceorientation',e=>{ if(e.gamma!=null) tiltSteer=clamp(e.gamma/40,-1,1); }); // phone tilt steering (opt-in)
 const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 function floatText(txt,cls='good'){ if(reducedMotion) return; const el=document.createElement('div'); el.className='float-item '+cls; el.textContent=txt; $('floatLayer')?.appendChild(el); setTimeout(()=>el.remove(),1550); }
 function pulseMoney(deny=false){ const chip=document.querySelector('.hud-chip.money'); if(!chip) return; chip.classList.remove('pulse','deny'); void chip.offsetWidth; chip.classList.add(deny?'deny':'pulse'); setTimeout(()=>chip.classList.remove('pulse','deny'),400); }
@@ -158,7 +163,8 @@ function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=play
   for(const q of onboardPax){ if(q.seatMesh){ q.seatMesh.parent?.remove(q.seatMesh); q.seatMesh=null; } }
   farePasses=[];
   scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
-  const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } } }
+  const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } }
+  ensureCabin(); }
 function syncCustomiseUI(){
   $('setRim').value=S.rimStyle||'modern'; $('setTrim').value=(S.trimColor??0x14181d).toString(16).padStart(6,'0'); $('setAssoc').value=S.association||'MAGEZA UNITED';
   const sw=$('swatches'); if(sw){ sw.innerHTML=PAINTS.map(([nm,hex])=>`<button class="swatch ${S.colorFor===S.vehicle&&S.vehicleColor===hex?'on':''}" data-paint="${hex}" title="${nm}" style="background:#${hex.toString(16).padStart(6,'0')}"></button>`).join('');
@@ -412,7 +418,8 @@ function finalizeBoarding(p){
   { const taken=new Set(shift.passengers.filter(q=>q.state==='onboard'&&q!==p&&q.seatIdx!==undefined).map(q=>q.seatIdx));
     const layout=seatLayout(); let idx=layout.findIndex((s,si)=>!taken.has(si)); if(idx<0) idx=0;
     p.seatIdx=idx; p.seat=layout[idx]; p.seatMesh=makeSeatedPassenger(p,p.seat); spawnFarePass(p); }
-  speech(p.phrase.text); toast(`${p.name} boarded → ${p.destName} (${p.phrase.lang})${p.urgent?' — in a hurry! Quick delivery earns a bonus':''}`);
+  const GREET=['Molo, driver!','Sawubona, bhuti!','Dumela, driver!','Howzit, driver!','Sanibonani!','Avuxeni!'];
+  speech(`${GREET[p.id%GREET.length]} ${p.phrase.text}`); toast(`${p.name} boarded → ${p.destName} (${p.phrase.lang})${p.urgent?' — in a hurry! Quick delivery earns a bonus':''}`);
   if(onboardCount()>=capacity()) toast('Ugcwele! Full taxi — tight squeeze! Marshal waves you on.');
   updateObjective(); updateCapacityLabel();
 }
@@ -856,6 +863,7 @@ async function buildGame(){
   playerVehicle.position.set(start.x,0,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();
   registerVehicleInspector(playerVehicle,{player:true});
+  ensureCabin();
   initMultiplayer();
   // Diegetic GPS beacon (vertical light pillar + pulsing ground ring at destination)
   { const beam=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,80,14,1,true),new THREE.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.16,side:THREE.DoubleSide,depthWrite:false}));
@@ -1167,6 +1175,12 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyC'&&!e.repeat) cycleCamera();
   if(e.code==='KeyL'&&!e.repeat&&inVehicle){ setHeadlights(!playerVehicle.userData._lightsOn); toast(playerVehicle.userData._lightsOn?' Headlights on':'Headlights off'); }
   if(e.code==='KeyI'&&!e.repeat&&inVehicle){ ignition=!ignition; if(ignition) coldStartAt=elapsed; toast(ignition?'Ignition on':'Ignition off — engine silent'); audio.beep(ignition?660:330,0.1,'square',0.12); }
+  if(inVehicle&&!e.repeat&&S.settings.controls==='manual'){
+    const clutchIn=keyDown('ShiftLeft','ShiftRight')||padInput.clutch;
+    if(e.code==='BracketRight'||e.code==='BracketLeft'){ if(clutchIn){ vehicleState.gear=clamp((vehicleState.gear||0)+(e.code==='BracketRight'?1:-1),-1,5); audio.beep(e.code==='BracketRight'?520:430,0.06,'square',0.08); toast('Gear '+(vehicleState.gear===-1?'R':vehicleState.gear===0?'N':vehicleState.gear)); }
+      else { audio.beep(120,0.15,'sawtooth',0.12); toast('Clutch in (Shift) before shifting'); } }
+  }
+  if(e.code==='KeyO'&&!e.repeat&&inVehicle){ if(Math.abs(vehicleState.speed)<1.5){ doorManual=doorManual?0:1; toast(doorManual?'Sliding door open':'Sliding door closed'); audio.beep(doorManual?420:300,0.12,'sine',0.08); } else toast('Stop to open the sliding door.'); }
   if(e.code==='KeyH'&&!e.repeat){ audio.init(); audio.horn();
     if(playerVehicle){ hornEvent={x:playerVehicle.position.x,z:playerVehicle.position.z,at:simElapsed};
       for(const ped of peds){ const d=Math.hypot(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); if(d<26){ ped.startle=1; ped.startleDir=Math.atan2(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); } }
@@ -1280,18 +1294,43 @@ function updatePlayer(dt){
     const hand=keys['Space'];
     const engineOn=S.fuel>0&&condition()>2&&ignition&&!ignAutoOff;
     const topUnits=spec.topKmh/3;
-    if(fwdIn&&engineOn){ vehicleState.speed+=spec.accel*0.85*dt*(1-clamp(vehicleState.speed/topUnits,0,1)*0.75); }
-    else if(backIn&&engineOn){ if(vehicleState.speed>0.5){ vehicleState.speed-=spec.brake*1.4*dt; if(lastSpeed-vehicleState.speed>9&&elapsed-lastHarshCheck>1.2){ stats.harshBrakes++; lastHarshCheck=elapsed; } }
-      else vehicleState.speed-=spec.accel*0.9*dt*(1-clamp(Math.abs(vehicleState.speed)/(topUnits*0.35),0,1)); }
-    else { // drag / engine braking
-      const drag=hand?26:2.2+(surf==='gravel'?3:0);
-      if(vehicleState.speed>0) vehicleState.speed=Math.max(0,vehicleState.speed-drag*dt*(hand?1:Math.abs(vehicleState.speed)*0.06+0.4));
-      else vehicleState.speed=Math.min(0,vehicleState.speed+drag*dt*0.5);
+    const manual=S.settings.controls==='manual';
+    const clutchIn=manual&&(keyDown('ShiftLeft','ShiftRight')||padInput.clutch);
+    if(manual){
+      if(vehicleState.gear===undefined) vehicleState.gear=0;
+      const gear=vehicleState.gear;
+      const gearF=gear===-1?0.75:gear===0?0:([1.15,0.95,0.78,0.62,0.5][gear-1]||0.45);
+      const gearTop=gear===-1?topUnits*0.30:gear===0?0:topUnits*([0.26,0.42,0.60,0.78,0.95][gear-1]||0.95);
+      if(fwdIn&&engineOn&&!clutchIn&&gear>0) vehicleState.speed+=spec.accel*0.85*dt*gearF*(1-clamp(vehicleState.speed/Math.max(1,gearTop),0,1)*0.8);
+      if(fwdIn&&engineOn&&!clutchIn&&gear===-1) vehicleState.speed-=spec.accel*0.5*dt*(1-clamp(Math.abs(vehicleState.speed)/(topUnits*0.3),0,1)*0.8);
+      if(backIn){ const before=vehicleState.speed; vehicleState.speed-=Math.sign(vehicleState.speed||1)*Math.min(Math.abs(vehicleState.speed),spec.brake*1.35*dt);
+        if(before-vehicleState.speed>9&&elapsed-lastHarshCheck>1.2){ stats.harshBrakes++; lastHarshCheck=elapsed; } }
+      const dragS=hand?26:(clutchIn?1.4:2.6+(gear!==0?1.5:0)+(surf==='gravel'?3:0));
+      if(vehicleState.speed!==0){ const dd=Math.min(Math.abs(vehicleState.speed),dragS*dt*(hand?1:Math.abs(vehicleState.speed)*0.05+0.35)); vehicleState.speed-=Math.sign(vehicleState.speed)*dd; }
+      if(hand&&Math.abs(vehicleState.speed)>4){ vehicleState.speed*=(1-dt*1.6*sp.grip); }
+      vehicleState.speed=clamp(vehicleState.speed,-topUnits*0.38,topUnits);
+      // stall: lugging a high gear, or dumping the clutch at low speed without throttle
+      const stallSpeed=gear>=2?gear*1.9:0.1;
+      if(engineOn&&!clutchIn&&gear!==0&&Math.abs(vehicleState.speed)<stallSpeed&&!(gear===1&&fwdIn&&Math.abs(vehicleState.speed)<4)){
+        ignition=false; vehicleState.speed*=0.5; toast('Engine stalled — clutch in (Shift), restart (I), select 1st.'); audio.beep(70,0.45,'sawtooth',0.2); }
+      vehicleState.rpm=clamp((clutchIn?0.35:0.15)+Math.abs(vehicleState.speed)/Math.max(1,gearTop)*0.6+(fwdIn?0.15:0),0,1);
+    } else {
+      if(fwdIn&&engineOn){ vehicleState.speed+=spec.accel*0.85*dt*(1-clamp(vehicleState.speed/topUnits,0,1)*0.75); }
+      else if(backIn&&engineOn){ if(vehicleState.speed>0.5){ vehicleState.speed-=spec.brake*1.4*dt; if(lastSpeed-vehicleState.speed>9&&elapsed-lastHarshCheck>1.2){ stats.harshBrakes++; lastHarshCheck=elapsed; } }
+        else vehicleState.speed-=spec.accel*0.9*dt*(1-clamp(Math.abs(vehicleState.speed)/(topUnits*0.35),0,1)); }
+      else { // drag / engine braking
+        const drag=hand?26:2.2+(surf==='gravel'?3:0);
+        if(vehicleState.speed>0) vehicleState.speed=Math.max(0,vehicleState.speed-drag*dt*(hand?1:Math.abs(vehicleState.speed)*0.06+0.4));
+        else vehicleState.speed=Math.min(0,vehicleState.speed+drag*dt*0.5);
+      }
+      if(hand&&Math.abs(vehicleState.speed)>4){ vehicleState.speed*= (1-dt*1.6*sp.grip); }
+      vehicleState.speed=clamp(vehicleState.speed,-topUnits*0.38,topUnits);
     }
-    if(hand&&Math.abs(vehicleState.speed)>4){ vehicleState.speed*= (1-dt*1.6*sp.grip); }
-    vehicleState.speed=clamp(vehicleState.speed,-topUnits*0.38,topUnits);
-    // steering
-    const steerTarget=(leftIn?1:0)+(rightIn?-1:0);
+    // steering: keys + analog wheel/stick + optional tilt
+    let steerIn=(leftIn?1:0)-(rightIn?1:0);
+    if(Math.abs(padInput.steer||0)>0.06) steerIn=-padInput.steer;
+    if(S.settings.controls==='tilt') steerIn=clamp(steerIn+tiltSteer*1.6,-1,1);
+    const steerTarget=clamp(steerIn,-1,1);
     vehicleState.steering+= (steerTarget-vehicleState.steering)*Math.min(1,dt*7);
     const speedFactor=clamp(Math.abs(vehicleState.speed)/14,0,1);
     vehicleState.heading += vehicleState.steering * dt * (vehicleState.speed>=0?1:-1) * (1.9/(1+Math.abs(vehicleState.speed)*0.045)) * speedFactor * sp.grip * (hand?1.35:1);
@@ -1471,7 +1510,7 @@ function pollGamepad(){
     const ax=gp.axes[0]||0, ay=gp.axes[1]||0;
     padInput.left=ax<-0.25||!!gp.buttons[14]?.pressed; padInput.right=ax>0.25||!!gp.buttons[15]?.pressed;
     padInput.up=ay<-0.4||(gp.buttons[7]?.value||0)>0.15; padInput.down=ay>0.4||(gp.buttons[6]?.value||0)>0.15;
-    padInput.hand=!!gp.buttons[1]?.pressed;
+    padInput.hand=!!gp.buttons[1]?.pressed; padInput.steer=clamp(ax,-1,1); padInput.clutch=!!gp.buttons[4]?.pressed;
     const edge=(i)=>gp.buttons[i]?.pressed&&!padPrev[i];
     if(edge(0)) toggleEnterExit();
     if(edge(2)&&inVehicle) interact();
@@ -1659,19 +1698,27 @@ function weatherLabel(){ const m={sunny:'Sunny',cloudy:'Cloudy',rain:'Rain',fog:
 
 // ---------- Camera ----------
 function updateCamera(dt){
+  if(cabin) cabin.visible=inVehicle&&camMode===2;
   const focus=inVehicle?playerVehicle.position:onFootPerson.position;
   const hAt=worldData?.heightAt;
   const spd=inVehicle?Math.abs(vehicleState.speed):0, rough=(vehicleState.surface==='gravel'||vehicleState.surface==='offroad')?1:0;
   const headBob=(k)=>Math.sin(elapsed*(7.5+spd*0.55))*Math.min(1,spd/12)*0.01*k+Math.sin(elapsed*31)*rough*Math.min(1,spd/10)*0.005*k;
-  if(inVehicle&&camMode===1){ // bonnet
-    tmpV.set(0,1.85,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
+  // never let the exterior dash/wheel clutter first-person views
+  const fp=camMode===1||camMode===2;
+  if(playerVehicle?.userData?.dash) playerVehicle.userData.dash.visible=!fp;
+  if(playerVehicle?.userData?.steeringWheel) playerVehicle.userData.steeringWheel.visible=camMode!==2;
+  if(inVehicle&&camMode===1){ // bonnet: just above the bonnet, ahead of the windscreen (was buried in the roof)
+    const spc=VEHICLES[S.vehicle];
+    tmpV.set(0,Math.min(spc.h*0.6,1.42),-spc.len*0.34); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
     camera.position.y+=headBob(1.4);
-    tmpV.set(0,1.4,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=66+clamp((Math.abs(vehicleState.speed)*3-85)*0.05,0,5); camera.updateProjectionMatrix(); return;
+    tmpV.set(0,0.95,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=66+clamp((Math.abs(vehicleState.speed)*3-85)*0.05,0,5); camera.updateProjectionMatrix(); return;
   }
-  if(inVehicle&&camMode===2){ // dashboard interior (right-hand drive, SA spec)
-    tmpV.set(VEHICLES[S.vehicle].wid*0.23,1.62,-VEHICLES[S.vehicle].len*0.22); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
-    camera.position.y+=headBob(1.8); camera.position.x+=Math.sin(elapsed*(3.2+spd*0.25))*Math.min(1,spd/14)*0.006;
-    tmpV.set(VEHICLES[S.vehicle].wid*0.23,1.35,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=68; camera.updateProjectionMatrix(); return;
+  if(inVehicle&&camMode===2){ // full cabin interior, right-hand drive (SA spec)
+    ensureCabin(); cabin.visible=true;
+    const eye=cabin.userData.eye;
+    tmpV.set(eye.x,eye.y,eye.z); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
+    camera.position.y+=headBob(1.8); camera.position.x+=Math.sin(elapsed*(3.2+spd*0.25))*Math.min(1,spd/14)*0.005;
+    tmpV.set(eye.x,eye.y-0.14,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=72; camera.updateProjectionMatrix(); return;
   }
   camera.fov=62+(inVehicle?clamp((Math.abs(vehicleState.speed)*3-85)*0.055,0,4.5):0); camera.updateProjectionMatrix();
   if(camMode===3){ // God view: elevated orbit rig around the player (pan via drag-orbit, zoom via wheel)
@@ -1683,10 +1730,14 @@ function updateCamera(dt){
     camera.position.x=expDamp(camera.position.x,cx,5,dt); camera.position.y=expDamp(camera.position.y,cy,5,dt); camera.position.z=expDamp(camera.position.z,cz,5,dt);
     camera.lookAt(focus.x,focus.y+1,focus.z); return;
   }
-  const baseYaw=inVehicle?vehicleState.heading+camOrbit.yaw:vehicleState.heading+Math.PI+camOrbit.yaw;
+  // Spring-arm chase: the follow direction eases toward the car's heading instead of snapping to it,
+  // so turning at speed swings the view smoothly instead of whipping the car around the screen.
+  const followTgt=inVehicle?vehicleState.heading:vehicleState.heading+Math.PI;
+  camOrbit.followYaw=camOrbit.followYaw===undefined?followTgt:dampAngle(camOrbit.followYaw,followTgt,inVehicle?3.4:2.6,dt);
+  const viewYaw=camOrbit.followYaw+camOrbit.yaw;
   const dist=camOrbit.dist+(inVehicle?clamp(Math.abs(vehicleState.speed)*0.045,0,3.2):0);
-  const cx=focus.x+Math.sin(baseYaw)*Math.cos(camOrbit.pitch)*dist;
-  const cz=focus.z+Math.cos(baseYaw)*Math.cos(camOrbit.pitch)*dist;
+  const cx=focus.x+Math.sin(viewYaw)*Math.cos(camOrbit.pitch)*dist;
+  const cz=focus.z+Math.cos(viewYaw)*Math.cos(camOrbit.pitch)*dist;
   let cy=focus.y+Math.sin(camOrbit.pitch)*dist+1.2;
   // Terrain-aware clamp: never dive under hills
   if(hAt) cy=Math.max(cy,hAt(cx,cz)+1.7);
@@ -1694,15 +1745,78 @@ function updateCamera(dt){
   camera.position.x=expDamp(camera.position.x,cx,5.5,dt);
   camera.position.y=expDamp(camera.position.y,Math.max(1.6,cy),6,dt);
   camera.position.z=expDamp(camera.position.z,cz,5.5,dt);
-  // Look-ahead down the road + into turns, so the camera leads where you're going
-  const h=vehicleState.heading, fwdX=-Math.sin(h), fwdZ=-Math.cos(h);
-  const look=inVehicle?clamp(spd*0.5,0,16):0;
-  const leftX=-Math.cos(h), leftZ=Math.sin(h);
-  const turn=inVehicle?vehicleState.steering*clamp(spd*0.7,0,9):0;
-  let lx=focus.x+fwdX*look+leftX*turn, ly=focus.y+1.6, lz=focus.z+fwdZ*look+leftZ*turn;
+  // Look ahead along the *smoothed* view direction (not the steering input), so the framing is stable
+  const h=camOrbit.followYaw, fwdX=-Math.sin(h), fwdZ=-Math.cos(h);
+  const look=inVehicle?clamp(spd*0.45,0,14):0;
+  let lx=focus.x+fwdX*look, ly=focus.y+1.6, lz=focus.z+fwdZ*look;
   // Dynamic focus framing: blend look target toward a locked inspector entity (double-click canvas to clear)
   if(focusTarget&&focusTarget.position){ const fp=focusTarget.position; lx+=(fp.x-lx)*0.35; ly+=((fp.y+1)-ly)*0.35; lz+=(fp.z-lz)*0.35; }
   camera.lookAt(lx,ly,lz);
+}
+
+// ---------- Player cabin (first-person interior) ----------
+function ensureCabin(){
+  if(!playerVehicle) return;
+  if(cabin&&cabinFor===S.vehicle) return;
+  if(cabin){ playerVehicle.remove(cabin); cabin=null; }
+  cabin=buildCabinInterior(THREE,VEHICLES[S.vehicle]); cabinFor=S.vehicle; cabin.visible=false; playerVehicle.add(cabin);
+  if(!mirrorRT) mirrorRT=new THREE.WebGLRenderTarget(256,128);
+  if(!mirrorCam) mirrorCam=new THREE.PerspectiveCamera(58,2,0.1,500);
+  if(doorMesh){ playerVehicle.remove(doorMesh); doorMesh=null; }
+  const spec=VEHICLES[S.vehicle]; doorMesh=new THREE.Group();
+  const paintMat=new THREE.MeshStandardMaterial({color:(S.colorFor===S.vehicle?S.vehicleColor:spec.color),roughness:0.45,metalness:0.15});
+  const dp=new THREE.Mesh(new THREE.BoxGeometry(0.06,1.15,1.3),paintMat); dp.position.y=0.62; doorMesh.add(dp);
+  const dg=new THREE.Mesh(new THREE.BoxGeometry(0.02,0.48,1.0),new THREE.MeshStandardMaterial({color:0x0b141c,roughness:0.15,metalness:0.5,transparent:true,opacity:0.8})); dg.position.set(0.035,1.0,0); doorMesh.add(dg);
+  const hd=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.05,0.2),new THREE.MeshStandardMaterial({color:0x111827,roughness:0.5,metalness:0.5})); hd.position.set(-0.03,0.95,0.4); doorMesh.add(hd);
+  doorMesh.position.set(-spec.wid/2-0.02,0,-spec.len*0.02);
+  doorMesh.userData.closedZ=-spec.len*0.02;
+  playerVehicle.add(doorMesh);
+}
+function updateCabin(dt){
+  if(!cabin||!cabin.visible) return;
+  const u=cabin.userData;
+  const kmh=Math.abs(vehicleState.speed)*3;
+  u.needles.speed.rotation.z=Math.PI*0.75-clamp(kmh/180,0,1)*Math.PI*1.5;
+  u.needles.rpm.rotation.z=Math.PI*0.75-clamp(vehicleState.rpm||0,0,1)*Math.PI*1.5;
+  u.needles.fuel.rotation.z=Math.PI*0.85-clamp(S.fuel/100,0,1)*Math.PI*0.7;
+  u.wheel.rotation.z=-vehicleState.steering*1.8;
+  const blink=Math.floor(elapsed*1.5)%2===0, ind=vehicleState.indicator||0;
+  u.indMats[0].opacity=ind<0&&blink?1:0.1;
+  u.indMats[1].opacity=ind>0&&blink?1:0.1;
+  // GPS: arrow to the active destination, speed and surface
+  if(elapsed-gpsAt>0.25){ gpsAt=elapsed; const {ctx,tex}=u.gps; const w=256,h=128;
+    ctx.fillStyle='#0a1712'; ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle='rgba(52,211,153,0.18)'; ctx.lineWidth=1;
+    for(let i=0;i<w;i+=22){ ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,h); ctx.stroke(); }
+    for(let j=0;j<h;j+=22){ ctx.beginPath(); ctx.moveTo(0,j); ctx.lineTo(w,j); ctx.stroke(); }
+    let destId=null; if(shift){ destId=shift.passengers.find(q=>q.state==='onboard')?.destId||shift.origin.id; } else destId=gpsDestId||customDest;
+    const dp=destId?PLACES[destId]:null; let bearing=0;
+    if(dp){ const dx=dp.x-playerVehicle.position.x, dz=dp.z-playerVehicle.position.z; bearing=Math.atan2(dx,-dz)-vehicleState.heading; }
+    ctx.save(); ctx.translate(w/2,74); ctx.rotate(bearing);
+    ctx.fillStyle='#22c55e'; ctx.beginPath(); ctx.moveTo(0,-20); ctx.lineTo(13,14); ctx.lineTo(0,7); ctx.lineTo(-13,14); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.fillStyle='#d1fae5'; ctx.font='bold 15px Arial'; ctx.textAlign='left'; ctx.fillText(dp?dp.name:'No destination',10,22);
+    ctx.fillStyle='#9ca3af'; ctx.font='12px Arial'; ctx.fillText(Math.round(kmh)+' km/h • '+(vehicleState.surface||'asphalt'),10,42);
+    tex.needsUpdate=true; }
+}
+function updateMirror(){
+  if(!mirrorRT||!mirrorCam||!cabin||!cabin.visible||!renderer) return;
+  if((mirrorFrame++%4)!==0) return;
+  playerVehicle.updateMatrixWorld(true);
+  const wp=new THREE.Vector3(); cabin.userData.mirror.getWorldPosition(wp);
+  const back=vehicleState.heading+Math.PI;
+  mirrorCam.position.set(wp.x+Math.sin(back)*0.05, wp.y+0.02, wp.z+Math.cos(back)*0.05);
+  mirrorCam.lookAt(wp.x+Math.sin(back)*20, wp.y-1.4, wp.z+Math.cos(back)*20);
+  const prevRT=renderer.getRenderTarget(); const shAuto=renderer.shadowMap.autoUpdate;
+  cabin.visible=false; renderer.shadowMap.autoUpdate=false;
+  renderer.setRenderTarget(mirrorRT); renderer.render(scene,mirrorCam); renderer.setRenderTarget(prevRT);
+  renderer.shadowMap.autoUpdate=shAuto; cabin.visible=true;
+  const mat=cabin.userData.mirrorMat;
+  if(!mat.map){ mat.map=mirrorRT.texture; mat.color.setHex(0xffffff); mat.needsUpdate=true; }
+}
+function updateDoor(dt){
+  const auto=(shift&&shift.passengers.some(p=>p.state==='boarding'))||leavingPax.length>0;
+  doorOpen=expDamp(doorOpen,Math.max(doorManual,auto?1:0),5,dt);
+  if(doorMesh) doorMesh.position.z=doorMesh.userData.closedZ+doorOpen*1.35;
 }
 // ---------- Minimaps ----------
 function worldToMap(x,z,w,h){ const mx=(x+1250)/2900*w; const my=(z+1500)/3400*h; return [mx,my]; } // OSM-fitted extent
@@ -1778,7 +1892,8 @@ function updateHUD(){
   const c=careerForXp(S.xp); $('hudRep').textContent=Math.round(S.reputation); $('hudLevel').textContent=c.title;
   const kmh=Math.round(Math.abs(vehicleState.speed)*3);
   $('speedVal').textContent=inVehicle?kmh:0;
-  let gear='P'; if(inVehicle){ if(vehicleState.speed<-0.5) gear='R'; else if(Math.abs(vehicleState.speed)<0.5) gear=keyDown('KeyW')?'1':'N'; else gear=String(clamp(1+Math.floor(kmh/38),1,5)); }
+  let gear='P'; if(inVehicle){ if(S.settings.controls==='manual'){ const g=vehicleState.gear||0; gear=(g===-1?'R':g===0?'N':String(g))+((keyDown('ShiftLeft','ShiftRight')||padInput.clutch)?' C':''); }
+    else if(vehicleState.speed<-0.5) gear='R'; else if(Math.abs(vehicleState.speed)<0.5) gear=keyDown('KeyW')?'1':'N'; else gear=String(clamp(1+Math.floor(kmh/38),1,5)); }
   $('gearVal').textContent=gear;
   $('fuelBar').style.width=S.fuel+'%'; $('fuelBar').style.background=S.fuel<18?'#ef4444':'#f97316';
   $('fuelVal').textContent=Math.round(S.fuel)+'%';
@@ -1896,6 +2011,7 @@ function loop(now){
   updateDust(dt);
   try{ updateEnvironment(dtSim); }catch(err){ console.error('environment',err); }
   updateCamera(dt);
+  updateCabin(dt); updateMirror(); updateDoor(dtSim);
   if(shakeAmp>0.004&&!reducedMotion){ camera.position.x+=(Math.random()-0.5)*shakeAmp; camera.position.y+=(Math.random()-0.5)*shakeAmp*0.7; shakeAmp*=Math.pow(0.0015,dt); }
   hudTimer-=dt; if(hudTimer<=0){ hudTimer=0.12; updateHUD(); drawMinimap($('minimap'),false); updatePrompt(); }
   objTimer-=dt; if(objTimer<=0){ objTimer=0.4; updateObjective(); updateBeacon(); refreshInspector(); }
@@ -1957,7 +2073,7 @@ function updateHoverTooltip(){
 // ---------- Wiring ----------
 function syncSettingsUI(){
   $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||110; $('trafficVal').textContent=S.settings.traffic||110;
-  $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0);
+  $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto';
   $('radioSelect').value=S.settings.radio||'off';
 }
 async function startPlaying(continueGame=false){
@@ -2003,7 +2119,7 @@ function wireUI(){
     if(S.wallet<8000){ pulseMoney(true); toast(`Sound system costs R8,000 — you have ${fmtR(S.wallet)}.`); return; }
     S.wallet-=8000; S.soundSystem=true; audio.soundBoost=true; if(audio.master) audio.master.gain.value=0.85; audio.cash(); syncCustomiseUI(); saveGame(true); toast('Sound system installed — radio thumps through the rank.'); };
   $('btnSaveSettings').onclick=()=>{
-    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera;
+    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.controls=$('setControls').value;
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
     weather.mode=S.settings.weather; if(weather.mode!=='auto') weather.current=weather.mode;
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }
@@ -2029,4 +2145,4 @@ function wireUI(){
 wireUI(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); renderLog();
 requestAnimationFrame(loop);
 // expose for automated tests / debugging
-window.__mageza={rev:'traffic5',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic}) };
+window.__mageza={rev:'cabin1',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic}) };
