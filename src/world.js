@@ -446,7 +446,7 @@ export function buildWorld(THREE, scene){
     const ballastMat=new THREE.MeshStandardMaterial({map:gravelTex,color:0xcfc8ba,roughness:1,side:THREE.DoubleSide}); // strip winding faces down: double-side or the bed is invisible from above
     const steelMat=new THREE.MeshStandardMaterial({color:0xd9dde1,roughness:0.24,metalness:0.95,envMapIntensity:1.25,side:THREE.DoubleSide});
     const sleeperMat=new THREE.MeshStandardMaterial({color:0x3d332a,roughness:1});
-    const sleeperXf=[]; const gantryXf=[];
+    const sleeperXf=[]; const gantryXf=[]; const builtStationPts=[]; // station furniture dedupe: converging lines share one set of platforms
     worldBits.railLines=[];
     const railPtsAll=[];
     // Trains get their OWN corridor: push alignment points that fall near a place centre
@@ -523,6 +523,9 @@ export function buildWorld(THREE, scene){
       for(const [sName,sx,sz] of line.stations){
         let bi=0,bd=1e18; rows.forEach((r,ri)=>{ const dd=Math.hypot(r.x-sx,r.z-sz); if(dd<bd){bd=dd;bi=ri;} });
         const r=rows[bi]; const yaw=Math.atan2(r.tx,r.tz);
+        const dupStation=builtStationPts.some(([bx,bz])=>Math.hypot(bx-sx,bz-sz)<11);
+        if(!dupStation) builtStationPts.push([sx,sz]);
+        if(!dupStation){
         const platMat=new THREE.MeshStandardMaterial({color:0x9aa0a4,roughness:0.9});
         const shelterMat=new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4});
         for(const side of [1,-1]){ // side platforms for BOTH tracks (left-hand running: each direction has its own platform face)
@@ -545,7 +548,7 @@ export function buildWorld(THREE, scene){
           ? new THREE.Mesh(new THREE.BoxGeometry(3.6,0.7,0.1),[shelterMat,shelterMat,shelterMat,shelterMat,new THREE.MeshBasicMaterial({map:signTex}),new THREE.MeshBasicMaterial({map:signTex})])
           : new THREE.Mesh(new THREE.PlaneGeometry(3.6,0.7),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));
         { const px2=r.x+r.nx*6.2, pz2=r.z+r.nz*6.2;
-          board.position.set(px2,r.y+2.0,pz2); board.rotation.y=yaw+Math.PI/2; scene.add(board); }
+          board.position.set(px2,r.y+2.0,pz2); board.rotation.y=yaw+Math.PI/2; scene.add(board); } }
         stationObjs.push({name:sName,x:sx,z:sz,s:len*bi/nS});
       }
       if(line.type!=='shosholoza'){ // overhead equipment: contact wires over both tracks + portal gantries (pantographs reach y≈5.15)
