@@ -465,14 +465,41 @@ export function buildWorld(THREE, scene){
       worldBits.colliders.push({circle:true,x:px,z:pz,r:1.3}); }
     worldBits.bridge=riverC;
   }
+  let railDistC=()=>99; // assigned by the rail block below: distance to nearest rail point
   // --- Railways: ballast beds, rails, sleepers, stations (geometry; trains live in main.js) ---
   { const ballastMat=new THREE.MeshStandardMaterial({color:0x4a4238,roughness:1});
     const steelMat=new THREE.MeshStandardMaterial({color:0xb9bdc2,roughness:0.32,metalness:0.9,envMapIntensity:0.9});
     const sleeperMat=new THREE.MeshStandardMaterial({color:0x3d332a,roughness:1});
     const sleeperXf=[];
     worldBits.railLines=[];
+    const railPtsAll=[];
+    // Trains get their OWN corridor: push alignment points that fall near a place centre
+    // away from that place's taxi rank (rank sits at place+14,+16), so tracks never
+    // pierce rank canopies, queues or rank buildings.
+    const adjPt=pt=>{ let [x,z]=pt;
+      for(const pl of Object.values(PLACES)){ const rx=pl.x+14, rz=pl.z+16; const dx=x-rx, dz=z-rz, d=Math.hypot(dx,dz);
+        if(d<38){ if(d<0.01){ x=rx-27; z=rz-30; } else { x=rx+dx/d*38; z=rz+dz/d*38; } } }
+      return [x,z]; };
     for(const line of RAIL_LINES){
-      const curve=new THREE.CatmullRomCurve3(line.pts.map(q=>new THREE.Vector3(q[0],0,q[1])),false,'catmullrom',0.15);
+      let curve=new THREE.CatmullRomCurve3(line.pts.map(q=>adjPt(q)).map(q=>new THREE.Vector3(q[0],0,q[1])),false,'catmullrom',0.15);
+      { // chords between adjusted control points can still cut past a rank: push sampled points radially out to 40u from every rank, then rebuild the curve through them
+        const rankPts=Object.values(PLACES).map(pl=>[pl.x+14,pl.z+16]);
+        const rawPts=curve.getSpacedPoints(Math.max(24,Math.ceil(curve.getLength()/8)));
+        // One consistent push side per rank (from the closest-approach sample's tangent):
+        // per-sample tangents flip at bends and zig-zag the track back through the rank.
+        const rankPush=rankPts.map(([rx,rz])=>{
+          let bi=0,bd=1e18; rawPts.forEach((pt,i)=>{ const d=Math.hypot(pt.x-rx,pt.z-rz); if(d<bd){bd=d;bi=i;} });
+          const pa=rawPts[Math.max(0,bi-1)], pb=rawPts[Math.min(rawPts.length-1,bi+1)];
+          let tx=pb.x-pa.x, tz=pb.z-pa.z; const tl=Math.hypot(tx,tz)||1; tx/=tl; tz/=tl;
+          const px=-tz, pz=tx, sd0=(rx-rawPts[bi].x)*px+(rz-rawPts[bi].z)*pz;
+          return {rx,rz,px,pz,side:sd0>=0?-1:1}; });
+        const pushed=rawPts.map(pt=>{ let {x,z}=pt;
+          for(const {rx,rz,px,pz,side} of rankPush){ if(Math.hypot(x-rx,z-rz)>64) continue;
+            const u=(x-rx)*px+(z-rz)*pz, need=40-u*side;
+            if(need>0){ x+=px*side*need; z+=pz*side*need; } }
+          return new THREE.Vector3(x,0,z); });
+        const dec=[pushed[0]]; for(let i=3;i<pushed.length-1;i+=3) dec.push(pushed[i]); dec.push(pushed[pushed.length-1]);
+        curve=new THREE.CatmullRomCurve3(dec,false,'catmullrom',0.15); }
       const len=curve.getLength();
       const nS=Math.max(8,Math.ceil(len/6));
       const sp=curve.getSpacedPoints(nS);
@@ -480,6 +507,7 @@ export function buildWorld(THREE, scene){
       for(let i=0;i<=nS;i++){ const p0=sp[Math.max(0,i-1)],p1=sp[Math.min(nS,i+1)];
         let dx=p1.x-p0.x,dz=p1.z-p0.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
         rows.push({x:sp[i].x,z:sp[i].z,nx:-dz,nz:dx,tx:dx,tz:dz,y:heightAt(sp[i].x,sp[i].z)}); }
+      for(const r of rows) railPtsAll.push([r.x,r.z]);
       const stripGeo=(cols,yOff,mat)=>{
         const pp=[],ii=[];
         for(const r of rows) for(const c of cols) pp.push(r.x+r.nx*c, r.y+yOff, r.z+r.nz*c);
@@ -518,6 +546,12 @@ export function buildWorld(THREE, scene){
       }
       worldBits.railLines.push({def:line,curve,len,stations:stationObjs});
     }
+    { const railGrid=new Map();
+      for(const [px,pz] of railPtsAll){ const k=Math.floor(px/20)+','+Math.floor(pz/20); if(!railGrid.has(k)) railGrid.set(k,[]); railGrid.get(k).push([px,pz]); }
+      railDistC=(x,z)=>{ let best=99; const cx=Math.floor(x/20), cz=Math.floor(z/20);
+        for(let gx=cx-1;gx<=cx+1;gx++) for(let gz=cz-1;gz<=cz+1;gz++){ const arr=railGrid.get(gx+','+gz); if(!arr) continue;
+          for(const [px,pz] of arr){ const d=Math.hypot(px-x,pz-z); if(d<best) best=d; } }
+        return best; }; }
     if(sleeperXf.length){ const slGeo=new THREE.BoxGeometry(2.3,0.09,0.55);
       const slMesh=new THREE.InstancedMesh(slGeo,sleeperMat,sleeperXf.length);
       const dum=new THREE.Object3D();
@@ -535,7 +569,7 @@ export function buildWorld(THREE, scene){
     const items=[]; let guard=0;
     while(items.length<count && guard<count*30){ guard++;
       const it=placer(); if(!it) continue;
-      let ok=true; const need=Math.max(it.clear||22, Math.max(it.w||6,it.d||6)/2+13); if(roadDistC(it.x,it.z)<need) ok=false;
+      let ok=true; const need=Math.max(it.clear||22, Math.max(it.w||6,it.d||6)/2+13); if(roadDistC(it.x,it.z)<need) ok=false; if(ok&&railDistC(it.x,it.z)<16+Math.max(it.w||6,it.d||6)/2) ok=false; // rail reserve stays clear (edge-aware)
       // Buildings must not straddle steep slopes (no buried/floating corners on hillsides)
       if(ok&&it.w&&heightAt){ const cs=Math.cos(it.rot||0),sn=Math.sin(it.rot||0); let mn=1e9,mx=-1e9;
         for(const [lx,lz] of [[-it.w/2,-it.d/2],[it.w/2,-it.d/2],[it.w/2,it.d/2],[-it.w/2,it.d/2]]){
@@ -620,7 +654,7 @@ export function buildWorld(THREE, scene){
   { const shacks=[];
     for(const b of lowB){ if(b.district!=='township'||shacks.length>=220) continue; if(rnd()>0.42) continue;
       const fx=Math.sin(b.rot),fz=Math.cos(b.rot); const bx=b.x-fx*(b.d/2+3.2), bz=b.z-fz*(b.d/2+3.2);
-      if(roadDistC(bx,bz)<11) continue;
+      if(roadDistC(bx,bz)<11||railDistC(bx,bz)<10) continue;
       let mn=Infinity,mx=-Infinity; const cs2=Math.cos(b.rot),sn2=Math.sin(b.rot);
       for(const [lx,lz] of [[-2,-2],[2,-2],[2,2],[-2,2]]){ const hh=heightAt(bx+lx*cs2+lz*sn2,bz-lx*sn2+lz*cs2); if(hh<mn)mn=hh; if(hh>mx)mx=hh; }
       if(mx-mn>2.2) continue;
@@ -794,7 +828,7 @@ export function buildWorld(THREE, scene){
       let rd=1e9; for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(A&&B) rd=Math.min(rd,distToSegment(x,z,A,B)); }
       let cd=1e9; for(const b of buildings) cd=Math.min(cd,Math.hypot(b.x-x,b.z-z)-Math.max(b.w,b.d)*0.72);
       for(const q of worldBits.pois||[]) cd=Math.min(cd,Math.hypot(q.x-x,q.z-z)-q.w*0.6);
-      if(rd>=minD&&cd>=cityR) return {x,z};
+      if(rd>=minD&&cd>=cityR&&railDistC(x,z)>=22) return {x,z};
       const score=Math.min(rd-minD,cd-cityR);
       if(score>bestScore){ bestScore=score; best={x,z}; } }
     return best||{x:cx+34,z:cz+24};
