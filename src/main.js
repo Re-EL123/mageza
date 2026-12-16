@@ -955,35 +955,53 @@ function spawnTrains(){
 function updateTrains(dt){
   for(const tr of trains){
     if(tr.speedCur===undefined) tr.speedCur=tr.plan.speed;
-    // Speed control: brake for the next stop ahead, dwell, accelerate away (no instant stops/starts)
+    const spacing=20.6, nCars=tr.cars.length;
+    const extent=(nCars-1)*spacing/2+9.7; // centre-to-nose distance of the consist
+    const minS=Math.min(tr.len/2,extent+1), maxS=Math.max(tr.len/2,tr.len-extent-1);
+    tr.s=Math.max(minS,Math.min(maxS,tr.s));
+    const clampS=v=>Math.max(minS,Math.min(maxS,v));
+    // --- speed control: trains accelerate/brake gently, dwell at stations, reverse at termini (bodies NEVER spin) ---
     let target=tr.plan.speed;
     if(tr.dwell>0){ target=0; tr.dwell-=dt;
-      if(tr.dwell<=0&&tr._flipFrom!==undefined){ tr.dir=-tr._flipFrom; tr._flipFrom=undefined; } }
+      if(tr.dwell<=0&&tr._pendingFlip){ tr.dir=-tr.dir; tr._pendingFlip=false; } }
     else {
-      let stopS=tr.dir>0?tr.len:0;
-      for(const st of tr.stations){ if(tr.dir>0&&st.s>tr.s+0.1&&st.s<stopS) stopS=st.s; if(tr.dir<0&&st.s<tr.s-0.1&&st.s>stopS) stopS=st.s; }
-      const distStop=Math.abs(stopS-tr.s);
-      if(distStop<70) target=Math.min(target,Math.max(0,distStop*0.45));
-      if(distStop<0.8&&tr.speedCur<1.2){ const atTerminus=(stopS===0||stopS===tr.len); tr.dwell=atTerminus?7:2.5; if(atTerminus) tr._flipFrom=tr.dir; } }
-    const accel=target>tr.speedCur?5:9;
-    tr.speedCur+=Math.max(-accel*dt,Math.min(accel*dt,target-tr.speedCur));
-    if(tr.dwell<=0) tr.s=Math.max(0,Math.min(tr.len,tr.s+tr.dir*tr.speedCur*dt));
-    // Terminus flip animation: lateral crossover + heading swing spread over the dwell (reads as shunting/cab swap)
-    let effDir=tr.dir, flipSm=0;
-    if(tr._flipFrom!==undefined){ const pp=Math.max(0,Math.min(1,1-(tr.dwell||0)/7)); flipSm=pp*pp*(3-2*pp); effDir=tr._flipFrom*(1-flipSm)+(-tr._flipFrom)*flipSm; }
+      // next stop ahead: station centre targets (clamped so the whole consist fits), terminus as fallback
+      let nextT=tr.dir>0?maxS:minS, nextIsStation=false;
+      for(const st of tr.stations){ const ct=clampS(st.s);
+        if(tr.dir>0&&ct>tr.s+0.5&&ct<nextT){ nextT=ct; nextIsStation=true; }
+        if(tr.dir<0&&ct<tr.s-0.5&&ct>nextT){ nextT=ct; nextIsStation=true; } }
+      const distStop=Math.abs(nextT-tr.s);
+      // braking curve v = sqrt(2*a*d): long smooth approaches like a real driver, no late slam
+      if(distStop<280) target=Math.min(target,Math.sqrt(2*1.7*Math.max(0,distStop-0.5)));
+      if(distStop<1.4&&tr.speedCur<1.6){ tr.s=nextT; tr.speedCur=0;
+        const atTerminus=!nextIsStation||nextT<=minS+0.01||nextT>=maxS-0.01;
+        tr.dwell=atTerminus?6:(tr.plan.type==='shosholoza'?5:3);
+        if(atTerminus) tr._pendingFlip=true; } }
+    const accelUp=1.5, accelDn=2.8;
+    tr.speedCur+=Math.max(-accelDn*dt,Math.min(accelUp*dt,target-tr.speedCur));
+    if(tr.dwell<=0){ tr.s=Math.max(minS,Math.min(maxS,tr.s+tr.dir*tr.speedCur*dt)); }
+    // --- place cars: fixed physical order (car 0 toward +s), orientation from the bogie chord, left-hand track ---
+    // Crossover zones: after departing a terminus the train traverses the points to its correct left track over ~80u
+    const ss=t=>{ t=Math.max(0,Math.min(1,t)); return t*t*(3-2*t); };
+    const sideAt=s=>{ let side=tr.dir;
+      if(tr.dir>0&&s<80) side=-1+2*ss(s/80);
+      else if(tr.dir<0&&s>tr.len-80) side=1-2*ss((tr.len-s)/80);
+      return side; };
+    const offPoint=s=>{ const u=Math.max(0,Math.min(1,s/tr.len)); const pt=tr.curve.getPointAt(u), tan=tr.curve.getTangentAt(u);
+      const lo=1.7*sideAt(s); return {x:pt.x+tan.z*lo, z:pt.z-tan.x*lo}; };
     tr.cars.forEach((car,i)=>{
-      const baseDir=tr._flipFrom!==undefined?tr._flipFrom:tr.dir;
-      const sc=Math.max(0,Math.min(tr.len,tr.s-baseDir*i*20.6));
-      const u=sc/tr.len; const pt=tr.curve.getPointAt(u), tan=tr.curve.getTangentAt(u);
-      let baseY=worldData.heightAt?worldData.heightAt(pt.x,pt.z):0;
-      if(tr.rowsY&&tr.rowsY.length>1){ const f=Math.max(0,Math.min(tr.rowsY.length-1,sc/tr.rowStep)); const i0=Math.floor(f); baseY=tr.rowsY[i0]+(tr.rowsY[Math.min(tr.rowsY.length-1,i0+1)]-tr.rowsY[i0])*(f-i0); }
-      const lo=1.7*effDir, lx2=tan.z*lo, lz2=-tan.x*lo; // left-hand running: offset to the left of travel
-      car.position.set(pt.x+lx2,baseY+0.38,pt.z+lz2); // bogie axles (local bottom 0.54) sit on the rail head (profile+0.92)
-      const hOf=d=>Math.atan2(-tan.x*d,-tan.z*d);
-      car.rotation.y=tr._flipFrom!==undefined?hOf(tr._flipFrom)+normAngle(hOf(-tr._flipFrom)-hOf(tr._flipFrom))*flipSm:hOf(tr.dir);
-      car.x=pt.x+lx2; car.z=pt.z+lz2; car.vx=tan.x*effDir*tr.speedCur; car.vz=tan.z*effDir*tr.speedCur; car.heading=car.rotation.y; });
-    const lp=tr.cars[0].position;
-    tr.root.visible=Math.hypot(lp.x-playerVehicle.position.x,lp.z-playerVehicle.position.z)<850; }
+      const carOff=((nCars-1)/2-i)*spacing; // car 0 toward +s (direction of the loco/nose), fixed for life
+      const sCen=Math.max(0,Math.min(tr.len,tr.s+carOff));
+      const pA=offPoint(Math.max(0,sCen-6.5)), pB=offPoint(Math.min(tr.len,sCen+6.5)); // bogie points: rigid car chords curves
+      let baseY=worldData.heightAt?worldData.heightAt((pA.x+pB.x)/2,(pA.z+pB.z)/2):0;
+      if(tr.rowsY&&tr.rowsY.length>1){ const f=Math.max(0,Math.min(tr.rowsY.length-1,sCen/tr.rowStep)); const i0=Math.floor(f); baseY=tr.rowsY[i0]+(tr.rowsY[Math.min(tr.rowsY.length-1,i0+1)]-tr.rowsY[i0])*(f-i0); }
+      let fx=pB.x-pA.x, fz=pB.z-pA.z; const fl=Math.hypot(fx,fz)||1; fx/=fl; fz/=fl;
+      const mx=(pA.x+pB.x)/2, mz=(pA.z+pB.z)/2;
+      car.position.set(mx,baseY+0.38,mz); // wheel bottoms (local 0.54) sit on the rail head (profile+0.92)
+      car.rotation.y=Math.atan2(-fx,-fz); // fixed along-track heading in BOTH travel directions - reversing is not spinning
+      car.x=mx; car.z=mz; car.vx=fx*tr.dir*tr.speedCur; car.vz=fz*tr.dir*tr.speedCur; car.heading=car.rotation.y; });
+    const mid=tr.cars[Math.floor(tr.cars.length/2)].position;
+    tr.root.visible=Math.hypot(mid.x-playerVehicle.position.x,mid.z-playerVehicle.position.z)<850; }
 }
 
 function syncTrafficDensity(){

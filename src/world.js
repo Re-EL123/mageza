@@ -438,10 +438,15 @@ export function buildWorld(THREE, scene){
   }
   let railDistC=()=>99; // assigned by the rail block below: distance to nearest rail point
   // --- Railways: ballast beds, rails, sleepers, stations (geometry; trains live in main.js) ---
-  { const ballastMat=new THREE.MeshStandardMaterial({color:0x55483a,roughness:1,side:THREE.DoubleSide}); // strip winding faces down: double-side or the bed is invisible from above
-    const steelMat=new THREE.MeshStandardMaterial({color:0xb9bdc2,roughness:0.32,metalness:0.9,envMapIntensity:0.9,side:THREE.DoubleSide});
+  { let _gs=1234567; const trnd=()=>{ _gs=(_gs*16807)%2147483647; return (_gs&0xffff)/0xffff; }; // local RNG: must not shift world scatter sequence
+    const gravelTex=canvasTexture(256,256,(g,w,h)=>{ g.fillStyle='#7b7264'; g.fillRect(0,0,w,h);
+      for(let i=0;i<5200;i++){ g.fillStyle=['#8a8175','#665d50','#9a9284','#574f45','#a39a8b'][i%5]; g.globalAlpha=0.75; g.fillRect(trnd()*w,trnd()*h,1+trnd()*3,1+trnd()*2); }
+      g.globalAlpha=0.22; g.fillStyle='#4c453c'; for(let i=0;i<10;i++) g.fillRect(trnd()*w,trnd()*h,14+trnd()*40,8+trnd()*20); g.globalAlpha=1; });
+    gravelTex.wrapS=gravelTex.wrapT=THREE.RepeatWrapping; gravelTex.anisotropy=8;
+    const ballastMat=new THREE.MeshStandardMaterial({map:gravelTex,color:0xcfc8ba,roughness:1,side:THREE.DoubleSide}); // strip winding faces down: double-side or the bed is invisible from above
+    const steelMat=new THREE.MeshStandardMaterial({color:0xd9dde1,roughness:0.24,metalness:0.95,envMapIntensity:1.25,side:THREE.DoubleSide});
     const sleeperMat=new THREE.MeshStandardMaterial({color:0x3d332a,roughness:1});
-    const sleeperXf=[];
+    const sleeperXf=[]; const gantryXf=[];
     worldBits.railLines=[];
     const railPtsAll=[];
     // Trains get their OWN corridor: push alignment points that fall near a place centre
@@ -491,10 +496,10 @@ export function buildWorld(THREE, scene){
         line._crossings=crossings; }
       for(const r of rows) railPtsAll.push([r.x,r.z]);
       const stripGeo=(cols,yOff,mat)=>{
-        const pp=[],ii=[];
-        for(const r of rows) cols.forEach((c,ci)=>pp.push(r.x+r.nx*c, r.y+(Array.isArray(yOff)?yOff[ci]:yOff), r.z+r.nz*c));
+        const pp=[],ii=[],uu=[];
+        rows.forEach((r,i)=>cols.forEach((c,ci)=>{ pp.push(r.x+r.nx*c, r.y+(Array.isArray(yOff)?yOff[ci]:yOff), r.z+r.nz*c); uu.push(ci/Math.max(1,cols.length-1), i*(len/nS)/3); }));
         for(let i=0;i<rows.length-1;i++) for(let ci=0;ci<cols.length-1;ci++){ const a=i*cols.length+ci,b=a+cols.length; ii.push(a,b,a+1,b,b+1,a+1); }
-        const g2=new THREE.BufferGeometry(); g2.setAttribute('position',new THREE.Float32BufferAttribute(pp,3)); g2.setIndex(ii); g2.computeVertexNormals();
+        const g2=new THREE.BufferGeometry(); g2.setAttribute('position',new THREE.Float32BufferAttribute(pp,3)); g2.setAttribute('uv',new THREE.Float32BufferAttribute(uu,2)); g2.setIndex(ii); g2.computeVertexNormals();
         const m=new THREE.Mesh(g2,mat); m.receiveShadow=true; m.frustumCulled=false; scene.add(m); return m; };
       const bw=line.type==='gautrain'?6.0:6.8; // double track: two lines at +/-1.7 (SA railways run left)
       stripGeo([-bw/2,bw/2],0.75,ballastMat); // raised embankment bed: coarse terrain mesh (46u grid) can poke through a flush strip
@@ -511,33 +516,44 @@ export function buildWorld(THREE, scene){
             worldBits.colliders.push({circle:true,x:pr.x,z:pr.z,r:1.1}); } } }
       { // twin rails: two separate strips (inner pair bridge would slab across the gauge)
         for(const rc of [[-2.55,-2.35],[-1.85,-1.65],[1.65,1.85],[2.35,2.55]]) stripGeo(rc,0.92,steelMat); } // rails for both tracks
-      for(let d=0;d<len;d+=2.4){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
+      for(let d=0;d<len;d+=1.3){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
         { const rIdx=Math.max(0,Math.min(rows.length-1,Math.round(d/(len/nS)))); const yawS=Math.atan2(tan.x,tan.z);
           for(const so of [-1.7,1.7]) sleeperXf.push({x:pt.x-tan.z*so,z:pt.z+tan.x*so,yaw:yawS,y:rows[rIdx].y+0.86}); } }
       const stationObjs=[];
       for(const [sName,sx,sz] of line.stations){
         let bi=0,bd=1e18; rows.forEach((r,ri)=>{ const dd=Math.hypot(r.x-sx,r.z-sz); if(dd<bd){bd=dd;bi=ri;} });
         const r=rows[bi]; const yaw=Math.atan2(r.tx,r.tz);
-        const px2=r.x+r.nx*5.0, pz2=r.z+r.nz*5.0, py2=r.y; // platform clear of the outer track (centre 1.7 + train halfwidth)
         const platMat=new THREE.MeshStandardMaterial({color:0x9aa0a4,roughness:0.9});
-        const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat);
-        plat.position.set(px2,py2+0.85,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
-        worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:8,rot:yaw});
         const shelterMat=new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4});
-        const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,9),shelterMat);
-        roof.position.set(px2+r.nx*0.4,py2+2.6,pz2+r.nz*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
-        for(const dz2 of [-4,4]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat);
-          const ox=Math.sin(yaw), oz=Math.cos(yaw);
-          post.position.set(px2+r.nx*0.4+ox*dz2,py2+1.3,pz2+r.nz*0.4+oz*dz2); scene.add(post); }
+        for(const side of [1,-1]){ // side platforms for BOTH tracks (left-hand running: each direction has its own platform face)
+          const px2=r.x+r.nx*side*5.0, pz2=r.z+r.nz*side*5.0, py2=r.y; // platform clear of the outer track (centre 1.7 + train halfwidth)
+          for(const segOff of [-30,0,30]){ // platform follows the track curve in segments (a single 90u slab would swing into the track on bends)
+            const sri=Math.max(0,Math.min(rows.length-1,bi+Math.round(segOff/(len/nS)))); const sr=rows[sri]; const syaw=Math.atan2(sr.tx,sr.tz);
+            const px3=sr.x+sr.nx*side*5.0, pz3=sr.z+sr.nz*side*5.0;
+            const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,31),platMat);
+            plat.position.set(px3,sr.y+0.85,pz3); plat.rotation.y=syaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
+            worldBits.colliders.push({x:px3,z:pz3,hw:1.6,hd:15.5,rot:syaw}); }
+          const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat);
+          roof.position.set(px2+r.nx*side*0.4,py2+2.6,pz2+r.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
+          for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat);
+            const ox=Math.sin(yaw), oz=Math.cos(yaw);
+            post.position.set(px2+r.nx*side*0.4+ox*dz2,py2+1.3,pz2+r.nz*side*0.4+oz*dz2); scene.add(post); } }
         const signTex=canvasTexture(512,96,(g,w,h)=>{ g.fillStyle='#0b3d66'; g.beginPath(); g.roundRect(2,2,w-4,h-4,14); g.fill();
           g.strokeStyle='rgba(255,255,255,0.9)'; g.lineWidth=5; g.stroke();
           g.fillStyle='#fff'; g.font='900 44px Arial'; g.textAlign='center'; g.fillText(sName.toUpperCase(),w/2,62); });
         const board=line.type==='shosholoza'
           ? new THREE.Mesh(new THREE.BoxGeometry(3.6,0.7,0.1),[shelterMat,shelterMat,shelterMat,shelterMat,new THREE.MeshBasicMaterial({map:signTex}),new THREE.MeshBasicMaterial({map:signTex})])
           : new THREE.Mesh(new THREE.PlaneGeometry(3.6,0.7),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));
-        board.position.set(px2+r.nx*1.2,py2+2.0,pz2+r.nz*1.2); board.rotation.y=yaw+Math.PI/2; scene.add(board);
+        { const px2=r.x+r.nx*6.2, pz2=r.z+r.nz*6.2;
+          board.position.set(px2,r.y+2.0,pz2); board.rotation.y=yaw+Math.PI/2; scene.add(board); }
         stationObjs.push({name:sName,x:sx,z:sz,s:len*bi/nS});
       }
+      if(line.type!=='shosholoza'){ // overhead equipment: contact wires over both tracks + portal gantries (pantographs reach y≈5.15)
+        const wireMat=new THREE.MeshStandardMaterial({color:0x2b2f33,roughness:0.5,metalness:0.7,side:THREE.DoubleSide});
+        for(const rc of [[-1.78,-1.62],[1.62,1.78]]) stripGeo(rc,5.15,wireMat);
+        for(let d=24;d<len;d+=48){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
+          const rIdx=Math.max(0,Math.min(rows.length-1,Math.round(d/(len/nS))));
+          gantryXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:rows[rIdx].y}); } }
       worldBits.railLines.push({def:line,curve,len,stations:stationObjs,rows,rowsY:rows.map(r=>r.y),rowStep:len/nS});
     }
     { // A station for every town: nearest track point on any line, platform on the town's side.
@@ -552,12 +568,15 @@ export function buildWorld(THREE, scene){
         const {rl,row,ri}=best; const yaw=Math.atan2(row.tx,row.tz);
         const side=((pl.x-row.x)*row.nx+(pl.z-row.z)*row.nz)>=0?1:-1;
         const px2=row.x+row.nx*side*5.0, pz2=row.z+row.nz*side*5.0;
-        const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat2);
+        const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2);
         plat.position.set(px2,row.y+0.85,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
-        worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:8,rot:yaw});
-        const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,9),shelterMat2);
+        worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:22,rot:yaw});
+        const plat2=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2); // opposite face for the other direction's left track
+        plat2.position.set(row.x-row.nx*side*5.0,row.y+0.85,row.z-row.nz*side*5.0); plat2.rotation.y=yaw; plat2.castShadow=true; plat2.receiveShadow=true; scene.add(plat2);
+        worldBits.colliders.push({x:row.x-row.nx*side*5.0,z:row.z-row.nz*side*5.0,hw:1.6,hd:22,rot:yaw});
+        const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat2);
         roof.position.set(px2+row.nx*side*0.4,row.y+2.6,pz2+row.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
-        for(const dz2 of [-4,4]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat2);
+        for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat2);
           const ox=Math.sin(yaw), oz=Math.cos(yaw);
           post.position.set(px2+row.nx*side*0.4+ox*dz2,row.y+1.3,pz2+row.nz*side*0.4+oz*dz2); scene.add(post); }
         const sName=pl.name.replace(' CBD','')+' Station';
@@ -581,6 +600,16 @@ export function buildWorld(THREE, scene){
       const dum=new THREE.Object3D();
       sleeperXf.forEach((s2,i)=>{ dum.position.set(s2.x,s2.y,s2.z); dum.rotation.set(0,s2.yaw,0); dum.scale.set(1,1,1); dum.updateMatrix(); slMesh.setMatrixAt(i,dum.matrix); });
       slMesh.receiveShadow=true; scene.add(slMesh); }
+    if(gantryXf.length){ const postGeo=new THREE.BoxGeometry(0.24,5.2,0.24); postGeo.translate(0,2.6,0);
+      const beamGeo=new THREE.BoxGeometry(9.0,0.3,0.3);
+      const postMat=new THREE.MeshStandardMaterial({color:0x5b6670,roughness:0.5,metalness:0.6});
+      const posts=new THREE.InstancedMesh(postGeo,postMat,gantryXf.length*2);
+      const beams=new THREE.InstancedMesh(beamGeo,postMat,gantryXf.length);
+      const dumG=new THREE.Object3D();
+      gantryXf.forEach((g2,i)=>{ const ox=Math.cos(g2.yaw), oz=-Math.sin(g2.yaw); // lateral unit vector of travel
+        [-4.2,4.2].forEach((off,k)=>{ dumG.position.set(g2.x+ox*off,g2.y+0.7,g2.z+oz*off); dumG.rotation.set(0,g2.yaw,0); dumG.scale.set(1,1,1); dumG.updateMatrix(); posts.setMatrixAt(i*2+k,dumG.matrix); });
+        dumG.position.set(g2.x,g2.y+5.8,g2.z); dumG.rotation.set(0,g2.yaw,0); dumG.scale.set(1,1,1); dumG.updateMatrix(); beams.setMatrixAt(i,dumG.matrix); });
+      posts.castShadow=true; beams.castShadow=true; scene.add(posts,beams); }
   }
   // --- Buildings: instanced, district-aware, kept off roads ---
   const colliders=worldBits.colliders;

@@ -393,25 +393,39 @@ export function buildTrainMesh(THREE,type,carCount=4){
     body.castShadow=true; car.add(body);
     const stripeMat=new THREE.MeshStandardMaterial({color:liv.stripe,roughness:0.42,metalness:0.2});
     for(const s of [-1,1]){
-      const seal=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.95,16.8),darkMat); seal.position.set(s*1.42,2.9,0.3); car.add(seal);
-      const win=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.82,16.2),glassMat); win.position.set(s*1.46,2.9,0.3); car.add(win);
       const stripe=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.34,18.4),stripeMat); stripe.position.set(s*1.45,2.0,0); car.add(stripe);
       if(type==='shosholoza'&&!loco){ const st2=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.14,18.4),new THREE.MeshStandardMaterial({color:0xd97706,roughness:0.5})); st2.position.set(s*1.45,1.72,0); car.add(st2); }
-      for(const dz of [-6.2,6.2]){
-        const seam=new THREE.Mesh(new THREE.BoxGeometry(0.04,2.1,0.07),darkMat); seam.position.set(s*1.45,2.4,dz); car.add(seam);
-        const dw=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.8,0.9),glassMat); dw.position.set(s*1.46,2.9,dz); car.add(dw); } }
+      if(loco){ // diesel loco: cab side windows only (a full window band would float above the long hood)
+        const cabW=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.72,1.7),glassMat); cabW.position.set(s*1.42,3.45,-0.4); car.add(cabW);
+        const cabW2=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.66,1.2),glassMat); cabW2.position.set(s*1.42,3.45,1.35); car.add(cabW2);
+      } else {
+        const seal=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.95,16.8),darkMat); seal.position.set(s*1.42,2.9,0.3); car.add(seal);
+        const win=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.82,16.2),glassMat); win.position.set(s*1.46,2.9,0.3); car.add(win);
+        for(let wz=-7.6;wz<=7.61;wz+=3.05){ const pil=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.84,0.2),bodyMat); pil.position.set(s*1.47,2.9,wz+0.3); car.add(pil); } // body-coloured pillars: separate windows, no slab band
+        for(const dz of [-6.2,6.2]){
+          const seam=new THREE.Mesh(new THREE.BoxGeometry(0.04,2.1,0.07),darkMat); seam.position.set(s*1.45,2.4,dz); car.add(seam);
+          const dw=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.8,0.9),glassMat); dw.position.set(s*1.46,2.9,dz); car.add(dw); } } }
+    { const roofPanel=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.1,17),new THREE.MeshStandardMaterial({color:0x8f979e,roughness:0.6,metalness:0.3})); roofPanel.position.set(0,3.72,0); car.add(roofPanel);
+      const skirtU=new THREE.Mesh(new THREE.BoxGeometry(2.5,0.55,18.4),darkMat); skirtU.position.set(0,1.3,0); car.add(skirtU);
+      if(!isFront){ const bellows=new THREE.Mesh(new THREE.BoxGeometry(1.95,1.75,0.7),darkMat); bellows.position.set(0,2.35,-9.7); car.add(bellows); } }
     const acBox=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.28,5),darkMat); acBox.position.set(0,3.72,-2+idx*2); car.add(acBox);
-    if(type!=='shosholoza'&&idx%2===0){ // pantograph
-      for(const s of [-1,1]){ const arm=new THREE.Mesh(new THREE.BoxGeometry(0.07,1.15,0.07),darkMat); arm.position.set(s*0.45,3.95,3.5); arm.rotation.z=s*0.62; car.add(arm); }
-      const strip=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.06,0.24),darkMat); strip.position.set(0,4.38,3.5); car.add(strip); }
+    if(type!=='shosholoza'&&idx%2===0){ // diamond pantograph folding along the track, strip touching the contact wire (group y+0.38 + strip 4.78 ≈ wire 5.15)
+      for(const sx of [-0.45,0.45]) for(const sz2 of [-1,1]){ const arm=new THREE.Mesh(new THREE.BoxGeometry(0.06,1.35,0.06),darkMat); arm.position.set(sx,4.22,3.5+sz2*0.27); arm.rotation.x=sz2*0.42; car.add(arm); }
+      const elbow=new THREE.Mesh(new THREE.BoxGeometry(1.0,0.08,0.1),darkMat); elbow.position.set(0,4.3,3.5); car.add(elbow);
+      const strip=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.06,0.26),darkMat); strip.position.set(0,4.78,3.5); car.add(strip); }
     if(loco){ for(const dz of [-5.5,-4.2]){ const stack=new THREE.Mesh(new THREE.CylinderGeometry(0.14,0.18,0.5,8),darkMat); stack.position.set(0,3.0,dz); car.add(stack); }
       const tank=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.8,5),darkMat); tank.position.set(0,0.55,0.5); car.add(tank); }
-    for(const bz of [-6.3,6.3]){ // bogies: frame + axle rolls
-      const bogie=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.5,3.2),darkMat); bogie.position.set(0,1.0,bz); car.add(bogie);
-      const axleGeo=new THREE.CylinderGeometry(0.34,0.34,2.0,10); axleGeo.rotateZ(Math.PI/2);
-      for(const wz of [-0.95,0.95]){ const axle=new THREE.Mesh(axleGeo,darkMat); axle.position.set(0,0.88,bz+wz); car.add(axle); } }
+    for(const bz of [-6.3,6.3]){ // bogies: bolster + sideframes + visible wheels seated on the rail head
+      const bogie=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.34,3.0),darkMat); bogie.position.set(0,1.22,bz); car.add(bogie);
+      for(const s of [-1,1]){ const sf=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.3,2.7),darkMat); sf.position.set(s*0.82,1.2,bz); car.add(sf); }
+      const wheelGeo=new THREE.CylinderGeometry(0.38,0.38,0.14,14); wheelGeo.rotateZ(Math.PI/2);
+      const hubGeo=new THREE.CylinderGeometry(0.13,0.13,0.2,8); hubGeo.rotateZ(Math.PI/2);
+      for(const wz of [-0.95,0.95]) for(const s of [-1,1]){
+        const wh=new THREE.Mesh(wheelGeo,darkMat); wh.position.set(s*0.72,0.92,bz+wz); car.add(wh);
+        const hb=new THREE.Mesh(hubGeo,stripeMat); hb.position.set(s*0.72,0.92,bz+wz); car.add(hb); } }
     if(isFront||emuRear){ // cab-end headlights (+ yellow warning panel on Metrorail): at each EMU nose
       const fz=isFront?-9.85:9.85;
+      const shield=new THREE.Mesh(new THREE.BoxGeometry(1.95,0.68,0.07),glassMat); shield.position.set(0,3.02,fz>0?8.95:-8.95); shield.rotation.x=fz>0?0.5:-0.5; car.add(shield);
       if(type==='metro'){ const yp=new THREE.Mesh(new THREE.BoxGeometry(2.2,1.15,0.08),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.5})); yp.position.set(0,2.15,fz+0.03); car.add(yp); }
       for(const s of [-1,1]){ const hl=new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.17,0.1,10),new THREE.MeshStandardMaterial({color:0xfff6d8,emissive:0xfff2c0,emissiveIntensity:2.2})); hl.rotation.x=Math.PI/2; hl.position.set(s*0.85,1.95,fz); car.add(hl); } }
     if(isRear&&type==='shosholoza'){ for(const s of [-1,1]){ const tl=new THREE.Mesh(new THREE.BoxGeometry(0.32,0.18,0.08),new THREE.MeshStandardMaterial({color:0xff2222,emissive:0xff0000,emissiveIntensity:1.6})); tl.position.set(s*0.85,2.0,9.78); car.add(tl); } }
