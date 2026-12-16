@@ -356,6 +356,69 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   g.traverse(o=>{ if(o.isMesh){ o.geometry.computeBoundingSphere(); o.castShadow=(o.geometry.boundingSphere?.radius||0)>0.22; } });
   return g;
 }
+// --- Trains: Gautrain EMU / PRASA Metrorail EMU / Shosholoza Meyl loco + coaches ---
+export function buildTrainMesh(THREE,type,carCount=4){
+  const root=new THREE.Group(); const cars=[];
+  const liv={ gautrain:{body:0xd3d8de,stripe:0x1d4ed8,rough:0.32,metal:0.35},
+              metro:{body:0xb9bfc6,stripe:0x2563eb,rough:0.5,metal:0.35},
+              shosholoza:{body:0xe6dcc4,stripe:0x14532d,rough:0.55,metal:0.15} }[type]||{body:0xd3d8de,stripe:0x2563eb,rough:0.4,metal:0.3};
+  const darkMat=new THREE.MeshStandardMaterial({color:0x1c2126,roughness:0.6,metalness:0.4});
+  const glassMat=new THREE.MeshPhysicalMaterial({color:0x0a141f,roughness:0.32,metalness:0,transparent:true,opacity:0.95,clearcoat:0.5,clearcoatRoughness:0.3,envMapIntensity:0.35,side:THREE.DoubleSide});
+  function profileGeo(kind){
+    const sh=new THREE.Shape();
+    if(kind==='loco'){ // long hood, raised cab, rear hood (diesel-electric)
+      sh.moveTo(-8.6,0.55); sh.lineTo(-8.8,1.9); sh.quadraticCurveTo(-8.7,2.25,-7.6,2.3); sh.lineTo(-3.4,2.35);
+      sh.lineTo(-2.6,3.32); sh.quadraticCurveTo(-2.4,3.48,-1.8,3.48); sh.lineTo(1.8,3.48); sh.quadraticCurveTo(2.3,3.46,2.5,3.05);
+      sh.lineTo(3.0,2.72); sh.lineTo(8.8,2.72); sh.quadraticCurveTo(9.4,2.68,9.4,1.9); sh.lineTo(9.4,0.7); sh.lineTo(-8.2,0.5); sh.closePath();
+    } else if(kind==='nose'){ // EMU power car with sloped cab nose
+      sh.moveTo(-9.5,0.55); sh.lineTo(-9.75,1.15); sh.quadraticCurveTo(-9.7,2.1,-8.4,2.65); sh.quadraticCurveTo(-7.6,2.95,-6.8,3.02);
+      sh.lineTo(9.3,3.02); sh.quadraticCurveTo(9.65,3.0,9.65,2.2); sh.lineTo(9.65,0.7); sh.lineTo(-9.2,0.5); sh.closePath();
+    } else { // coach / trailer car
+      sh.moveTo(-9.5,0.55); sh.lineTo(-9.65,2.88); sh.quadraticCurveTo(-9.65,3.08,-9.3,3.1); sh.lineTo(9.3,3.1);
+      sh.quadraticCurveTo(9.65,3.08,9.65,2.8); sh.lineTo(9.55,0.65); sh.lineTo(-9.2,0.5); sh.closePath();
+    }
+    const geo=new THREE.ExtrudeGeometry(sh,{depth:2.66,bevelEnabled:true,bevelThickness:0.07,bevelSize:0.07,bevelSegments:2,steps:1});
+    geo.rotateY(-Math.PI/2); geo.computeBoundingBox(); const c=new THREE.Vector3(); geo.boundingBox.getCenter(c); geo.translate(-c.x,0,0);
+    return geo;
+  }
+  const geos={nose:profileGeo('nose'),coach:profileGeo('coach'),loco:profileGeo('loco')};
+  function makeCar(idx,total){
+    const car=new THREE.Group();
+    const isFront=idx===0, isRear=idx===total-1;
+    const loco=type==='shosholoza'&&isFront;
+    const bodyMat=new THREE.MeshStandardMaterial({color:liv.body,roughness:liv.rough,metalness:liv.metal,envMapIntensity:0.8});
+    const body=new THREE.Mesh(loco?geos.loco:(isFront?geos.nose:geos.coach),bodyMat);
+    body.position.y=0.55; body.castShadow=true; car.add(body);
+    const stripeMat=new THREE.MeshStandardMaterial({color:liv.stripe,roughness:0.42,metalness:0.2});
+    for(const s of [-1,1]){
+      const seal=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.95,16.8),darkMat); seal.position.set(s*1.42,2.9,0.3); car.add(seal);
+      const win=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.82,16.2),glassMat); win.position.set(s*1.46,2.9,0.3); car.add(win);
+      const stripe=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.34,18.4),stripeMat); stripe.position.set(s*1.45,2.0,0); car.add(stripe);
+      if(type==='shosholoza'&&!loco){ const st2=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.14,18.4),new THREE.MeshStandardMaterial({color:0xd97706,roughness:0.5})); st2.position.set(s*1.45,1.72,0); car.add(st2); }
+      for(const dz of [-6.2,6.2]){
+        const seam=new THREE.Mesh(new THREE.BoxGeometry(0.04,2.1,0.07),darkMat); seam.position.set(s*1.45,2.4,dz); car.add(seam);
+        const dw=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.8,0.9),glassMat); dw.position.set(s*1.46,2.9,dz); car.add(dw); } }
+    const acBox=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.28,5),darkMat); acBox.position.set(0,3.72,-2+idx*2); car.add(acBox);
+    if(type!=='shosholoza'&&idx%2===0){ // pantograph
+      for(const s of [-1,1]){ const arm=new THREE.Mesh(new THREE.BoxGeometry(0.07,1.15,0.07),darkMat); arm.position.set(s*0.45,3.95,3.5); arm.rotation.z=s*0.62; car.add(arm); }
+      const strip=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.06,0.24),darkMat); strip.position.set(0,4.38,3.5); car.add(strip); }
+    if(loco){ for(const dz of [-5.5,-4.2]){ const stack=new THREE.Mesh(new THREE.CylinderGeometry(0.14,0.18,0.5,8),darkMat); stack.position.set(0,3.0,dz); car.add(stack); }
+      const tank=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.8,5),darkMat); tank.position.set(0,0.55,0.5); car.add(tank); }
+    for(const bz of [-6.3,6.3]){ // bogies: frame + axle rolls
+      const bogie=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.5,3.2),darkMat); bogie.position.set(0,1.0,bz); car.add(bogie);
+      const axleGeo=new THREE.CylinderGeometry(0.34,0.34,2.0,10); axleGeo.rotateZ(Math.PI/2);
+      for(const wz of [-0.95,0.95]){ const axle=new THREE.Mesh(axleGeo,darkMat); axle.position.set(0,0.88,bz+wz); car.add(axle); } }
+    if(isFront){ // headlights (+ yellow warning panel on Metrorail)
+      if(type==='metro'){ const yp=new THREE.Mesh(new THREE.BoxGeometry(2.2,1.15,0.08),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.5})); yp.position.set(0,2.15,-9.82); car.add(yp); }
+      for(const s of [-1,1]){ const hl=new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.17,0.1,10),new THREE.MeshStandardMaterial({color:0xfff6d8,emissive:0xfff2c0,emissiveIntensity:2.2})); hl.rotation.x=Math.PI/2; hl.position.set(s*0.85,1.95,-9.85); car.add(hl); } }
+    if(isRear){ for(const s of [-1,1]){ const tl=new THREE.Mesh(new THREE.BoxGeometry(0.32,0.18,0.08),new THREE.MeshStandardMaterial({color:0xff2222,emissive:0xff0000,emissiveIntensity:1.6})); tl.position.set(s*0.85,2.0,9.78); car.add(tl); } }
+    car.userData.len=19.4;
+    return car;
+  }
+  for(let i=0;i<carCount;i++){ const car=makeCar(i,carCount); root.add(car); cars.push(car); }
+  root.userData={cars,type};
+  return {group:root,cars};
+}
 export function groundHeightAt(x,z){
   return Math.sin(x*0.006)*Math.cos(z*0.005)*2.2 + Math.sin((x+z)*0.003)*1.4;
 }

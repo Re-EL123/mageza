@@ -24,6 +24,37 @@ export const PLACES = {
   pietermaritzburg:{id:'pietermaritzburg',name:'Pietermaritzburg',x:276,z:1356,district:'suburban'},
   richardsbay:{id:'richardsbay',name:'Richards Bay',x:1339,z:1087,district:'industrial'},
 };
+// Railways on the fitted geography: Gautrain, PRASA Metrorail, Shosholoza Meyl.
+// pts/stations in game coords; trains are spawned from these in main.js.
+export const RAIL_LINES = [
+  {id:'gautrain_main', name:'Gautrain — Johannesburg to Pretoria', type:'gautrain',
+   pts:[[-355,-24],[-290,-190],[-146,-417],[-30,-500],[79,-552],[280,-820],[565,-1229]],
+   stations:[['Park Station',-355,-24],['Rosebank',-290,-190],['Sandton',-146,-417],['Midrand',79,-552],['Centurion',280,-820],['Pretoria',565,-1229]]},
+  {id:'gautrain_airport', name:'Gautrain — Sandton to OR Tambo', type:'gautrain',
+   pts:[[-146,-417],[30,-360],[180,-300],[330,-240]],
+   stations:[['Sandton',-146,-417],['Rhodesfield',30,-360],['OR Tambo',330,-240]]},
+  {id:'metro_soweto', name:'Metrorail — Johannesburg to Soweto', type:'metro',
+   pts:[[-355,-24],[-430,-55],[-520,-85],[-623,-102],[-700,-112]],
+   stations:[['Park Station',-355,-24],['Crown',-430,-55],['Soweto',-623,-102]]},
+  {id:'metro_east', name:'Metrorail — East Rand line', type:'metro',
+   pts:[[-355,-24],[-290,40],[-240,95],[-196,152],[-48,168],[52,150],[210,140]],
+   stations:[['Park Station',-355,-24],['Denver',-290,40],['Germiston',-196,152],['Boksburg',-48,168],['Benoni',52,150],['Daveyton',210,140]]},
+  {id:'metro_tembisa', name:'Metrorail — Johannesburg to Pretoria', type:'metro',
+   pts:[[-355,-24],[-260,10],[-90,-80],[90,-187],[221,-437],[380,-760],[470,-980],[565,-1229]],
+   stations:[['Park Station',-355,-24],['Kaalfontein',-90,-80],['Tembisa',221,-437],['Olifantsfontein',380,-760],['Pretoria',565,-1229]]},
+  {id:'metro_randfontein', name:'Metrorail — Randfontein line', type:'metro',
+   pts:[[-355,-24],[-440,-160],[-527,-295],[-700,-325]],
+   stations:[['Park Station',-355,-24],['Roodepoort',-527,-295],['Randfontein',-700,-325]]},
+  {id:'metro_vereeniging', name:'Metrorail — Vereeniging line', type:'metro',
+   pts:[[-355,-24],[-345,180],[-320,420],[-292,652]],
+   stations:[['Park Station',-355,-24],['Lenasia',-345,180],['Vereeniging',-292,652]]},
+  {id:'shosholoza_durban', name:'Shosholoza Meyl — Johannesburg to Durban', type:'shosholoza',
+   pts:[[-355,-24],[-240,80],[-196,152],[120,320],[372,570],[400,900],[276,1356],[480,1460],[689,1524]],
+   stations:[['Johannesburg',-355,-24],['Germiston',-196,152],['Pietermaritzburg',276,1356],['Durban',689,1524]]},
+  {id:'shosholoza_kruger', name:'Shosholoza Meyl — Johannesburg to Komatiipoort', type:'shosholoza',
+   pts:[[-355,-24],[79,-552],[565,-1229],[900,-1050],[1250,-820],[1500,-620]],
+   stations:[['Johannesburg',-355,-24],['Midrand',79,-552],['Pretoria',565,-1229],['Komatiipoort',1500,-620]]},
+];
 export const ROUTES = [
   {id:'kat-germ',signLabel:'GERMISTON',signColor:'#facc15',gesture:{raise:2.9,wave:false},from:'katlehong',to:'germiston',name:'Katlehong → Germiston',farePerKm:9},
   {id:'germ-job',signLabel:'JOBURG',signColor:'#2563eb',gesture:{raise:2.6,wave:true},from:'germiston',to:'joburg',name:'Germiston → Johannesburg CBD',farePerKm:9},
@@ -299,71 +330,63 @@ export function buildWorld(THREE, scene){
     const w=roadWidthFor(em,type)*(1+(((hsh>>3)%17)-8)*0.01);
     const concrete=em.freeway&&(hsh%3===0);
     const cBase= type==='gravel'?cGravel: concrete?cConcrete: type==='highway'?cHighway:cAsphalt;
-    const pts=curves[ekey].pts;
-    // Step points along the spline, then smooth centreline heights (kills lumpiness on slopes)
-    const stepPts=[];
-    for(let si=0;si<pts.length-1;si++){ const P0=pts[si],P1=pts[si+1]; const segLen=Math.hypot(P1.x-P0.x,P1.z-P0.z)||1;
-      const steps=Math.max(1,Math.round(segLen/18));
-      for(let k2=0;k2<steps;k2++){ const tt=k2/steps; stepPts.push({x:P0.x+(P1.x-P0.x)*tt,z:P0.z+(P1.z-P0.z)*tt}); } }
-    stepPts.push({x:pts[pts.length-1].x,z:pts[pts.length-1].z});
-    const rawH=stepPts.map(q=>heightAt(q.x,q.z));
-    const smH=rawH.map((_,i)=>{ let s=0,wt=0; for(let k=-2;k<=2;k++){ const j=Math.max(0,Math.min(rawH.length-1,i+k)); const wgt=3-Math.abs(k); s+=rawH[j]*wgt; wt+=wgt; } return s/wt; });
-    let cum=0;
-    for(let si2=0;si2<stepPts.length-1;si2++){
-      const p0=stepPts[si2], p1=stepPts[si2+1];
-      const dx=p1.x-p0.x,dz=p1.z-p0.z,segLen=Math.hypot(dx,dz)||1,ux=dx/segLen,uz=dz/segLen,nx=-uz,nz=ux;
-      const y0=smH[si2]+0.09, y1=smH[si2+1]+0.09;
-      // Crowned cross-section: 4 verts across (edge, -0.18w, +0.18w, edge) with centre raised
-      const offs=[-w/2,-w*0.18,w*0.18,w/2], crown=[0,0.055,0.055,0], us=[0,0.32,0.68,1];
-      const baseVi=vi;
-      for(let ci=0;ci<4;ci++){
-        pos.push(p0.x+nx*offs[ci],y0+crown[ci],p0.z+nz*offs[ci]);
-        pos.push(p1.x+nx*offs[ci],y1+crown[ci],p1.z+nz*offs[ci]);
-        uv.push(us[ci],cum/14, us[ci],(cum+segLen)/14);
-        for(let k=0;k<2;k++) col.push(cBase.r,cBase.g,cBase.b);
-      }
-      for(let ci=0;ci<3;ci++){ const v0=baseVi+ci*2, v1=baseVi+ci*2+1, v2=baseVi+ci*2+2, v3=baseVi+ci*2+3;
-        idx.push(v0,v2,v1, v2,v3,v1); }
-      vi+=8;
-      // Skirt: edge thickness dropping 0.16 below the surface (both sides)
-      for(const sd of [-1,1]){ const eo=sd*w/2; const sv=vi;
-        pos.push(p0.x+nx*eo,y0,p0.z+nz*eo, p0.x+nx*eo,y0-0.16,p0.z+nz*eo, p1.x+nx*eo,y1,p1.z+nz*eo, p1.x+nx*eo,y1-0.16,p1.z+nz*eo);
-        uv.push(sd<0?0:1,cum/14, sd<0?0:1,cum/14, sd<0?0:1,(cum+segLen)/14, sd<0?0:1,(cum+segLen)/14);
-        for(let k=0;k<4;k++) col.push(cSkirt.r,cSkirt.g,cSkirt.b);
-        if(sd>0) idx.push(sv,sv+2,sv+1, sv+2,sv+3,sv+1); else idx.push(sv,sv+1,sv+2, sv+2,sv+1,sv+3);
-        vi+=4; }
-      // Shoulder: blended dirt/gravel strip falling to terrain height at the outer edge
-      for(const sd of [-1,1]){ const eo=sd*w/2, oo=sd*(w/2+1.7); const sv=vi;
-        const oy0=heightAt(p0.x+nx*oo,p0.z+nz*oo)+0.03, oy1=heightAt(p1.x+nx*oo,p1.z+nz*oo)+0.03;
-        pos.push(p0.x+nx*eo,y0,p0.z+nz*eo, p0.x+nx*oo,oy0,p0.z+nz*oo, p1.x+nx*eo,y1,p1.z+nz*eo, p1.x+nx*oo,oy1,p1.z+nz*oo);
-        uv.push(sd<0?0:1,cum/14, sd<0?0:1,cum/14, sd<0?0:1,(cum+segLen)/14, sd<0?0:1,(cum+segLen)/14);
-        for(let k=0;k<4;k++) col.push(cShoulder.r,cShoulder.g,cShoulder.b);
-        if(sd>0) idx.push(sv,sv+2,sv+1, sv+2,sv+3,sv+1); else idx.push(sv,sv+1,sv+2, sv+2,sv+1,sv+3);
-        vi+=4; }
-      // markings by route class
-      const strip=(off,hw,yy,colr)=>{ linePos.push(p0.x+nx*(off-hw),yy,p0.z+nz*(off-hw), p0.x+nx*(off+hw),yy,p0.z+nz*(off+hw), p1.x+nx*(off-hw),yy+(y1-y0),p1.z+nz*(off-hw), p1.x+nx*(off+hw),yy+(y1-y0),p1.z+nz*(off+hw));
-        for(let k=0;k<4;k++) lineCol.push(colr.r,colr.g,colr.b); lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; };
-      const dashOn=Math.floor(cum/22)%2===0;
-      if(em.freeway){
-        strip(0,1.2,y0+0.17,cMedian);
-        if(dashOn){ const mx=(p0.x+p1.x)/2,mz=(p0.z+p1.z)/2,ll=Math.min(9,segLen*0.45);
-          for(const sd of [-1,1]){ linePos.push(mx+nx*(sd*3.6-0.3),y0+0.16,mz+nz*(sd*3.6-0.3), mx+nx*(sd*3.6+0.3),y0+0.16,mz+nz*(sd*3.6+0.3), mx+ux*ll+nx*(sd*3.6-0.3),y0+0.16,mz+uz*ll+nz*(sd*3.6-0.3), mx+ux*ll+nx*(sd*3.6+0.3),y0+0.16,mz+uz*ll+nz*(sd*3.6+0.3));
-            for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b); lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; } }
-      } else if(cls.startsWith('R')){
-        strip(-0.32,0.11,y0+0.15,cYellow); strip(0.32,0.11,y0+0.15,cYellow);
-      } else if(type==='gravel'){
-        strip(-1.7,0.55,y0+0.13,cTrack); strip(1.7,0.55,y0+0.13,cTrack);
-      } else if(dashOn){ const mx=(p0.x+p1.x)/2,mz=(p0.z+p1.z)/2,lw=0.35,ll=Math.min(9,segLen*0.45);
-        linePos.push(mx+nx*lw,y0+0.16,mz+nz*lw, mx-nx*lw,y0+0.16,mz-nz*lw, mx+ux*ll+nx*lw,y0+0.16,mz+uz*ll+nz*lw, mx+ux*ll-nx*lw,y0+0.16,mz+uz*ll-nz*lw);
-        for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b);
-        lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; }
-      if(type!=='gravel'){ for(const sd of [-1,1]){ const eo=sd*(w/2-0.85);
-        linePos.push(p0.x+nx*(eo-0.17),y0+0.07,p0.z+nz*(eo-0.17), p0.x+nx*(eo+0.17),y0+0.07,p0.z+nz*(eo+0.17), p1.x+nx*(eo-0.17),y1+0.07,p1.z+nz*(eo-0.17), p1.x+nx*(eo+0.17),y1+0.07,p1.z+nz*(eo+0.17));
-        for(let k=0;k<4;k++) lineCol.push(cWhite.r,cWhite.g,cWhite.b);
-        lineIdx.push(li,li+1,li+2, li+1,li+3,li+2); li+=4; } }
-      cum+=segLen;
+    const cps=curves[ekey].pts;
+    // Continuous ribbon on a Catmull-Rom spline sampled every ~7u with SHARED vertices:
+    // smooth normals + aligned markings (the old per-step quads read as squares glued together).
+    const curve3=new THREE.CatmullRomCurve3(cps.map(q=>new THREE.Vector3(q.x,0,q.z)),false,'catmullrom',0.5);
+    const totalLen=curve3.getLength()||1;
+    const nSamp=Math.max(2,Math.ceil(totalLen/7));
+    const sp=curve3.getSpacedPoints(nSamp);
+    const SAMP=[];
+    for(let i=0;i<=nSamp;i++) SAMP.push({x:sp[i].x,z:sp[i].z,cum:totalLen*i/nSamp});
+    const rawH=SAMP.map(q=>heightAt(q.x,q.z));
+    const smH=rawH.map((_,i)=>{ let s=0,wt=0; for(let k=-4;k<=4;k++){ const j=Math.max(0,Math.min(rawH.length-1,i+k)); const wgt=5-Math.abs(k); s+=rawH[j]*wgt; wt+=wgt; } return s/wt; });
+    for(let i=0;i<SAMP.length;i++){ const p0=SAMP[Math.max(0,i-1)],p1=SAMP[Math.min(SAMP.length-1,i+1)];
+      let dx=p1.x-p0.x,dz=p1.z-p0.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+      const oo=w/2+1.7;
+      SAMP[i].nx=-dz; SAMP[i].nz=dx; SAMP[i].y=smH[i]+0.09;
+      SAMP[i].oyP=heightAt(SAMP[i].x+SAMP[i].nx*oo,SAMP[i].z+SAMP[i].nz*oo)+0.03;
+      SAMP[i].oyM=heightAt(SAMP[i].x-SAMP[i].nx*oo,SAMP[i].z-SAMP[i].nz*oo)+0.03; }
+    const crownAt=off=>{ const a=Math.min(1,Math.abs(off)/(w/2)); return a<=0.36?0.055:0.055*(1-(a-0.36)/0.64); };
+    const surfY=(i,off)=>SAMP[i].y+crownAt(off);
+    const emitStrip=(arrP,arrC,arrI,uvArr,cols,colr,yFn)=>{
+      const base=arrP.length/3;
+      for(let i=0;i<SAMP.length;i++) for(const c of cols){
+        arrP.push(SAMP[i].x+SAMP[i].nx*c.off, yFn(i,c), SAMP[i].z+SAMP[i].nz*c.off);
+        arrC.push(colr.r,colr.g,colr.b);
+        if(uvArr) uvArr.push(c.u??0, SAMP[i].cum/14); }
+      for(let i=0;i<SAMP.length-1;i++) for(let ci=0;ci<cols.length-1;ci++){
+        const a=base+i*cols.length+ci, b=a+cols.length;
+        arrI.push(a,b,a+1, b,b+1,a+1); } };
+    // crowned surface
+    emitStrip(pos,col,idx,uv,[{off:-w/2,u:0},{off:-w*0.18,u:0.32},{off:w*0.18,u:0.68},{off:w/2,u:1}],cBase,(i,c)=>surfY(i,c.off));
+    // skirts (edge thickness) + shoulders (blend to terrain)
+    for(const sd of [-1,1]){
+      emitStrip(pos,col,idx,uv,[{off:sd*w/2,u:sd<0?0:1,dy:0},{off:sd*w/2,u:sd<0?0:1,dy:-0.16}],cSkirt,(i,c)=>surfY(i,c.off)+c.dy);
+      emitStrip(pos,col,idx,uv,[{off:sd*w/2,u:sd<0?0:1},{off:sd*(w/2+1.7),u:sd<0?0:1,outer:true}],cShoulder,(i,c)=>c.outer?(sd>0?SAMP[i].oyP:SAMP[i].oyM):surfY(i,c.off)); }
+    // markings: continuous strips that follow the crown; dashes gated by arc length
+    const dashOn=c=>(c%16)<7;
+    const emitMark=(off,hw,colr,dashed,lift=0.03)=>{
+      const base=linePos.length/3;
+      for(let i=0;i<SAMP.length;i++) for(const oo2 of [off-hw,off+hw]){
+        linePos.push(SAMP[i].x+SAMP[i].nx*oo2, surfY(i,oo2)+lift, SAMP[i].z+SAMP[i].nz*oo2);
+        lineCol.push(colr.r,colr.g,colr.b); }
+      for(let i=0;i<SAMP.length-1;i++){
+        if(dashed&&!dashOn((SAMP[i].cum+SAMP[i+1].cum)/2)) continue;
+        const a=base+i*2; lineIdx.push(a,a+2,a+1, a+2,a+3,a+1); } };
+    if(em.freeway){
+      emitMark(0,1.2,cMedian,false);
+      emitMark(-3.6,0.3,cWhite,true); emitMark(3.6,0.3,cWhite,true);
+    } else if(cls.startsWith('R')){
+      emitMark(-0.32,0.11,cYellow,false); emitMark(0.32,0.11,cYellow,false);
+    } else if(type==='gravel'){
+      emitMark(-1.7,0.55,cTrack,false,0.02); emitMark(1.7,0.55,cTrack,false,0.02);
+    } else {
+      emitMark(0,0.35,cWhite,true);
     }
+    if(type!=='gravel'){ emitMark(-(w/2-0.85),0.17,cWhite,false,0.045); emitMark(w/2-0.85,0.17,cWhite,false,0.045); }
   }
+
   const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(col,3)); roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); roadGeo.setIndex(idx); roadGeo.computeVertexNormals();
   worldBits.roadMaterial=new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,bumpScale:0.35,vertexColors:true,roughness:0.95,side:THREE.DoubleSide});
   const roads=new THREE.Mesh(roadGeo,worldBits.roadMaterial); roads.receiveShadow=true; roads.frustumCulled=false; scene.add(roads);
@@ -374,7 +397,8 @@ export function buildWorld(THREE, scene){
   const dummyI=new THREE.Object3D();
   { const apronGeo=new THREE.CircleGeometry(1,20); apronGeo.rotateX(-Math.PI/2);
     const nodes=Object.values(graph);
-    const apronMesh=new THREE.InstancedMesh(apronGeo,new THREE.MeshStandardMaterial({color:0x33373c,roughness:0.96}),nodes.length);
+    { const auv=apronGeo.attributes.uv; for(let ui=0;ui<auv.count;ui++) auv.setXY(ui,auv.getX(ui)*2,auv.getY(ui)*2); }
+    const apronMesh=new THREE.InstancedMesh(apronGeo,new THREE.MeshStandardMaterial({map:asphaltTex,color:0x777d84,roughness:0.97}),nodes.length);
     nodes.forEach((n,i)=>{ let mx=7; for(const [a,b] of edges){ if(a!==n.id&&b!==n.id) continue; const ek=[a,b].sort().join('|'); mx=Math.max(mx,roadWidthFor(meta[ek]||{},surface[ek])/2+1.4); }
       dummyI.position.set(n.x,heightAt(n.x,n.z)+0.085,n.z); dummyI.scale.set(mx,1,mx); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); apronMesh.setMatrixAt(i,dummyI.matrix); });
     apronMesh.receiveShadow=true; scene.add(apronMesh); }
@@ -440,6 +464,65 @@ export function buildWorld(THREE, scene){
       pil.position.set(px,heightAt(px,pz)-1.4,pz); pil.castShadow=true; scene.add(pil);
       worldBits.colliders.push({circle:true,x:px,z:pz,r:1.3}); }
     worldBits.bridge=riverC;
+  }
+  // --- Railways: ballast beds, rails, sleepers, stations (geometry; trains live in main.js) ---
+  { const ballastMat=new THREE.MeshStandardMaterial({color:0x4a4238,roughness:1});
+    const steelMat=new THREE.MeshStandardMaterial({color:0xb9bdc2,roughness:0.32,metalness:0.9,envMapIntensity:0.9});
+    const sleeperMat=new THREE.MeshStandardMaterial({color:0x3d332a,roughness:1});
+    const sleeperXf=[];
+    worldBits.railLines=[];
+    for(const line of RAIL_LINES){
+      const curve=new THREE.CatmullRomCurve3(line.pts.map(q=>new THREE.Vector3(q[0],0,q[1])),false,'catmullrom',0.15);
+      const len=curve.getLength();
+      const nS=Math.max(8,Math.ceil(len/6));
+      const sp=curve.getSpacedPoints(nS);
+      const rows=[];
+      for(let i=0;i<=nS;i++){ const p0=sp[Math.max(0,i-1)],p1=sp[Math.min(nS,i+1)];
+        let dx=p1.x-p0.x,dz=p1.z-p0.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+        rows.push({x:sp[i].x,z:sp[i].z,nx:-dz,nz:dx,tx:dx,tz:dz,y:heightAt(sp[i].x,sp[i].z)}); }
+      const stripGeo=(cols,yOff,mat)=>{
+        const pp=[],ii=[];
+        for(const r of rows) for(const c of cols) pp.push(r.x+r.nx*c, r.y+yOff, r.z+r.nz*c);
+        for(let i=0;i<rows.length-1;i++) for(let ci=0;ci<cols.length-1;ci++){ const a=i*cols.length+ci,b=a+cols.length; ii.push(a,b,a+1,b,b+1,a+1); }
+        const g2=new THREE.BufferGeometry(); g2.setAttribute('position',new THREE.Float32BufferAttribute(pp,3)); g2.setIndex(ii); g2.computeVertexNormals();
+        const m=new THREE.Mesh(g2,mat); m.receiveShadow=true; m.frustumCulled=false; scene.add(m); return m; };
+      const bw=line.type==='gautrain'?4.4:5.2;
+      stripGeo([-bw/2,bw/2],0.07,ballastMat);
+      { // twin rails: two separate strips (inner pair bridge would slab across the gauge)
+        for(const rc of [[-0.83,-0.67],[0.67,0.83]]) stripGeo(rc,0.17,steelMat); }
+      for(let d=0;d<len;d+=2.4){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
+        sleeperXf.push({x:pt.x,z:pt.z,yaw:Math.atan2(tan.x,tan.z),y:heightAt(pt.x,pt.z)+0.1}); }
+      const stationObjs=[];
+      for(const [sName,sx,sz] of line.stations){
+        let bi=0,bd=1e18; rows.forEach((r,ri)=>{ const dd=Math.hypot(r.x-sx,r.z-sz); if(dd<bd){bd=dd;bi=ri;} });
+        const r=rows[bi]; const yaw=Math.atan2(r.tx,r.tz);
+        const px2=r.x+r.nx*3.4, pz2=r.z+r.nz*3.4, py2=r.y;
+        const platMat=new THREE.MeshStandardMaterial({color:0x9aa0a4,roughness:0.9});
+        const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,16),platMat);
+        plat.position.set(px2,py2+0.28,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
+        worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:8,rot:yaw});
+        const shelterMat=new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4});
+        const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,9),shelterMat);
+        roof.position.set(px2+r.nx*0.4,py2+2.6,pz2+r.nz*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
+        for(const dz2 of [-4,4]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat);
+          const ox=Math.sin(yaw), oz=Math.cos(yaw);
+          post.position.set(px2+r.nx*0.4+ox*dz2,py2+1.3,pz2+r.nz*0.4+oz*dz2); scene.add(post); }
+        const signTex=canvasTexture(512,96,(g,w,h)=>{ g.fillStyle='#0b3d66'; g.beginPath(); g.roundRect(2,2,w-4,h-4,14); g.fill();
+          g.strokeStyle='rgba(255,255,255,0.9)'; g.lineWidth=5; g.stroke();
+          g.fillStyle='#fff'; g.font='900 44px Arial'; g.textAlign='center'; g.fillText(sName.toUpperCase(),w/2,62); });
+        const board=line.type==='shosholoza'
+          ? new THREE.Mesh(new THREE.BoxGeometry(3.6,0.7,0.1),[shelterMat,shelterMat,shelterMat,shelterMat,new THREE.MeshBasicMaterial({map:signTex}),new THREE.MeshBasicMaterial({map:signTex})])
+          : new THREE.Mesh(new THREE.PlaneGeometry(3.6,0.7),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));
+        board.position.set(px2+r.nx*1.2,py2+2.0,pz2+r.nz*1.2); board.rotation.y=yaw+Math.PI/2; scene.add(board);
+        stationObjs.push({name:sName,x:sx,z:sz,s:len*bi/nS});
+      }
+      worldBits.railLines.push({def:line,curve,len,stations:stationObjs});
+    }
+    if(sleeperXf.length){ const slGeo=new THREE.BoxGeometry(2.3,0.09,0.55);
+      const slMesh=new THREE.InstancedMesh(slGeo,sleeperMat,sleeperXf.length);
+      const dum=new THREE.Object3D();
+      sleeperXf.forEach((s2,i)=>{ dum.position.set(s2.x,s2.y,s2.z); dum.rotation.set(0,s2.yaw,0); dum.scale.set(1,1,1); dum.updateMatrix(); slMesh.setMatrixAt(i,dum.matrix); });
+      slMesh.receiveShadow=true; scene.add(slMesh); }
   }
   // --- Buildings: instanced, district-aware, kept off roads ---
   const colliders=worldBits.colliders;
