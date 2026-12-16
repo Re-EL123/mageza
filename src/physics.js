@@ -175,7 +175,9 @@ export async function createVehiclePhysics(cfg) {
     w.fx = 0; w.fy = 0; w.mu = 0; w.sat = 0; w.driveTorque = 0; w.brakeTorque = 0; w.contact = null;
     if (drive === 'rwd' ? !w.front : w.front) w.driven = true;
   }
-  const wheelInertia = 1.6;
+  const wheelInertia = 4.2; // wheel + brake disc + half-shaft, not just the rim
+  // Tyre compound: taxi/bus rubber is harder and less grippy than a performance car's.
+  const gripScale = spec.kind === 'minibus' ? 0.79 : (spec.kind === 'truck' || spec.kind === 'bus') ? 0.80 : 0.92;
 
   // ---- chunked terrain + static colliders ------------------------------------------------
   const CHUNK = 220, CH_RAD = 2, STAT_RAD = 200;
@@ -271,6 +273,9 @@ export async function createVehiclePhysics(cfg) {
   function control(input) {
     const h = 1 / 60;
     const q = chassis.rotation(), com = chassis.translation(), lv = chassis.linvel(), av = chassis.angvel();
+    // Rapier keeps applied forces until cleared, so each step must start from zero or the
+    // suspension force compounds frame after frame and launches the car.
+    chassis.resetForces(false); chassis.resetTorques(false);
     const down = qRot(q, v3(0, -1, 0));
     // Ackermann steering with speed-sensitive lock
     const spd = dot(lv, qRot(q, v3(0, 0, -1)));
@@ -290,24 +295,32 @@ export async function createVehiclePhysics(cfg) {
     const wheelRpm = Math.abs(avgOmega) * 60 / (2 * Math.PI);
     const ratio = state.gear === 0 ? 0 : state.gear < 0 ? 3.4 : GEAR_RATIOS[state.gear - 1];
     const clutch = input.manual ? !!input.clutch : false;
+    // In reverse the same key that selected R becomes the reverse throttle.
+    let throttleIn = input.throttle || 0, brakeIn = input.brake || 0;
+    if (!input.manual && state.gear === -1 && brakeIn > 0.1) { throttleIn = brakeIn; brakeIn = 0; }
     let rpm = ratio ? wheelRpm * ratio * FINAL_DRIVE : idle;
     rpm = Math.max(idle, rpm);
     if (clutch) rpm = Math.max(rpm, idle + (input.throttle || 0) * (redline - idle));
     rpm = clamp(rpm, idle, redline + 150);
     state.rpm = rpm;
     const powerScale = Math.max(0.35, 1 - damageZones.front / 120) * (input.engineOn === false ? 0 : 1);
-    const engTorque = torqueAt(torqueCurve, Math.min(rpm, redline)) * (input.throttle || 0) * powerScale * (clutch ? 0 : 1);
+    const engTorque = torqueAt(torqueCurve, Math.min(rpm, redline)) * throttleIn * powerScale * (clutch ? 0 : 1);
     const driveTorque = engTorque * Math.abs(ratio) * FINAL_DRIVE * 0.86 * (state.gear === -1 ? -1 : 1);
     for (const w of wheels) w.driveTorque = w.driven ? driveTorque / Math.max(1, driven.length) : 0;
     // automatic gearbox
     if (!input.manual) {
-      if (Math.abs(spd) < 0.5 && (input.brake || 0) > 0.6) { state.reverseT += h; if (state.reverseT > 0.45) state.gear = -1; }
-      else if ((input.throttle || 0) > 0.15 && state.gear === -1) { state.gear = 1; state.reverseT = 0; }
-      else {
+      if (state.gear === -1) {
+        // Stay in reverse until the driver asks to go forward again.
+        if ((input.throttle || 0) > 0.15) { state.gear = 1; state.reverseT = 0; } // accelerator always means forward
+      } else if (Math.abs(spd) < 0.5 && (input.brake || 0) > 0.6) {
+        state.reverseT += h; if (state.reverseT > 0.45) state.gear = -1;
+      } else {
         state.reverseT = 0;
         if (state.gear < 1) state.gear = 1;
-        if ((input.throttle || 0) > 0.1 && rpm > shiftUp && state.gear < 5) state.gear++;
-        else if (state.gear > 1 && rpm < shiftDown) state.gear--;
+        // Shift on road speed: wheel-spin rpm would otherwise slam 1st -> 5th at launch.
+        const top = [0, 9, 16, 24, 32, 40][state.gear] || 40;
+        if ((input.throttle || 0) > 0.1 && spd > top * 0.92 && state.gear < 5) state.gear++;
+        else if (state.gear > 1 && spd < ([0, 5, 11, 19, 27, 35][state.gear] || 35)) state.gear--;
       }
     } else if (input.gear !== undefined) {
       state.gear = input.gear;
@@ -337,33 +350,43 @@ export async function createVehiclePhysics(cfg) {
       fwd = norm(sub(fwd, mul(normal, dot(fwd, normal))));
       const lat = cross(normal, fwd);
       const vLong = dot(vp, fwd), vLat = dot(vp, lat);
-      const slipRatio = (w.omega * wheelR - vLong) / Math.max(2, Math.abs(vLong));
+      // low-speed reference keeps the slip ratio finite at a standstill (no divide-by-zero)
+      const vRef = Math.max(3, Math.abs(vLong));
+      const slipOf = om => clamp((om * wheelR - vLong) / vRef, -4, 4);
       const slipAngle = Math.atan2(vLat, Math.max(1.2, Math.abs(vLong)));
       const surf = surfaceAt(cp.x, cp.z);
       state.surface = surf;
       const sp = surfaceParams(surf);
-      const mu = sp.mu * loadFactor(Fz) * (1 - (w.name[0] === 'F' ? (w.name[1] === 'L' ? damageZones.left : damageZones.right) : (w.name[1] === 'L' ? damageZones.left : damageZones.right)) / 300);
-      const fx0 = -Fz * mu * tyreCurve(slipRatio, 'long');
+      const corner = w.name[1] === 'L' ? damageZones.left : damageZones.right;
+      const mu = sp.mu * gripScale * loadFactor(Fz) * (1 - corner / 300);
+      // ---- wheel spin ----
+      // The tyre is far stiffer than a 1/60 s explicit step, so the wheel angular velocity is
+      // solved implicitly (a few Newton iterations) instead of integrated Euler-style.
+      let brakeT = (w.front ? 1450 : 800) * brakeIn;
+      if (!w.front) brakeT += (input.handbrake || 0) * 1600;
+      let driveT = w.driveTorque;
+      if (tcOn && driveT !== 0 && slipOf(w.omega) > 0.28) driveT *= 0.25;
+      let omega = w.omega;
+      for (let it = 0; it < 4; it++) {
+        const s = slipOf(omega);
+        const fx = Fz * mu * tyreCurve(s, 'long');
+        const dfx = Fz * mu * (tyreCurve(s + 1e-3, 'long') - tyreCurve(s - 1e-3, 'long')) / 2e-3 * wheelR / vRef;
+        const resid = wheelInertia * (omega - w.omega) / h - driveT + fx * wheelR;
+        omega -= resid / Math.max(1e-6, wheelInertia / h + dfx * wheelR);
+      }
+      if (absOn && brakeT > 0 && slipOf(omega) < -0.25 && Math.abs(vLong) > 3) brakeT *= 0.25;
+      if (brakeT > 0) {
+        const cap = Math.min(brakeT, Math.abs(omega) * wheelInertia / h);
+        omega -= Math.sign(omega) * cap * h / wheelInertia; // brakes can lock the wheel, never reverse it
+      }
+      if (!isFinite(omega)) omega = 0;
+      w.omega = clamp(omega, -500, 500);
+      const slipRatio = slipOf(w.omega);
+      const fx0 = Fz * mu * tyreCurve(slipRatio, 'long');
       const fy0 = -Fz * mu * tyreCurve(slipAngle, 'lat');
       const fc = frictionCircle(fx0, fy0, mu * Fz);
       const rr = -Math.sign(vLong) * sp.roll * Fz;
       chassis.addForceAtPoint(add(mul(fwd, fc.fx + rr), mul(lat, fc.fy)), cp, true);
-      // wheel spin: drive - tyre reaction - brakes
-      let brakeT = (w.front ? 1900 : 1050) * (input.brake || 0);
-      if (!w.front) brakeT += (input.handbrake || 0) * 1600;
-      if (absOn && brakeT > 0 && slipRatio < -0.25 && Math.abs(vLong) > 3) brakeT *= 0.25;
-      let driveT = w.driveTorque;
-      if (tcOn && driveT !== 0 && slipRatio > 0.28) driveT *= 0.25;
-      const reaction = fc.fx * wheelR;
-      const omega0 = w.omega;
-      w.omega += (driveT - reaction) / wheelInertia * h;
-      if (brakeT > 0) {
-        const sgn = Math.sign(omega0) || 1;
-        w.omega -= sgn * brakeT / wheelInertia * h;
-        if (Math.sign(w.omega) !== sgn && Math.abs(driveT) < brakeT) w.omega = 0; // brakes can lock the wheel
-      }
-      if ((input.handbrake || 0) > 0.5 && !w.front) w.omega *= 0.8;
-      if (!isFinite(w.omega)) w.omega = 0;
       w.load = Fz; w.compression = compression; w.slipRatio = slipRatio; w.slipAngle = slipAngle;
       w.fx = fc.fx; w.fy = fc.fy; w.mu = mu; w.sat = fc.sat; w.contact = cp; w.surface = surf;
     }
