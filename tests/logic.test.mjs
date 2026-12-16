@@ -16,6 +16,7 @@ assert.strictEqual(fineForOffence('redLight'),1000);
 // Satisfaction punishes collisions/harsh/speeding
 assert(satisfactionScore({collisions:2})<satisfactionScore({}),'collisions reduce satisfaction');
 assert(satisfactionScore({speedingSecs:30})<70,'speeding reduces satisfaction');
+assert(satisfactionScore({missedStops:2})<satisfactionScore({})-20,'missed stops hurt satisfaction');
 // Career progression
 assert.strictEqual(careerForXp(0).title,'Taxi Employee');
 assert.strictEqual(careerForXp(2000).title,'Taxi Owner');

@@ -17,8 +17,8 @@ export function fuelCost(litres, pricePerLitre=24.5){ return Math.round(litres*p
 export function fineForOffence(kind){
   return { speeding:750, redLight:1000, dangerous:1500, overload:2000, noLicence:2500, roadworthiness:1200, illegalParking:500 }[kind] ?? 500;
 }
-export function satisfactionScore({collisions=0, harshBrakes=0, speedingSecs=0, durationMins=0, expectedMins=999}={}){
-  let s=100 - collisions*18 - harshBrakes*6 - speedingSecs*2;
+export function satisfactionScore({collisions=0, harshBrakes=0, speedingSecs=0, durationMins=0, expectedMins=999, missedStops=0}={}){
+  let s=100 - collisions*18 - harshBrakes*6 - speedingSecs*2 - (missedStops||0)*12;
   if(durationMins>expectedMins) s -= (durationMins-expectedMins)*4;
   return Math.max(5, Math.min(100, Math.round(s)));
 }

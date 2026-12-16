@@ -25,7 +25,7 @@ let inVehicle=true, vehicleState={speed:0,steering:0,heading:0,throttle:0,brakeL
 let keys={}, touch={};
 let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=false,lastMouse={x:0,y:0};
 let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[], parkedMeshes=[], hailers=[], trains=[];
-let farePasses=[], chatterAt=0, marshalSayAt=0, autoBoardAt=0;
+let farePasses=[], chatterAt=0, marshalSayAt=0, autoBoardAt=0, ignition=true;
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 S.settings.weather='auto'; // weather is always automatic (migrates any old manual save)
 let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
@@ -228,18 +228,25 @@ function startShift(route){
   if(isRental()){ const fee=180; if(S.wallet<fee){ pulseMoney(true); toast(`Need the R180 rental fee for this shift — you have ${fmtR(S.wallet)}. Take a delivery job first (dock).`); return; }
     S.wallet-=fee; S.rentalPaid=(S.rentalPaid||0)+fee; toast(`Rental paid ${fmtR(fee)} for the owner's ${VEHICLES[S.vehicle].short}`); logDispatch('Taxi rental −'+fmtR(fee),'alert'); }
   clearShiftMeshes();
-  stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0};
+  stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0,missedStops:0};
   const origin=PLACES[route.from], dest=PLACES[route.to];
   const capN=capacity(); const n=capN>=12?Math.min(capN,12+Math.floor(Math.random()*4)):Math.max(2,capN); const passengers=[]; // taxis wait to fill up
-  const midPlace=intermediatePlace(route);
   const routePath=shortestPath(world.graph,world.edges,route.from,route.to);
+  const pathIdxOf={}; routePath.forEach((id,idx)=>{ pathIdxOf[id]=idx; });
+  const stops=routePath.filter(id=>PLACES[id]); // places along this route, in order
+  if(!stops.length||stops[0]!==route.from) stops.unshift(route.from);
+  if(stops[stops.length-1]!==route.to) stops.push(route.to);
+  const laterStop=fromIdx=>{ const opts=stops.filter((s,idx)=>idx>fromIdx); if(!opts.length) return route.to;
+    if(Math.random()<0.55||opts.length===1) return opts[opts.length-1];
+    return opts[Math.floor(Math.random()*opts.length)]; };
+  const interStops=stops.slice(1,-1);
+  const originCount=Math.max(2,Math.ceil(n*0.55));
   for(let i=0;i<n;i++){
-    const isMid=midPlace&&i%3===2;
-    const destId=isMid?midPlace.id:dest.id;
-    const paxPlace=PLACES[destId];
+    let destId=dest.id, pickupId=route.from;
     const mesh=makePerson(THREE,1000+i*37+Math.floor(Math.random()*500));
     let hailX=null,hailZ=null;
-    const roadside=i%5>=3&&routePath.length>2;
+    const atStop=i>=originCount&&i%3===2&&interStops.length>0;
+    const roadside=!atStop&&i>=originCount&&routePath.length>2;
     if(roadside){
       let ni=clamp(Math.floor((i+1)/(n+1)*(routePath.length-1)),1,routePath.length-2);
       const segFree=(idx)=>{ const k=[routePath[idx],routePath[idx+1]].sort().join('|'); return world.meta?.[k]?.freeway; };
@@ -252,23 +259,26 @@ function startShift(route){
       const side=i%2?1:-1;
       const px=A.x+nx*off*side, pz=A.z+nz*off*side;
       hailX=A.x+nx*(off-2.2)*side; hailZ=A.z+nz*(off-2.2)*side; // kerb point they step to as the taxi approaches
+      { let pkIdx=0; stops.forEach((s,si)=>{ if((pathIdxOf[s]??0)<=ni) pkIdx=si; }); pickupId=stops[pkIdx]; destId=laterStop(pkIdx); }
       mesh.position.set(px,worldData?.heightAt?worldData.heightAt(px,pz):0,pz);
       mesh.rotation.y=Math.atan2(-nx*side,-nz*side); // face the road, hand up
-    } else { // rank queue: marshal loads by route, passengers line up 3-abreast
-      const col=i%3,row=Math.floor(i/3); const qx=origin.x+11+col*1.5, qz=origin.z+9+row*1.7;
-      hailX=origin.x+9; hailZ=origin.z+9; // front of the queue, by the marshal
+    } else { // rank/stop queue: marshal loads by route, passengers line up 3-abreast at THEIR stop
+      const qp=atStop?PLACES[stops[1+(i%interStops.length)]]:origin;
+      pickupId=qp.id; destId=laterStop(stops.indexOf(qp.id));
+      const col=i%3,row=Math.floor(i/3); const qx=qp.x+11+col*1.5, qz=qp.z+9+row*1.7;
+      hailX=qp.x+9; hailZ=qp.z+9; // front of the queue, by the marshal
       mesh.position.set(qx, worldData?.heightAt?worldData.heightAt(qx,qz):0, qz);
-      mesh.rotation.y=Math.atan2(origin.x-qx,origin.z-qz);
+      mesh.rotation.y=Math.atan2(qp.x-qx,qp.z-qz);
     }
     scene.add(mesh);
     attachHailSign(mesh,route);
-    passengers.push({id:i,name:pickName(),destId,destName:paxPlace.name,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,hailX,hailZ,fareKm:routeKmBetween(route.from,destId),phrase:randomPhrase(),urgent:Math.random()<0.16});
+    passengers.push({id:i,name:pickName(),destId,destName:PLACES[destId].name,pickupId,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,hailX,hailZ,fareKm:routeKmBetween(pickupId,destId),phrase:randomPhrase(),urgent:Math.random()<0.16});
     { const px2=passengers[passengers.length-1]; registerPedInspector(mesh,()=>px2.state==='waiting'?('Waiting → '+px2.destName):px2.state==='onboard'?'On board your taxi':'Delivered'); }
   }
-  shift={route,passengers,origin,dest,startedAt:elapsed};
+  shift={route,passengers,origin,dest,stops,startedAt:elapsed};
   closeModal('routeModal'); paused=false; // opening the rank board paused the sim; starting the shift must resume it
   setGps(dest.id);
-  toast(`Shift started: ${route.name}. Collect ${n} passengers — at the rank and roadside hand-signs (stop next to them, press F).`);
+  toast(`Shift started: ${route.name}. Collect ${n} passengers — rank queue and stops along the way board automatically when you stop; everyone hops off at their own stop.`);
   const ph=passengers[0]?.phrase; if(ph) speech(`${ph.text} (${passengers[0].name})`);
   updateObjective(); saveGame(true);
 }
@@ -283,7 +293,7 @@ function intermediatePlace(route){
 function routeKmBetween(fromId,toId){ const path=shortestPath(world.graph,world.edges,fromId,toId); return pathLengthKm(world.graph,path,0.012)||dist(PLACES[fromId],PLACES[toId])*0.012; }
 function clearShiftMeshes(){ if(shift) for(const p of shift.passengers){ if(p.mesh) scene.remove(p.mesh); if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; } } farePasses=[]; }
 function capacity(){ const v=VEHICLES[S.vehicle]; if(v?.seats) return v.seats; const k=v?.kind; return k==='minibus'?15: k==='bus'?40: k==='truck'?2: k==='bakkie'?5:5; }
-function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?shift.passengers.filter(p=>p.state==='onboard').length:0}/${capacity()}`; }
+function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?onboardCount():0}/${capacity()}`; } // boarding counts as on board: one consistent number everywhere
 function onboardCount(){ return shift?shift.passengers.filter(p=>p.state==='onboard'||p.state==='boarding').length:0; }
 function waitingNear(x,z,maxD=14){ if(!shift) return null; let best=null,bd=maxD; for(const p of shift.passengers){ if(p.state!=='waiting') continue; const d=Math.hypot(p.x-x,p.z-z); if(d<bd){bd=d;best=p;} } return best; }
 function attachHailSign(mesh,route){
@@ -384,11 +394,11 @@ function dropAllAt(destId){
   if(!alighting.length) return false;
   const expectedMins=Math.max(5, alighting[0].fareKm/28*60);
   const durMins=(elapsed-stats.shiftStart)/60;
-  const sat=satisfactionScore({collisions:stats.collisions,harshBrakes:stats.harshBrakes,speedingSecs:Math.round(stats.speedingSecs),durationMins:durMins,expectedMins});
+  const sat=satisfactionScore({collisions:stats.collisions,harshBrakes:stats.harshBrakes,speedingSecs:Math.round(stats.speedingSecs),durationMins:durMins,expectedMins,missedStops:stats.missedStops||0});
   const lvlBefore=careerForXp(S.xp);
   let total=0,xp=0;
   const doorPos=doorWorldPos();
-  for(const p of alighting){ const f=fareForDistanceKm(p.fareKm,1,sat); total+=f; xp+=Math.round(18+sat/4); p.state='leaving';
+  for(const p of alighting){ const f=Math.round(fareForDistanceKm(p.fareKm,1,sat)*(p.missedStop?0.6:1)); total+=f; // missed their stop -> discounted fare xp+=Math.round(18+sat/4); p.state='leaving';
     if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; }
     if(p.mesh){ p.mesh.visible=true; p.mesh.position.set(doorPos.x+(Math.random()*2-1),worldData?.heightAt?worldData.heightAt(doorPos.x,doorPos.z):0,doorPos.z+(Math.random()*2-1));
       leavingPax.push({mesh:p.mesh,t0:elapsed,dir:Math.random()*Math.PI*2,speed:2+Math.random()*1.4,name:p.name}); } }
@@ -991,6 +1001,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF'&&!e.repeat) interact();
   if(e.code==='KeyC'&&!e.repeat) cycleCamera();
   if(e.code==='KeyL'&&!e.repeat&&inVehicle){ setHeadlights(!playerVehicle.userData._lightsOn); toast(playerVehicle.userData._lightsOn?' Headlights on':'Headlights off'); }
+  if(e.code==='KeyI'&&!e.repeat&&inVehicle){ ignition=!ignition; toast(ignition?'Ignition on':'Ignition off — engine silent'); audio.beep(ignition?660:330,0.1,'square',0.12); }
   if(e.code==='KeyH'&&!e.repeat){ audio.init(); audio.horn();
     if(playerVehicle){ hornEvent={x:playerVehicle.position.x,z:playerVehicle.position.z,at:simElapsed};
       for(const ped of peds){ const d=Math.hypot(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); if(d<26){ ped.startle=1; ped.startleDir=Math.atan2(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); } }
@@ -1047,7 +1058,7 @@ function toggleEnterExit(){
   } else {
     const d=Math.hypot(onFootPerson.position.x-playerVehicle.position.x,onFootPerson.position.z-playerVehicle.position.z);
     if(d>7){ toast('Walk closer to your vehicle to enter (E).'); return; }
-    inVehicle=true; onFootPerson.visible=false; toast('Back in the '+VEHICLES[S.vehicle].short+'. Press W to drive.');
+    inVehicle=true; ignition=true; onFootPerson.visible=false; toast('Back in the '+VEHICLES[S.vehicle].short+'. Press W to drive.');
   }
 }
 function interact(){
@@ -1084,16 +1095,17 @@ function surfaceParams(surf){
 }
 function updatePlayer(dt){
   const spec=VEHICLES[S.vehicle];
+  const ignAutoOff=(shift&&shift.passengers.some(p=>p.state==='boarding'))||leavingPax.length>0||!!refuelChannel; // engine dies while people move / fuel flows
   const info0=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
   const surf=info0.dist<11?(info0.surf||'asphalt'):'offroad';
   const sp=surfaceParams(surf);
   { if(info0.freeway) sp.label=info0.cls+' Freeway'; else if(info0.cls.startsWith('R')) sp.label=info0.cls+' Road'; else if(info0.cls.startsWith('M')) sp.label=info0.cls+' Metro'; }
-  $('surfaceVal').textContent=sp.label; $('limitVal').textContent='limit '+speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z,info0);
+  $('surfaceVal').textContent=sp.label+((ignition&&!ignAutoOff)?'':' • IGN OFF'); $('limitVal').textContent='limit '+speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z,info0);
   if(inVehicle){
     const fwdIn=keyDown('KeyW','ArrowUp'), backIn=keyDown('KeyS','ArrowDown');
     const leftIn=keyDown('KeyA','ArrowLeft'), rightIn=keyDown('KeyD','ArrowRight');
     const hand=keys['Space'];
-    const engineOn=S.fuel>0&&condition()>2;
+    const engineOn=S.fuel>0&&condition()>2&&ignition&&!ignAutoOff;
     const topUnits=spec.topKmh/3;
     if(fwdIn&&engineOn){ vehicleState.speed+=spec.accel*0.85*dt*(1-clamp(vehicleState.speed/topUnits,0,1)*0.75); }
     else if(backIn&&engineOn){ if(vehicleState.speed>0.5){ vehicleState.speed-=spec.brake*1.4*dt; if(lastSpeed-vehicleState.speed>9&&elapsed-lastHarshCheck>1.2){ stats.harshBrakes++; lastHarshCheck=elapsed; } }
@@ -1254,6 +1266,7 @@ function pollGamepad(){
 function vibrateGamepad(strength=0.7,dur=180){ try{ const gp=[...(navigator.getGamepads?.()||[])].find(g=>g&&g.vibrationActuator); gp?.vibrationActuator?.playEffect('dual-rumble',{duration:dur,strongMagnitude:strength,weakMagnitude:strength*0.6}); }catch(e){} }
 function startRefuelChannel(){
   if(refuelChannel) return;
+  if(ignition){ toast('Turn the ignition OFF before refuelling — press I. Fuel vapour and sparks do not mix!'); audio.beep(220,0.2,'square',0.15); logDispatch('Refuel refused: ignition on','alert'); return; }
   const {cost,litres}=refuelCostFull();
   if(S.fuel>97){ toast('Tank is already full.'); return; }
   if(S.wallet<cost){ pulseMoney(true); toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; }
@@ -1470,8 +1483,8 @@ function updatePrompt(){
   const px=inVehicle?playerVehicle.position.x:onFootPerson.position.x, pz=inVehicle?playerVehicle.position.z:onFootPerson.position.z;
   let txt='';
   if(inVehicle&&shift){ const wp=waitingNear(px,pz,16); if(wp&&Math.abs(vehicleState.speed)<1.5) txt=`${wp.name} is boarding automatically — hold still… (F to hurry them)`;
-    else { for(const p of shift.passengers.filter(p=>p.state==='onboard')){ if(dist({x:px,z:pz},PLACES[p.destId])<32&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — drop passengers at ${PLACES[p.destId].name}`; } } }
-  if(!txt){ for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16&&inVehicle&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — refuel (${fmtR(refuelCostFull().cost)} to full)`; } }
+    else { for(const p of shift.passengers.filter(p=>p.state==='onboard')){ if(dist({x:px,z:pz},PLACES[p.destId])<32&&Math.abs(vehicleState.speed)<1.5) txt=`${PLACES[p.destId].name} — your passengers hop off automatically` ; } } }
+  if(!txt){ for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16&&inVehicle&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — refuel (${fmtR(refuelCostFull().cost)} to full)${ignition?' — ignition must be OFF (I) first':''}`; } }
   if(!txt){ const np=nearestPlace(px,pz); const rank=worldData.ranks.find(r=>r.placeId===np.id); if(rank&&Math.hypot(rank.x-px,rank.z-pz)<24) txt=`Press F — ${np.name} Taxi Rank (choose route)`; }
   if(!txt&&!inVehicle) txt='Press E — enter your '+VEHICLES[S.vehicle].short;
   const el=$('prompt'); if(txt){ el.textContent=txt; el.classList.remove('hidden'); } else el.classList.add('hidden');
@@ -1549,8 +1562,12 @@ function loop(now){
     // aware of an approaching taxi: turn to face it and step to the kerb
     { const dx=playerVehicle.position.x-h.position.x, dz=playerVehicle.position.z-h.position.z, dd=Math.hypot(dx,dz);
       if(dd<70){ const want=Math.atan2(dx,dz); h.rotation.y+=normAngle(want-h.rotation.y)*Math.min(1,dtSim*3); } } }
-  if(shift&&inVehicle&&Math.abs(vehicleState.speed)<1.5&&simElapsed>=autoBoardAt&&!shift.passengers.some(p=>p.state==='boarding')&&onboardCount()<capacity()){
-    const dpA=doorWorldPos(); let bestP=null,bdA=13;
+  if(shift&&inVehicle&&Math.abs(vehicleState.speed)<1.5&&leavingPax.length===0){
+    for(const p of shift.passengers){ if(p.state!=='onboard') continue; const dp=PLACES[p.destId];
+      if(Math.hypot(playerVehicle.position.x-dp.x,playerVehicle.position.z-dp.z)<30){ dropAllAt(p.destId); break; } } }
+  if(shift&&inVehicle&&Math.abs(vehicleState.speed)<1.5&&simElapsed>=autoBoardAt&&leavingPax.length===0&&!shift.passengers.some(p=>p.state==='boarding')&&onboardCount()<capacity()){
+    const nearStop=(shift.stops||[]).some(sid=>{ const sp=PLACES[sid]; return Math.hypot(playerVehicle.position.x-sp.x,playerVehicle.position.z-sp.z)<34; });
+    const dpA=nearStop?playerVehicle.position:doorWorldPos(); let bestP=null,bdA=nearStop?34:13;
     for(const p of shift.passengers){ if(p.state!=='waiting') continue; const ddA=Math.hypot(p.x-dpA.x,p.z-dpA.z); if(ddA<bdA){bdA=ddA;bestP=p;} }
     if(bestP){ autoBoardAt=simElapsed+0.9; boardPassenger(bestP,true); } }
   if(shift) for(const p of shift.passengers){
@@ -1564,7 +1581,8 @@ function loop(now){
           if(hd2>0.4){ const st=Math.min(hd2,1.6*dtSim); p.mesh.position.x+=hx2/hd2*st; p.mesh.position.z+=hz2/hd2*st; p.x=p.mesh.position.x; p.z=p.mesh.position.z;
             if(worldData.heightAt) p.mesh.position.y=worldData.heightAt(p.mesh.position.x,p.mesh.position.z); animatePerson(p.mesh,elapsed,0.7); } } } }
     if(p.state==='onboard'){ const destP=PLACES[p.destId]; const dd=Math.hypot(playerVehicle.position.x-destP.x,playerVehicle.position.z-destP.z);
-      if(dd<170-(p.id%4)*35&&!p.calledStop){ p.calledStop=true; const ph=STOP_PHRASES[p.id%STOP_PHRASES.length]; speech(`${ph} (${p.name})`); logDispatch(`${p.name}: "${ph}" — stop coming up at ${p.destName}`,'good'); audio.beep(880,0.1,'sine',0.07); } }
+      if(dd<170-(p.id%4)*35&&!p.calledStop){ p.calledStop=true; const ph=STOP_PHRASES[p.id%STOP_PHRASES.length]; speech(`${ph} (${p.name})`); logDispatch(`${p.name}: "${ph}" — stop coming up at ${p.destName}`,'good'); audio.beep(880,0.1,'sine',0.07); }
+      if(dd<45&&Math.abs(vehicleState.speed)>3&&!p.missedStop){ p.missedStop=true; stats.missedStops=(stats.missedStops||0)+1; speech(`Haibo! ${p.destName} was my stop! (${p.name})`); logDispatch(`${p.name} missed their stop at ${p.destName}`,'alert'); } }
     if(p.state==='boarding'&&p.mesh){ const dp=doorWorldPos(); const dx=dp.x-p.mesh.position.x,dz=dp.z-p.mesh.position.z,d=Math.hypot(dx,dz);
       if(d>2.3&&elapsed-p.boardT0<1.4){ const step=Math.min(d,7*dtSim); p.mesh.position.x+=dx/d*step; p.mesh.position.z+=dz/d*step; p.mesh.rotation.y=Math.atan2(dx,dz); p.x=p.mesh.position.x; p.z=p.mesh.position.z; animatePerson(p.mesh,elapsed,1); }
       else finalizeBoarding(p); }
