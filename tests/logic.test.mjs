@@ -2,6 +2,7 @@ import assert from 'node:assert';
 import { shortestPath, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
+import { magicFormula, frictionCircle, loadFactor, surfaceParams, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges}=buildGraph();
@@ -83,4 +84,38 @@ for(const [ux,uz] of [[1,0],[0,-1],[0.6,0.8],[-0.8,0.6]]){ const l=leftOf(ux,uz)
   const seen=new Set(); for(let tm=0;tm<60;tm+=0.5) for(let g=0;g<4;g++) if(lightStateInfo(tl,tm,g).state==='green') seen.add(g);
   assert.strictEqual(seen.size,4,'every approach group gets a green window');
   const single={groups:1,phase:0}; for(let tm=0;tm<30;tm+=1) assert.strictEqual(lightStateInfo(single,tm,0).state,'green','single-axis junction stays green'); }
+
+// Vehicle physics pure maths: tyre curves, friction circle, load sensitivity, drivetrain, loads
+{ let peak = { s: 0, v: 0 };
+  for (let s = 0; s <= 1; s += 0.005) { const v = magicFormula(s, TYRE_LAT); if (v > peak.v) peak = { s, v }; }
+  assert(peak.v > 0.9 && peak.v <= 1.0001, 'tyre curve peaks at ~1');
+  assert(peak.s > 0.08 && peak.s < 0.3, 'tyre peak in a realistic slip range: ' + peak.s);
+  assert(Math.abs(magicFormula(0, TYRE_LAT)) < 1e-9, 'zero slip -> zero force');
+  assert(magicFormula(2, TYRE_LAT) < peak.v, 'post-peak sliding plateau is lower than peak');
+  const fc = frictionCircle(6000, 8000, 9000);
+  assert(Math.abs(Math.hypot(fc.fx, fc.fy) - 9000) < 1e-6, 'friction circle clamps combined force to the grip budget');
+  assert(fc.sat > 0, 'friction circle reports saturation');
+  assert.strictEqual(frictionCircle(100, 200, 9000).sat, 0, 'under the limit -> no saturation');
+  assert(loadFactor(9000) < loadFactor(4200), 'load sensitivity gives diminishing returns');
+  assert.strictEqual(loadFactor(4200), 1, 'reference load -> factor 1');
+  assert.strictEqual(surfaceParams('asphalt').mu, 1.0, 'dry asphalt mu ~1.0');
+  assert(surfaceParams('asphalt', true).mu > 0.55 && surfaceParams('asphalt', true).mu < 0.75, 'wet asphalt 0.6-0.7');
+  assert(surfaceParams('gravel').mu <= 0.55, 'gravel lower grip');
+  assert(surfaceParams('gravel').roll > surfaceParams('asphalt').roll, 'gravel has more rolling resistance');
+  assert(torqueAt(TORQUE_DIESEL, 2200) > torqueAt(TORQUE_PETROL, 2200), 'diesel out-torques petrol down low');
+  assert(torqueAt(TORQUE_PETROL, 5600) > torqueAt(TORQUE_DIESEL, 5600), 'petrol keeps pulling higher');
+  const mp0 = massProperties({ baseMass: 1800, passengers: 0, fuelLitres: 0, baseCom: 0.6 });
+  const mp1 = massProperties({ baseMass: 1800, passengers: 10, fuelLitres: 65, baseCom: 0.6 });
+  assert(mp1.total > mp0.total + 700, 'passengers + fuel add real mass');
+  assert(mp1.com > mp0.com, 'passenger load raises the centre of mass');
+  const rest = axleLoads({ mass: 2000, comHeight: 0.8, wheelbase: 3.2, frontFrac: 0.45, ax: 0 });
+  const braking = axleLoads({ mass: 2000, comHeight: 0.8, wheelbase: 3.2, frontFrac: 0.45, ax: -8 });
+  assert(braking.front > rest.front && braking.rear < rest.rear, 'braking transfers load to the front axle');
+  const accel = axleLoads({ mass: 2000, comHeight: 0.8, wheelbase: 3.2, frontFrac: 0.45, ax: 5 });
+  assert(accel.rear > rest.rear, 'acceleration transfers load to the rear axle');
+  assert(speedForRpm(rpmForSpeed(20, 3), 3) > 19.9 && speedForRpm(rpmForSpeed(20, 3), 3) < 20.1, 'gear ratio round-trip');
+  assert.strictEqual(drivetrainFor({ kind: 'minibus' }), 'rwd', 'minibus taxi is rear-wheel drive');
+  assert.strictEqual(drivetrainFor({ kind: 'car' }), 'fwd', 'sedan is front-wheel drive');
+  assert(aeroDrag(1.225, 0.8, 2.3, 30) >= 3.9 * aeroDrag(1.225, 0.8, 2.3, 15), 'drag grows with v^2');
+}
 console.log('ALL LOGIC TESTS PASSED');

@@ -11,5 +11,8 @@
   },
   "devDependencies": {
     "three": "^0.165.0"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.14.0"
   }
 }

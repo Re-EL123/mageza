@@ -39,6 +39,7 @@ let rainRipples=null, rippleData=[], cloudShadows=[], birdData=[], bagData=[], a
 let skidMesh=null, skidIdx=0, skidDist=0;
 let cabin=null, cabinFor=null, mirrorRT=null, mirrorCam=null, mirrorFrame=0;
 let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0;
+let physicsRig=null, physicsInitTried=false, physDebugOn=false;
 let rainGlass=null, rainGlassMat=null, heatEffectRef=null, fireSmoke=null, fireData=[], fireEmitters=[], fireAcc=0;
 let coldStartAt=-99;
 let envTex=null, skyDome=null, skyUniforms=null;
@@ -164,7 +165,7 @@ function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=play
   farePasses=[];
   scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
   const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } }
-  ensureCabin(); }
+  ensureCabin(); dropPhysics(); if((S.settings.handling||'realistic')==='realistic') ensurePhysics(); }
 function syncCustomiseUI(){
   $('setRim').value=S.rimStyle||'modern'; $('setTrim').value=(S.trimColor??0x14181d).toString(16).padStart(6,'0'); $('setAssoc').value=S.association||'MAGEZA UNITED';
   const sw=$('swatches'); if(sw){ sw.innerHTML=PAINTS.map(([nm,hex])=>`<button class="swatch ${S.colorFor===S.vehicle&&S.vehicleColor===hex?'on':''}" data-paint="${hex}" title="${nm}" style="background:#${hex.toString(16).padStart(6,'0')}"></button>`).join('');
@@ -863,7 +864,7 @@ async function buildGame(){
   playerVehicle.position.set(start.x,0,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();
   registerVehicleInspector(playerVehicle,{player:true});
-  ensureCabin();
+  ensureCabin(); if((S.settings.handling||'realistic')==='realistic') ensurePhysics();
   initMultiplayer();
   // Diegetic GPS beacon (vertical light pillar + pulsing ground ring at destination)
   { const beam=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,80,14,1,true),new THREE.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.16,side:THREE.DoubleSide,depthWrite:false}));
@@ -1180,6 +1181,7 @@ addEventListener('keydown',e=>{
     if(e.code==='BracketRight'||e.code==='BracketLeft'){ if(clutchIn){ vehicleState.gear=clamp((vehicleState.gear||0)+(e.code==='BracketRight'?1:-1),-1,5); audio.beep(e.code==='BracketRight'?520:430,0.06,'square',0.08); toast('Gear '+(vehicleState.gear===-1?'R':vehicleState.gear===0?'N':vehicleState.gear)); }
       else { audio.beep(120,0.15,'sawtooth',0.12); toast('Clutch in (Shift) before shifting'); } }
   }
+  if(e.code==='Backquote'&&!e.repeat){ physDebugOn=!physDebugOn; const el=$('physDebug'); if(el){ el.style.display=physDebugOn?'block':'none'; } if(physDebugOn) ensurePhysics(); }
   if(e.code==='KeyO'&&!e.repeat&&inVehicle){ if(Math.abs(vehicleState.speed)<1.5){ doorManual=doorManual?0:1; toast(doorManual?'Sliding door open':'Sliding door closed'); audio.beep(doorManual?420:300,0.12,'sine',0.08); } else toast('Stop to open the sliding door.'); }
   if(e.code==='KeyH'&&!e.repeat){ audio.init(); audio.horn();
     if(playerVehicle){ hornEvent={x:playerVehicle.position.x,z:playerVehicle.position.z,at:simElapsed};
@@ -1296,6 +1298,31 @@ function updatePlayer(dt){
     const topUnits=spec.topKmh/3;
     const manual=S.settings.controls==='manual';
     const clutchIn=manual&&(keyDown('ShiftLeft','ShiftRight')||padInput.clutch);
+    if((S.settings.handling||'realistic')==='realistic'&&physicsRig&&physicsRig.ready){
+      // per-wheel raycast vehicle: Rapier owns terrain, buildings, bridges and near traffic
+      let steerIn=(leftIn?1:0)-(rightIn?1:0);
+      if(Math.abs(padInput.steer||0)>0.06) steerIn=-padInput.steer;
+      if(S.settings.controls==='tilt') steerIn=clamp(steerIn+tiltSteer*1.6,-1,1);
+      physicsRig.step(dt,{ throttle:(fwdIn&&engineOn)?1:0, brake:backIn?1:0, steer:steerIn, handbrake:hand?1:0,
+        manual, gear:vehicleState.gear||0, clutch:clutchIn, abs:S.settings.abs!==false, tc:S.settings.tc!==false, engineOn, traffic });
+      physicsRig.sync(dt);
+      vehicleState.speed=physicsRig.speed; vehicleState.heading=physicsRig.heading;
+      vehicleState.rpm=physicsRig.rpm; vehicleState.gear=physicsRig.gear; vehicleState.surface=physicsRig.surface; vehicleState.steering=physicsRig.steer;
+      const u=playerVehicle.userData;
+      if(u.wipers&&u.wipers.length){ const amt=_wxAmt('rain'); updatePlayer._wipePhase=(updatePlayer._wipePhase||0)+dt*(amt>0.04?(1.0+amt*1.8):0);
+        const sweep=amt>0.04?(0.5-0.5*Math.cos(updatePlayer._wipePhase*Math.PI*2)):0;
+        for(const wp of u.wipers){ const ud=wp.userData; wp.rotation.x=ud.slope; wp.rotation.z=ud.baseZ+ud.side*sweep*0.85; } }
+      const brakingP=backIn||hand;
+      u.brakeLamps?.forEach(l=>{ const m=l.material; m.userData.tgt=brakingP?2.6:0.25; m.emissiveIntensity=expDamp(m.emissiveIntensity,m.userData.tgt,16,dt); });
+      const blinkP=Math.floor(elapsed*1.5)%2===0, indP=vehicleState.indicator||0;
+      if(u.indicators){ u.indicators.FL.material.emissiveIntensity=indP<0&&blinkP?2.5:0.1; u.indicators.RL.material.emissiveIntensity=indP<0&&blinkP?2.5:0.1;
+        u.indicators.FR.material.emissiveIntensity=indP>0&&blinkP?2.5:0.1; u.indicators.RR.material.emissiveIntensity=indP>0&&blinkP?2.5:0.1; }
+      if(engineOn&&(fwdIn||backIn)) S.fuel=clamp(S.fuel-dt*(0.10+Math.abs(vehicleState.speed)*0.004+((vehicleState.surface==='gravel')?0.03:0)),0,100);
+      vehicleState.engineOn=engineOn;
+      audio.setEngine(clamp(physicsRig.rpm/5200,0,1),engineOn&&inVehicle,Math.abs(vehicleState.speed)*3);
+      collideWorld(dt,true); // pedestrians only
+      return;
+    }
     if(manual){
       if(vehicleState.gear===undefined) vehicleState.gear=0;
       const gear=vehicleState.gear;
@@ -1431,7 +1458,7 @@ function updatePlayer(dt){
 const MASS_BY_KIND={minibus:2.2,bus:4,truck:3.5,bakkie:1.8,car:1.2,police:1.3};
 function vehicleMass(spec){ return MASS_BY_KIND[spec?.kind]||1.2; }
 function playerOBB(){ const spec=VEHICLES[S.vehicle]; return {x:playerVehicle.position.x,z:playerVehicle.position.z,hw:spec.wid/2,hd:spec.len/2,rot:vehicleState.heading}; }
-function collideWorld(dt){
+function collideWorld(dt,pedsOnly=false){
   const p=playerVehicle.position;
   const fx=-Math.sin(vehicleState.heading), fz=-Math.cos(vehicleState.heading);
   let impactVn=0, hit=false;
@@ -1443,6 +1470,7 @@ function collideWorld(dt){
     if(vn>impactVn) impactVn=vn;
     hit=true; return share;
   };
+  if(!pedsOnly){
   // Static world: oriented boxes (buildings/canopies) and circles (posts/poles/trunks), indexed
   const pob=playerOBB(); const cidx=colliderIndexFor(worldData.colliders);
   for(let iter=0;iter<2;iter++){
@@ -1480,6 +1508,7 @@ function collideWorld(dt){
       { const vh=VEHICLES[S.vehicle].h||2.5, tBot=car.position.y+0.5, tTop=car.position.y+4.2; if(p.y+vh<tBot||p.y>tTop) continue; } // train on a bridge overhead: driving under it is not a collision
       const mtv=satOBB(pob,{x:car.x,z:car.z,hw:1.5,hd:9.7,rot:car.rotation.y}); if(mtv){ registerHit(mtv.nx,mtv.nz,mtv.depth,6); any=true; break; } } if(any) break; } } // true train-car rectangle (was a fat centre circle that false-hit beside/under trains)
     if(!any) break;
+  }
   }
   // Pedestrians: soft push-out in vehicle space (they stagger aside, never clip through)
   if(inVehicle){ const spec=VEHICLES[S.vehicle]; const h=vehicleState.heading, cs=Math.cos(h), sn=Math.sin(h);
@@ -1777,7 +1806,8 @@ function updateCabin(dt){
   const u=cabin.userData;
   const kmh=Math.abs(vehicleState.speed)*3;
   u.needles.speed.rotation.z=Math.PI*0.75-clamp(kmh/180,0,1)*Math.PI*1.5;
-  u.needles.rpm.rotation.z=Math.PI*0.75-clamp(vehicleState.rpm||0,0,1)*Math.PI*1.5;
+  const rpmNorm=(physicsRig&&physicsRig.ready)?clamp((vehicleState.rpm||0)/5200,0,1):clamp(vehicleState.rpm||0,0,1);
+  u.needles.rpm.rotation.z=Math.PI*0.75-rpmNorm*Math.PI*1.5;
   u.needles.fuel.rotation.z=Math.PI*0.85-clamp(S.fuel/100,0,1)*Math.PI*0.7;
   u.wheel.rotation.z=-vehicleState.steering*1.8;
   const blink=Math.floor(elapsed*1.5)%2===0, ind=vehicleState.indicator||0;
@@ -1818,6 +1848,29 @@ function updateDoor(dt){
   doorOpen=expDamp(doorOpen,Math.max(doorManual,auto?1:0),5,dt);
   if(doorMesh) doorMesh.position.z=doorMesh.userData.closedZ+doorOpen*1.35;
 }
+
+// ---------- Realistic vehicle physics (Rapier, lazy) ----------
+async function ensurePhysics(){
+  if(physicsRig||physicsInitTried||!playerVehicle) return physicsRig;
+  if((S.settings.handling||'realistic')!=='realistic') return null;
+  physicsInitTried=true;
+  try{
+    const RAPIER=await import('@dimforge/rapier3d-compat'); await RAPIER.init();
+    const {createVehiclePhysics}=await import('./physics.js');
+    if(!playerVehicle||!worldData){ physicsInitTried=false; return null; }
+    physicsRig=await createVehiclePhysics({ RAPIER, THREE, scene, vehicle:playerVehicle, world, worldData, spec:VEHICLES[S.vehicle], opts:{
+      start:{x:playerVehicle.position.x,z:playerVehicle.position.z,heading:vehicleState.heading},
+      surfaceAt:(x,z)=>{ const s=nearestRoadSurface(world,x,z); return ((s==='asphalt'||s==='highway'||s==='main')&&weather.wet)?'wet':s; },
+      onImpact:(imp)=>{ const dmg=clamp(imp.magnitude/2200,0.5,40); S.damage=clamp((S.damage||0)+dmg,0,100); stats.collisions++;
+        shakeAmp=Math.min(1.1,0.3+imp.magnitude/40000); flashHit(); audio.beep(90,0.22,'sawtooth',0.22);
+        if(elapsed-(ensurePhysics._hitAt||0)>1.2){ ensurePhysics._hitAt=elapsed; toast(`Collision (${imp.zone})! Damage ${Math.round(S.damage)}%`); if(shift) speech('Haibo! Slow down, driver!'); } },
+      getLoad:()=>({ passengers:onboardCount(), luggage:delivery?80:0, fuelLitres:65*S.fuel/100 })
+    }});
+    toast('Realistic handling active — per-wheel physics');
+  }catch(err){ console.warn('Realistic physics unavailable',err); physicsRig=null; toast('Realistic physics unavailable here — arcade handling'); }
+  return physicsRig;
+}
+function dropPhysics(){ if(physicsRig){ try{ physicsRig.dispose(); }catch(e){} physicsRig=null; } physicsInitTried=false; }
 // ---------- Minimaps ----------
 function worldToMap(x,z,w,h){ const mx=(x+1250)/2900*w; const my=(z+1500)/3400*h; return [mx,my]; } // OSM-fitted extent
 function drawMinimap(canvas,big=false){
@@ -1892,7 +1945,8 @@ function updateHUD(){
   const c=careerForXp(S.xp); $('hudRep').textContent=Math.round(S.reputation); $('hudLevel').textContent=c.title;
   const kmh=Math.round(Math.abs(vehicleState.speed)*3);
   $('speedVal').textContent=inVehicle?kmh:0;
-  let gear='P'; if(inVehicle){ if(S.settings.controls==='manual'){ const g=vehicleState.gear||0; gear=(g===-1?'R':g===0?'N':String(g))+((keyDown('ShiftLeft','ShiftRight')||padInput.clutch)?' C':''); }
+  let gear='P'; if(inVehicle){ if(physicsRig&&physicsRig.ready){ const g=vehicleState.gear||0; gear=(g===-1?'R':g===0?'N':String(g))+((S.settings.controls==='manual'&&(keyDown('ShiftLeft','ShiftRight')||padInput.clutch))?' C':''); }
+    else if(S.settings.controls==='manual'){ const g=vehicleState.gear||0; gear=(g===-1?'R':g===0?'N':String(g))+((keyDown('ShiftLeft','ShiftRight')||padInput.clutch)?' C':''); }
     else if(vehicleState.speed<-0.5) gear='R'; else if(Math.abs(vehicleState.speed)<0.5) gear=keyDown('KeyW')?'1':'N'; else gear=String(clamp(1+Math.floor(kmh/38),1,5)); }
   $('gearVal').textContent=gear;
   $('fuelBar').style.width=S.fuel+'%'; $('fuelBar').style.background=S.fuel<18?'#ef4444':'#f97316';
@@ -2013,7 +2067,10 @@ function loop(now){
   updateCamera(dt);
   updateCabin(dt); updateMirror(); updateDoor(dtSim);
   if(shakeAmp>0.004&&!reducedMotion){ camera.position.x+=(Math.random()-0.5)*shakeAmp; camera.position.y+=(Math.random()-0.5)*shakeAmp*0.7; shakeAmp*=Math.pow(0.0015,dt); }
-  hudTimer-=dt; if(hudTimer<=0){ hudTimer=0.12; updateHUD(); drawMinimap($('minimap'),false); updatePrompt(); }
+  hudTimer-=dt; if(hudTimer<=0){ hudTimer=0.12; updateHUD(); drawMinimap($('minimap'),false); updatePrompt();
+    if(physDebugOn&&physicsRig){ const d=physicsRig.debug(); const kmh=Math.round(Math.abs(d.speed)*3);
+      $('physDebug').textContent=`MAGEZA PHYSICS  ${kmh} km/h  ${d.rpm|0} rpm  gear ${d.gear}  ${d.surface}  mass ${Math.round(d.mass)} kg\n`+
+        d.wheels.map(w=>`${w.name} load ${(w.load/1000).toFixed(1)}kN  trav ${(w.compression*100).toFixed(0)}cm  slipR ${w.slipRatio.toFixed(2)}  slipA ${(w.slipAngle*57.3).toFixed(0)}°  mu ${w.mu.toFixed(2)}  sat ${(w.sat*100).toFixed(0)}%`).join('\n'); } }
   objTimer-=dt; if(objTimer<=0){ objTimer=0.4; updateObjective(); updateBeacon(); refreshInspector(); }
   demandTimer-=dt; if(demandTimer<=0){ demandTimer=2.5; if(overlayMode==='demand') updateDemandSprites(); }
   // Traffic recycling: cars that wander far away respawn on the road network near the player
@@ -2073,7 +2130,7 @@ function updateHoverTooltip(){
 // ---------- Wiring ----------
 function syncSettingsUI(){
   $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||110; $('trafficVal').textContent=S.settings.traffic||110;
-  $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto';
+  $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=S.settings.handling||'realistic'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false;
   $('radioSelect').value=S.settings.radio||'off';
 }
 async function startPlaying(continueGame=false){
@@ -2119,7 +2176,7 @@ function wireUI(){
     if(S.wallet<8000){ pulseMoney(true); toast(`Sound system costs R8,000 — you have ${fmtR(S.wallet)}.`); return; }
     S.wallet-=8000; S.soundSystem=true; audio.soundBoost=true; if(audio.master) audio.master.gain.value=0.85; audio.cash(); syncCustomiseUI(); saveGame(true); toast('Sound system installed — radio thumps through the rank.'); };
   $('btnSaveSettings').onclick=()=>{
-    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.controls=$('setControls').value;
+    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; if(S.settings.handling==='realistic') ensurePhysics();
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
     weather.mode=S.settings.weather; if(weather.mode!=='auto') weather.current=weather.mode;
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }
@@ -2145,4 +2202,4 @@ function wireUI(){
 wireUI(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); renderLog();
 requestAnimationFrame(loop);
 // expose for automated tests / debugging
-window.__mageza={rev:'cabin2',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic}) };
+window.__mageza={rev:'cabin2',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ playerVehicle.position.set(x,worldData?.heightAt?worldData.heightAt(x,z):0,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic}),physics:()=>physicsRig };

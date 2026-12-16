@@ -5,10 +5,11 @@
 <meta name="description" content="Open-world 3D South African minibus taxi simulator. Drive a Toyota Quantum from Katlehong to Pretoria, pick up passengers, dodge traffic cops.">
 <link rel="stylesheet" href="styles.css">
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.165.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.165.0/examples/jsm/","postprocessing":"https://cdn.jsdelivr.net/npm/postprocessing@6.36.0/build/index.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.165.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.165.0/examples/jsm/","postprocessing":"https://cdn.jsdelivr.net/npm/postprocessing@6.36.0/build/index.js","@dimforge/rapier3d-compat":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js"}}</script>
 </head><body>
 <div id="app">
   <canvas id="gameCanvas"></canvas>
+  <pre id="physDebug" class="hidden" style="position:fixed;right:12px;bottom:132px;z-index:60;font:11px/1.35 ui-monospace,monospace;color:#a7f3d0;background:rgba(8,18,12,.74);padding:8px 10px;border:1px solid #14532d;border-radius:8px;pointer-events:none;white-space:pre;display:none"></pre>
   <div id="vignette"></div>
 
   <!-- MAIN MENU -->
@@ -187,6 +188,8 @@
     <label>Weather <span class="set-note"><i data-lucide="cloud-sun"></i> Automatic — Gauteng weather changes on its own (Highveld sun, cloud, afternoon rain, morning mist)</span></label>
     <label><input id="setMute" type="checkbox"> Mute audio</label>
     <label>Camera mode <select id="setCamera"><option value="0">Third person chase</option><option value="1">Bonnet</option><option value="2">Dashboard</option><option value="3">God view (aerial)</option></select></label>
+    <label>Handling <select id="setHandling"><option value="realistic">Realistic (per-wheel physics)</option><option value="arcade">Arcade</option></select></label>
+    <label><input id="setAbs" type="checkbox"> ABS <input id="setTc" type="checkbox"> Traction control</label>
     <label>Driving controls <select id="setControls"><option value="auto">Automatic (arcade)</option><option value="manual">Manual with clutch</option><option value="tilt">Tilt steering (phone)</option></select></label>
     <label><span class="set-note"><i data-lucide="gauge"></i> Racing wheel / pedals: plug in a wheel and it maps to steering, throttle and brake automatically. Manual mode: Shift = clutch, X = gear up, Z = gear down.</span></label>
     <div class="row"><button id="btnSaveSettings" class="btn primary">Save</button><button id="btnCloseSettings" class="btn ghost">Close</button></div>
