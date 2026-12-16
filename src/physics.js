@@ -44,7 +44,7 @@ export function loadFactor(Fz, Fz0 = 4200, sens = 0.10) {
 // Engine torque curves (Nm vs rpm). Diesel makes its torque low and runs out early; petrol
 // needs revs and pulls to a higher redline.
 export const TORQUE_PETROL = [[0, 95], [900, 135], [2000, 160], [3200, 172], [4400, 168], [5600, 145], [6600, 105], [7200, 0]];
-export const TORQUE_DIESEL = [[0, 170], [900, 270], [1600, 320], [2400, 315], [3200, 270], [4000, 190], [4800, 90], [5200, 0]];
+export const TORQUE_DIESEL = [[0, 190], [900, 300], [1600, 360], [2400, 355], [3200, 305], [4000, 215], [4800, 100], [5200, 0]];
 export function torqueAt(curve, rpm) {
   if (!curve || !curve.length) return 0;
   if (rpm <= curve[0][0]) return curve[0][1];
@@ -300,12 +300,18 @@ export async function createVehiclePhysics(cfg) {
     if (!input.manual && state.gear === -1 && brakeIn > 0.1) { throttleIn = brakeIn; brakeIn = 0; }
     let rpm = ratio ? wheelRpm * ratio * FINAL_DRIVE : idle;
     rpm = Math.max(idle, rpm);
+    const stall = engineType() === 'diesel' ? 2100 : 2400; // torque-converter stall speed
     if (clutch) rpm = Math.max(rpm, idle + (input.throttle || 0) * (redline - idle));
+    else rpm = Math.max(rpm, idle + throttleIn * (stall - idle)); // converter slips up to stall under throttle
     rpm = clamp(rpm, idle, redline + 150);
     state.rpm = rpm;
+    // Torque multiplication: strongest at stall, fading to 1:1 once the turbine matches the pump.
+    // Without it an automatic launches from idle torque only and feels like it is stuck.
+    const sr = ratio ? clamp((wheelRpm * ratio * FINAL_DRIVE) / Math.max(1, rpm), 0, 1) : 0;
+    const convMul = (!clutch && ratio) ? 1 + 1.15 * (1 - sr) * (1 - sr) : 1;
     const powerScale = Math.max(0.35, 1 - damageZones.front / 120) * (input.engineOn === false ? 0 : 1);
-    const engTorque = torqueAt(torqueCurve, Math.min(rpm, redline)) * throttleIn * powerScale * (clutch ? 0 : 1);
-    const driveTorque = engTorque * Math.abs(ratio) * FINAL_DRIVE * 0.86 * (state.gear === -1 ? -1 : 1);
+    const engTorque = torqueAt(torqueCurve, Math.min(rpm, redline)) * throttleIn * powerScale * (clutch ? 0 : 1) * convMul;
+    const driveTorque = engTorque * Math.abs(ratio) * FINAL_DRIVE * 0.90 * (state.gear === -1 ? -1 : 1);
     for (const w of wheels) w.driveTorque = w.driven ? driveTorque / Math.max(1, driven.length) : 0;
     // automatic gearbox
     if (!input.manual) {

@@ -1283,7 +1283,7 @@ function surfaceParams(surf){
 }
 function updatePlayer(dt){
   const spec=VEHICLES[S.vehicle];
-  const ignAutoOff=(shift&&shift.passengers.some(p=>p.state==='boarding'))||leavingPax.length>0||!!refuelChannel; // engine dies while people move / fuel flows
+  const ignAutoOff=(shift&&shift.passengers.some(p=>p.state==='boarding'))||!!refuelChannel; // engine dies while people board / fuel flows
   const info0=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
   const surf=info0.dist<11?(info0.surf||'asphalt'):'offroad';
   const sp=surfaceParams(surf);
@@ -2065,7 +2065,7 @@ function loop(now){
     const nearStop=(shift.stops||[]).some(sid=>stopDist(sid,playerVehicle.position.x,playerVehicle.position.z)<34);
     const dpA=nearStop?playerVehicle.position:doorWorldPos(); let bestP=null,bdA=nearStop?34:13;
     for(const p of shift.passengers){ if(p.state!=='waiting') continue; const ddA=Math.hypot(p.x-dpA.x,p.z-dpA.z); if(ddA<bdA){bdA=ddA;bestP=p;} }
-    if(bestP){ autoBoardAt=simElapsed+0.9; boardPassenger(bestP,true); } }
+    if(bestP){ autoBoardAt=simElapsed+0.45; boardPassenger(bestP,true); } }
   if(shift) for(const p of shift.passengers){
     if(p.state==='waiting'&&p.mesh){ animatePerson(p.mesh,elapsed,0.18);
       const wdx=playerVehicle.position.x-p.mesh.position.x, wdz=playerVehicle.position.z-p.mesh.position.z, wdd=Math.hypot(wdx,wdz);
@@ -2083,7 +2083,7 @@ function loop(now){
       if(dd<170-(p.id%4)*35&&!p.calledStop){ p.calledStop=true; const ph=STOP_PHRASES[p.id%STOP_PHRASES.length]; speech(`${ph} (${p.name})`); logDispatch(`${p.name}: "${ph}" — stop coming up at ${p.destName}`,'good'); audio.beep(880,0.1,'sine',0.07); }
       if(dd<45&&Math.abs(vehicleState.speed)>3&&!p.missedStop){ p.missedStop=true; stats.missedStops=(stats.missedStops||0)+1; speech(`Haibo! ${p.destName} was my stop! (${p.name})`); logDispatch(`${p.name} missed their stop at ${p.destName}`,'alert'); } }
     if(p.state==='boarding'&&p.mesh){ const dp=doorWorldPos(); const dx=dp.x-p.mesh.position.x,dz=dp.z-p.mesh.position.z,d=Math.hypot(dx,dz);
-      if(d>2.3&&elapsed-p.boardT0<1.4){ const step=Math.min(d,7*dtSim); p.mesh.position.x+=dx/d*step; p.mesh.position.z+=dz/d*step; p.mesh.rotation.y=Math.atan2(dx,dz); p.x=p.mesh.position.x; p.z=p.mesh.position.z; animatePerson(p.mesh,elapsed,1); }
+      if(d>1.6&&elapsed-p.boardT0<0.9){ const step=Math.min(d,9*dtSim); p.mesh.position.x+=dx/d*step; p.mesh.position.z+=dz/d*step; p.mesh.rotation.y=Math.atan2(dx,dz); p.x=p.mesh.position.x; p.z=p.mesh.position.z; animatePerson(p.mesh,elapsed,1); }
       else finalizeBoarding(p); }
   }
   // Rank etiquette: full taxis leave first (bonus); leaving early draws the marshal's call
@@ -2100,7 +2100,7 @@ function loop(now){
   // Leaving passengers walk away from the taxi, then despawn
   for(let i=leavingPax.length-1;i>=0;i--){ const lp=leavingPax[i]; lp.mesh.position.x+=Math.sin(lp.dir)*lp.speed*dtSim; lp.mesh.position.z+=Math.cos(lp.dir)*lp.speed*dtSim;
     lp.mesh.position.y=worldData?.heightAt?worldData.heightAt(lp.mesh.position.x,lp.mesh.position.z):0; lp.mesh.rotation.y=lp.dir; animatePerson(lp.mesh,elapsed,1);
-    if(elapsed-lp.t0>3.6){ scene.remove(lp.mesh); leavingPax.splice(i,1); } }
+    if(elapsed-lp.t0>2.2){ scene.remove(lp.mesh); leavingPax.splice(i,1); } }
   updateRefuelChannel(dtSim);
   checkOffences(dt);
   updateDust(dt);
