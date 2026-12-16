@@ -481,7 +481,10 @@ export function buildWorld(THREE, scene){
       for(let i=0;i<=nS;i++){ const p0=sp[Math.max(0,i-1)],p1=sp[Math.min(nS,i+1)];
         let dx=p1.x-p0.x,dz=p1.z-p0.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
         rows.push({x:sp[i].x,z:sp[i].z,nx:-dz,nz:dx,tx:dx,tz:dz,y:heightAt(sp[i].x,sp[i].z)}); }
-      { // grade separation: where the line crosses a road, raise it on a bridge bump (parapets/piers below)
+      { // Formation height + grade separation: the line runs on a raised embankment (as built in real life),
+        // and at road crossings climbs on long approaches to a bridge deck ~8m over the road (real SA headroom + structure depth)
+        const EMB=line.type==='gautrain'?2.2:(line.type==='shosholoza'?1.5:1.7); // baseline formation above terrain
+        const bumpPeak=(line.type==='gautrain'?8.6:8.0)-EMB-0.92; // so rail head ends ~8-8.6u over the road at crossings
         const onRoad=rows.map(r=>{ const info=nearestRoadInfo(world,r.x,r.z);
           const hw2=info.freeway?(info.cls[0]==='N'?11:9.5):(info.cls||'').startsWith('R')?7.5:(info.cls||'').startsWith('M')?7:info.surf==='gravel'?4.5:6;
           return info.dist<hw2+2.5; });
@@ -490,9 +493,9 @@ export function buildWorld(THREE, scene){
           if(on&&ci0<0) ci0=i;
           if(!on&&ci0>=0){ const cMid=Math.round((ci0+i-1)/2); crossings.push(cMid);
             const rowStep=len/nS;
-            for(let j=0;j<rows.length;j++){ const d=Math.abs(j-cMid)*rowStep; if(d<26) bump[j]=Math.max(bump[j],5.2*0.5*(1+Math.cos(Math.PI*d/26))); }
+            for(let j=0;j<rows.length;j++){ const d=Math.abs(j-cMid)*rowStep; if(d<78) bump[j]=Math.max(bump[j],bumpPeak*0.5*(1+Math.cos(Math.PI*d/78))); }
             ci0=-1; } }
-        rows.forEach((r,i)=>{ r.gy=r.y; r.y+=bump[i]; r.bump=bump[i]; });
+        rows.forEach((r,i)=>{ r.gy=r.y; r.y+=bump[i]+EMB; r.bump=bump[i]; });
         line._crossings=crossings; }
       for(const r of rows) railPtsAll.push([r.x,r.z]);
       const stripGeo=(cols,yOff,mat)=>{
@@ -503,17 +506,39 @@ export function buildWorld(THREE, scene){
         const m=new THREE.Mesh(g2,mat); m.receiveShadow=true; m.frustumCulled=false; scene.add(m); return m; };
       const bw=line.type==='gautrain'?6.0:6.8; // double track: two lines at +/-1.7 (SA railways run left)
       stripGeo([-bw/2,bw/2],0.75,ballastMat); // raised embankment bed: coarse terrain mesh (46u grid) can poke through a flush strip
-      stripGeo([-bw/2,-bw/2],[0.75,-0.6],ballastMat); stripGeo([bw/2,bw/2],[0.75,-0.6],ballastMat); // embankment skirts
-      { // bridge furniture at crossings: parapets along the deck edges + piers either side of the road
-        const concMat=new THREE.MeshStandardMaterial({color:0xa8adb0,roughness:0.85});
+      { // embankment slopes down to the ground everywhere EXCEPT the bridge span over a road, where the deck hangs open
+        const rowStep0=len/nS; const inSpan=new Array(rows.length).fill(false);
+        for(const cMid of line._crossings||[]) rows.forEach((r,j)=>{ if(Math.abs(j-cMid)*rowStep0<19) inSpan[j]=true; });
+        for(const sd of [-1,1]){ const pp=[],ii=[],uu=[];
+          rows.forEach((r,i)=>{ const topY=r.y+0.75, topLat=sd*bw/2; let botY,botLat;
+            if(inSpan[i]){ botY=r.y-0.4; botLat=sd*(bw/2+0.8); } // bridge fascia: slope stops at deck underside, road passes underneath
+            else { botY=r.gy-0.6; botLat=sd*(bw/2+Math.max(1.4,(r.y+0.2-r.gy)*1.15)); } // 1.15:1 earth slope to ground
+            pp.push(r.x+r.nx*topLat,topY,r.z+r.nz*topLat, r.x+r.nx*botLat,botY,r.z+r.nz*botLat);
+            uu.push(0,i*rowStep0/3, 1,i*rowStep0/3); });
+          for(let i=0;i<rows.length-1;i++){ const a=i*2; ii.push(a,a+2,a+1, a+1,a+2,a+3); }
+          const g2=new THREE.BufferGeometry(); g2.setAttribute('position',new THREE.Float32BufferAttribute(pp,3)); g2.setAttribute('uv',new THREE.Float32BufferAttribute(uu,2)); g2.setIndex(ii); g2.computeVertexNormals();
+          const m=new THREE.Mesh(g2,ballastMat); m.receiveShadow=true; m.frustumCulled=false; scene.add(m); } }
+      { // bridges at crossings: pitched concrete deck slab, segmented parapets following the grade, piers + abutments clear of the road
+        const concMat=new THREE.MeshStandardMaterial({color:0xa3a8ab,roughness:0.85});
+        const rowStep=len/nS;
         for(const cMid of line._crossings||[]){ const r=rows[cMid]; const yaw=Math.atan2(r.tx,r.tz);
-          for(const sd of [-1,1]){ const par=new THREE.Mesh(new THREE.BoxGeometry(0.35,0.55,44),concMat);
-            par.position.set(r.x+r.nx*sd*(bw/2+0.2), r.gy+r.bump+1.02, r.z+r.nz*sd*(bw/2+0.2)); par.rotation.y=yaw; par.castShadow=true; par.receiveShadow=true; scene.add(par); }
-          const rowStep=len/nS;
-          for(const offU of [-11,11]){ const pi2=Math.max(0,Math.min(rows.length-1,cMid+Math.round(offU/rowStep))); const pr=rows[pi2];
-            const pierH=pr.bump+1.1; const pier=new THREE.Mesh(new THREE.BoxGeometry(1.5,pierH,1.5),concMat);
-            pier.position.set(pr.x,pr.gy+pierH/2-0.3,pr.z); pier.rotation.y=yaw; pier.castShadow=true; scene.add(pier);
-            worldBits.colliders.push({circle:true,x:pr.x,z:pr.z,r:1.1}); } } }
+          const iA=Math.max(0,cMid-Math.round(18/rowStep)), iB=Math.min(rows.length-1,cMid+Math.round(18/rowStep));
+          const deck=new THREE.Mesh(new THREE.BoxGeometry(bw+1.6,1.15,Math.hypot(rows[iB].x-rows[iA].x,rows[iB].z-rows[iA].z)+5),concMat);
+          deck.position.set(r.x,r.y+0.1,r.z);
+          deck.lookAt(r.x+(rows[iB].x-rows[iA].x), r.y+0.1+(rows[iB].y-rows[iA].y), r.z+(rows[iB].z-rows[iA].z));
+          deck.castShadow=true; deck.receiveShadow=true; scene.add(deck);
+          for(const segOff of [-16,-8,0,8,16]){ const sri=Math.max(0,Math.min(rows.length-1,cMid+Math.round(segOff/rowStep))); const sr=rows[sri]; const syaw=Math.atan2(sr.tx,sr.tz);
+            for(const sd of [-1,1]){ const par=new THREE.Mesh(new THREE.BoxGeometry(0.35,0.6,8.6),concMat);
+              par.position.set(sr.x+sr.nx*sd*(bw/2+0.55), sr.y+1.05, sr.z+sr.nz*sd*(bw/2+0.55)); par.rotation.y=syaw; par.castShadow=true; par.receiveShadow=true; scene.add(par); } }
+          for(const offU of [-13,13]){ const pi2=Math.max(0,Math.min(rows.length-1,cMid+Math.round(offU/rowStep))); const pr=rows[pi2];
+            const pierH=Math.max(1,(pr.y-0.4)-(pr.gy-0.6)); const pier=new THREE.Mesh(new THREE.BoxGeometry(1.7,pierH,1.7),concMat);
+            pier.position.set(pr.x,pr.gy-0.6+pierH/2,pr.z); pier.rotation.y=Math.atan2(pr.tx,pr.tz); pier.castShadow=true; pier.receiveShadow=true; scene.add(pier);
+            worldBits.colliders.push({circle:true,x:pr.x,z:pr.z,r:1.2}); }
+          for(const offU of [-18,18]){ const ai=Math.max(0,Math.min(rows.length-1,cMid+Math.round(offU/rowStep))); const ar=rows[ai];
+            const abH=Math.max(1,(ar.y-0.4)-(ar.gy-0.6)); const abut=new THREE.Mesh(new THREE.BoxGeometry(bw+1.8,abH,1.5),concMat);
+            const ayaw=Math.atan2(ar.tx,ar.tz);
+            abut.position.set(ar.x,ar.gy-0.6+abH/2,ar.z); abut.rotation.y=ayaw; abut.castShadow=true; abut.receiveShadow=true; scene.add(abut);
+            worldBits.colliders.push({x:ar.x,z:ar.z,hw:(bw+1.8)/2,hd:0.8,rot:ayaw}); } } }
       { // twin rails: two separate strips (inner pair bridge would slab across the gauge)
         for(const rc of [[-2.55,-2.35],[-1.85,-1.65],[1.65,1.85],[2.35,2.55]]) stripGeo(rc,0.92,steelMat); } // rails for both tracks
       for(let d=0;d<len;d+=1.3){ const u=d/len; const pt=curve.getPointAt(u), tan=curve.getTangentAt(u);
