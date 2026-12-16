@@ -786,7 +786,7 @@ export function buildWorld(THREE, scene){
   tallB.forEach((b,i)=>{ dummy.position.set(b.x,b.gy+b.h,b.z); dummy.rotation.set(0,b.rot,0); dummy.scale.set(b.w*1.06,1.4,b.d*1.06); dummy.updateMatrix(); roofMesh.setMatrixAt(i,dummy.matrix); roofMesh.setColorAt(i,new THREE.Color(0x5b6670)); });
   scene.add(tallMesh,lowMesh,roofMesh,roofMeshLow); worldBits.colliders=colliders;
   // Backyard rental rooms densifying older township stands (small shacks behind low houses)
-  { const shacks=[];
+  { const shacks=[]; worldBits.yardShacks=shacks;
     for(const b of lowB){ if(b.district!=='township'||shacks.length>=220) continue; if(rnd()>0.42) continue;
       const fx=Math.sin(b.rot),fz=Math.cos(b.rot); const bx=b.x-fx*(b.d/2+3.2), bz=b.z-fz*(b.d/2+3.2);
       if(roadDistC(bx,bz)<11||railDistC(bx,bz)<10) continue;
@@ -801,6 +801,101 @@ export function buildWorld(THREE, scene){
         dummy.position.set(s.x,s.gy+s.h,s.z); dummy.scale.set(s.w*1.05,1.1,s.d*1.05); dummy.updateMatrix(); shackRoof.setMatrixAt(i,dummy.matrix); shackRoof.setColorAt(i,new THREE.Color(0x5d6d7e));
         addColliders(s.x,s.z,s.w,s.d,s.rot); });
       shackMesh.castShadow=true; scene.add(shackMesh,shackRoof); worldBits.backyardShacks=shacks.length; } }
+  // Yard boundary walls & fences on some residential stands: brick / precast walls, corrugated-iron sheets
+  // (township staple) or wire-mesh fencing on poles, always with a gate gap at the front. Solid for cars/peds.
+  { let _ys=987654; const yrnd=()=>{ _ys=(_ys*16807)%2147483647; return (_ys&0xffff)/0xffff; };
+    const brickTex=canvasTexture(256,128,(g,w,h)=>{ g.fillStyle='#a89a88'; g.fillRect(0,0,w,h);
+      const bh=16,bw=42; for(let y=0;y<h/bh;y++){ const off=(y%2)*bw/2; for(let x=-1;x<w/bw+1;x++){ g.fillStyle=['#9c5640','#a85f45','#8f4f3a','#b06a4e','#97543d'][Math.floor(yrnd()*5)]; g.fillRect(x*bw+off+2,y*bh+2,bw-4,bh-4); } }
+      g.globalAlpha=0.16; g.fillStyle='#3f3428'; for(let i=0;i<14;i++) g.fillRect(yrnd()*w,yrnd()*h*0.5,3+yrnd()*6,10+yrnd()*30); g.globalAlpha=1; });
+    brickTex.wrapS=brickTex.wrapT=THREE.RepeatWrapping; brickTex.repeat.set(3,1);
+    const precastTex=canvasTexture(256,128,(g,w,h)=>{ g.fillStyle='#b5b3ad'; g.fillRect(0,0,w,h);
+      for(let i=0;i<900;i++){ g.fillStyle=['#a8a69f','#c2c0b8','#9d9b94'][i%3]; g.globalAlpha=0.5; g.fillRect(yrnd()*w,yrnd()*h,2+yrnd()*5,1+yrnd()*3); } g.globalAlpha=1;
+      g.fillStyle='#8f8d87'; g.fillRect(0,0,w,5); g.fillRect(0,h-6,w,6); g.fillRect(126,0,4,h); // two-panel joints
+      g.fillStyle='rgba(90,88,80,0.35)'; for(let i=0;i<8;i++) g.fillRect(yrnd()*w,0,3+yrnd()*5,20+yrnd()*50); });
+    precastTex.wrapS=precastTex.wrapT=THREE.RepeatWrapping;
+    const corrTex=canvasTexture(256,128,(g,w,h)=>{ for(let x=0;x<w;x+=16){ const gr=g.createLinearGradient(x,0,x+16,0); gr.addColorStop(0,'#8e97a0'); gr.addColorStop(0.45,'#c9d1d8'); gr.addColorStop(0.75,'#9aa4ad'); gr.addColorStop(1,'#7d868f'); g.fillStyle=gr; g.fillRect(x,0,16,h); }
+      g.fillStyle='rgba(122,72,40,0.5)'; for(let i=0;i<16;i++) g.fillRect(yrnd()*w,h*0.7+yrnd()*h*0.28,2+yrnd()*7,3+yrnd()*10); // rust at the foot
+      g.fillStyle='rgba(60,64,68,0.6)'; g.fillRect(0,0,w,3); });
+    corrTex.wrapS=corrTex.wrapT=THREE.RepeatWrapping; corrTex.repeat.set(2,1);
+    const wireTex=canvasTexture(128,128,(g,w,h)=>{ g.clearRect(0,0,w,h); g.strokeStyle='rgba(190,198,205,0.95)'; g.lineWidth=2;
+      for(let i=-h;i<w;i+=16){ g.beginPath(); g.moveTo(i,0); g.lineTo(i+h,h); g.stroke(); g.beginPath(); g.moveTo(i+h,0); g.lineTo(i,h); g.stroke(); } });
+    wireTex.wrapS=wireTex.wrapT=THREE.RepeatWrapping; wireTex.repeat.set(10,3);
+    const brickMat=new THREE.MeshStandardMaterial({map:brickTex,roughness:0.94});
+    const precastMat=new THREE.MeshStandardMaterial({map:precastTex,roughness:0.96});
+    const corrMat=new THREE.MeshStandardMaterial({map:corrTex,roughness:0.52,metalness:0.38});
+    const wireMat=new THREE.MeshStandardMaterial({map:wireTex,transparent:true,alphaTest:0.25,side:THREE.DoubleSide,roughness:0.5,metalness:0.55,color:0xb8c0c6});
+    const postMat=new THREE.MeshStandardMaterial({color:0x707880,roughness:0.55,metalness:0.55});
+    const panels={brick:[],precast:[],corr:[],wire:[]}; const posts=[]; const yardRects=[];
+    const shackList=worldBits.yardShacks||[];
+    const toWorld=(b,lx,lz)=>{ const cs=Math.cos(b.rot),sn=Math.sin(b.rot); return {x:b.x+lx*cs+lz*sn,z:b.z-lx*sn+lz*cs}; };
+    const insideRect=(x,z,cx,cz,rot,hx,hz,exp=0)=>{ const dx=x-cx,dz=z-cz; if(Math.abs(dx)>hx+hz+exp+2||Math.abs(dz)>hx+hz+exp+2) return false;
+      const cs=Math.cos(rot),sn=Math.sin(rot); const lx=dx*cs-dz*sn,lz=dx*sn+dz*cs; return Math.abs(lx)<hx+exp&&Math.abs(lz)<hz+exp; };
+    const tintOf=k=>({brick:[0xffffff,0xf3d9c8,0xe2cfc4,0xd8bda8],precast:[0xffffff,0xe8e8e2,0xd8d8d0,0xcfd4d2],corr:[0xffffff,0xd3dde2,0xb9c8bf,0xd8c9a8,0xaebfc9,0xc9b8a3],wire:[0xffffff]}[k][Math.floor(rnd()*4)]||0xffffff);
+    let yardCount=0;
+    for(const b of lowB){
+      if(yardCount>=240) break;
+      const isTown=b.district==='township';
+      if(!isTown&&b.district!=='suburban') continue;
+      if(rnd()>(isTown?0.68:0.72)) continue;
+      const mx=(isTown?5.2:5.5)+rnd()*2.6, mz=(isTown?5.2:5.5)+rnd()*2.6;
+      const hx=b.w/2+mx, hz=b.d/2+mz;
+      const edgePts=[];
+      { const corners=[[-hx,-hz],[hx,-hz],[hx,hz],[-hx,hz]];
+        for(let e=0;e<4;e++){ const [ax,az]=corners[e],[bx,bz]=corners[(e+1)%4]; const el=Math.hypot(bx-ax,bz-az), n=Math.max(2,Math.round(el/3));
+          for(let i2=0;i2<=n;i2++){ const t=i2/n; edgePts.push(toWorld(b,ax+(bx-ax)*t,az+(bz-az)*t)); } } }
+      let ok=true,hMin=Infinity,hMax=-Infinity;
+      for(const p of edgePts){ const rinfo=nearestRoadInfo(world,p.x,p.z); const rh=rinfo.freeway?((rinfo.cls||'')[0]==='N'?11:9.5):(rinfo.cls||'').startsWith('R')?7.5:(rinfo.cls||'').startsWith('M')?7:rinfo.surf==='gravel'?4.5:6;
+        if(rinfo.dist<rh+2.5||railDistC(p.x,p.z)<12){ ok=false; break; } const hh=heightAt(p.x,p.z); if(hh<hMin)hMin=hh; if(hh>hMax)hMax=hh; }
+      if(!ok||hMax-hMin>2.4) continue;
+      outer: for(const p of edgePts){
+        for(const ob of buildings){ if(ob===b) continue; const dx=p.x-ob.x; if(Math.abs(dx)>55) continue; if(Math.abs(p.z-ob.z)>55) continue; if(insideRect(p.x,p.z,ob.x,ob.z,ob.rot,ob.w/2,ob.d/2,1)){ ok=false; break outer; } }
+        for(const s of shackList){ if(Math.abs(p.x-s.x)>12||Math.abs(p.z-s.z)>12) continue; if(insideRect(p.x,p.z,s.x,s.z,s.rot,s.w/2,s.d/2,0.6)){ ok=false; break outer; } }
+        for(const yr of yardRects){ if(Math.abs(p.x-yr.x)>60||Math.abs(p.z-yr.z)>60) continue; if(insideRect(p.x,p.z,yr.x,yr.z,yr.rot,yr.hx,yr.hz,0.5)){ ok=false; break outer; } } }
+      if(!ok) continue;
+      const tr2=rnd(); let type,height;
+      if(isTown){ type=tr2<0.48?'corr':(tr2<0.8?'brick':'wire'); }
+      else { type=tr2<0.5?'precast':(tr2<0.84?'brick':'wire'); }
+      height=type==='wire'?1.5:(isTown?1.75:1.85);
+      const frontType=(isTown&&type==='corr'&&rnd()<0.5)?'brick':type;
+      const thickOf=t=>t==='brick'||t==='precast'?0.26:(t==='corr'?0.1:0.06);
+      const gateOff=(rnd()*0.9-0.45)*hx, gateHalf=1.7;
+      const runs=[
+        {axis:'x',fixed:hz,from:-hx,to:gateOff-gateHalf,front:true},
+        {axis:'x',fixed:hz,from:gateOff+gateHalf,to:hx,front:true},
+        {axis:'x',fixed:-hz,from:-hx,to:hx},
+        {axis:'z',fixed:-hx,from:-hz,to:hz},
+        {axis:'z',fixed:hx,from:-hz,to:hz} ];
+      for(const run of runs){
+        const runLen=run.to-run.from; if(runLen<1.2) continue;
+        const rtype=run.front?frontType:type, thick=thickOf(rtype), rH=rtype==='wire'?1.5:height;
+        const nPan=Math.max(1,Math.ceil(runLen/6.5)), panLen=runLen/nPan;
+        for(let pi2=0;pi2<nPan;pi2++){
+          const a=run.from+pi2*panLen, bb=a+panLen, mid=(a+bb)/2;
+          const lc=run.axis==='x'?toWorld(b,mid,run.fixed):toWorld(b,run.fixed,mid);
+          const la=run.axis==='x'?toWorld(b,a,run.fixed):toWorld(b,run.fixed,a);
+          const lb=run.axis==='x'?toWorld(b,bb,run.fixed):toWorld(b,run.fixed,bb);
+          const gy0=Math.min(heightAt(la.x,la.z),heightAt(lc.x,lc.z),heightAt(lb.x,lb.z))-0.25;
+          const gy1=Math.max(heightAt(la.x,la.z),heightAt(lc.x,lc.z),heightAt(lb.x,lb.z))+rH;
+          panels[rtype].push({x:lc.x,z:lc.z,y:gy0,rot:b.rot,sx:run.axis==='x'?panLen+0.08:thick,sy:gy1-gy0,sz:run.axis==='x'?thick:panLen+0.08,col:tintOf(rtype)});
+          if(rtype==='wire'){ const pp=toWorld(b,run.axis==='x'?a:run.fixed,run.axis==='x'?run.fixed:a);
+            posts.push({x:pp.x,z:pp.z,y:heightAt(pp.x,pp.z)-0.15,rot:b.rot,sx:0.16,sy:rH+0.3,sz:0.16}); } }
+        if(rtype==='wire'){ const pp=toWorld(b,run.axis==='x'?run.to:run.fixed,run.axis==='x'?run.fixed:run.to);
+          posts.push({x:pp.x,z:pp.z,y:heightAt(pp.x,pp.z)-0.15,rot:b.rot,sx:0.16,sy:rH+0.3,sz:0.16}); }
+        const cm=run.axis==='x'?toWorld(b,(run.from+run.to)/2,run.fixed):toWorld(b,run.fixed,(run.from+run.to)/2);
+        if(run.axis==='x') addColliders(cm.x,cm.z,runLen,0.55,b.rot); else addColliders(cm.x,cm.z,0.55,runLen,b.rot); }
+      for(const gs of [-1,1]){ const gp=toWorld(b,gateOff+gs*gateHalf,hz); // gate posts (both jambs)
+        posts.push({x:gp.x,z:gp.z,y:heightAt(gp.x,gp.z)-0.15,rot:b.rot,sx:0.3,sy:height+0.35,sz:0.3}); }
+      if(rnd()<0.85){ const a2=0.7+rnd()*0.8; // steel gate left ajar inward
+        const hinge=toWorld(b,gateOff-gateHalf,hz);
+        const lc2={lx:gateOff-gateHalf+Math.cos(a2)*1.6,lz:hz-Math.sin(a2)*1.6}; const gc=toWorld(b,lc2.lx,lc2.lz);
+        panels.wire.push({x:gc.x,z:gc.z,y:heightAt(hinge.x,hinge.z)-0.1,rot:b.rot+a2,sx:3.2,sy:1.4,sz:0.07,col:0xd8dee2}); }
+      yardRects.push({x:b.x,z:b.z,rot:b.rot,hx,hz}); yardCount++; }
+    const mkPanels=(list,mat,shadow=true)=>{ if(!list.length) return; const m=new THREE.InstancedMesh(boxGeo,mat,list.length);
+      list.forEach((p,i)=>{ dummy.position.set(p.x,p.y,p.z); dummy.rotation.set(0,p.rot,0); dummy.scale.set(p.sx,p.sy,p.sz); dummy.updateMatrix(); m.setMatrixAt(i,dummy.matrix); if(p.col!==undefined) m.setColorAt(i,new THREE.Color(p.col)); });
+      m.castShadow=shadow; m.receiveShadow=true; scene.add(m); };
+    mkPanels(panels.brick,brickMat); mkPanels(panels.precast,precastMat); mkPanels(panels.corr,corrMat);
+    mkPanels(panels.wire,wireMat,false); mkPanels(posts,postMat);
+    worldBits.yards=yardCount; worldBits.yardList=yardRects; }
   worldBits.tallBuildings=tallB; worldBits.lowBuildings=lowB; worldBits.tallMesh=tallMesh; worldBits.lowMesh=lowMesh;
 
   // --- Murals & graffiti walls (drawn canvas art on real building faces) ---
