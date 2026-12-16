@@ -1172,6 +1172,13 @@ export function buildWorld(THREE, scene){
   // Traffic lights: mast-arm signals over EVERY approach lane, heads facing the traffic they control,
   // big lensed aspects with visors on yellow backing boards + additive glow halos (visible at distance, day/night)
   const tlNodes=['joburg','germiston','soweto','pretoria','tembisa','sandton','g_0_0','g_-200_-200','g_200_200','g_-400_200','g_0_-400','g_200_-200','g_-200_200','g_400_0','g_0_200'];
+  { // every other junction that needs robots too: all place centres + any 3+-way junction on classified roads
+    const seen=new Set(tlNodes);
+    const classW=em=>{ if(!em) return 1; if(em.freeway) return (em.cls||'')[0]==='N'?6:4.5; if((em.cls||'').startsWith('R')) return 3.2; if((em.cls||'').startsWith('M')) return 2.4; return em.cls==='gravel'?0.4:1; };
+    for(const nid of Object.keys(graph)){ if(seen.has(nid)) continue;
+      let deg=0,score=0;
+      for(const [a,b] of edges){ if(a!==nid&&b!==nid) continue; deg++; score+=classW(meta[[a,b].sort().join('|')]||{}); }
+      if((deg>=3&&(PLACES[nid]||score>=11))||(PLACES[nid]&&deg>=2)){ seen.add(nid); tlNodes.push(nid); } } }
   const glowTex=canvasTexture(128,128,(g,w,h)=>{ const gr=g.createRadialGradient(64,64,2,64,64,62); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(0.35,'rgba(255,255,255,0.5)'); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h); });
   tlNodes.forEach((nid,ti)=>{ const n=graph[nid]; if(!n) return;
     const tspot=clearSignSpot(n.x+9,n.z+9,9); const ngy=heightAt(tspot.x,tspot.z);
@@ -1183,11 +1190,21 @@ export function buildWorld(THREE, scene){
     const blackMat=new THREE.MeshStandardMaterial({color:0x111827,roughness:0.6,metalness:0.2});
     const yellowMat=new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.55,metalness:0.1});
     const cols=[0xff2a1e,0xffb000,0x2bff4d];
-    const lampMats=cols.map(c=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.12,roughness:0.3}));
-    const glowMats=cols.map(c=>new THREE.SpriteMaterial({map:glowTex,color:c,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
+    // Approaches + phase groups by road axis: through-pairs (both directions on the same road) share green,
+    // conflicting axes alternate — a fully functioning two/multi-phase junction for drivers from every side.
+    const approaches=[];
     for(const [a,b] of edges){ if(a!==nid&&b!==nid) continue; const other=graph[a===nid?b:a]; if(!other) continue;
       const ek=[a,b].sort().join('|'); const em=meta[ek]||{}; const half=roadWidthFor(em,surface[ek])/2;
-      let dx=other.x-n.x, dz=other.z-n.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl; // node -> neighbour (outward)
+      let dx=other.x-n.x, dz=other.z-n.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+      approaches.push({otherId:other.id,dx,dz,half}); }
+    const phaseAxes=[]; const approachGroup={};
+    for(const ap of approaches){ const axis=((Math.atan2(ap.dz,ap.dx)%Math.PI)+Math.PI)%Math.PI;
+      let gi=phaseAxes.findIndex(ax=>{ let d=Math.abs(ax-axis); d=Math.min(d,Math.PI-d); return d<0.45; });
+      if(gi<0){ phaseAxes.push(axis); gi=phaseAxes.length-1; }
+      ap.group=gi; approachGroup[ap.otherId]=gi; }
+    const lampMatsByGroup=phaseAxes.map(()=>cols.map(c=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.12,roughness:0.3})));
+    const glowMatsByGroup=phaseAxes.map(()=>cols.map(c=>new THREE.SpriteMaterial({map:glowTex,color:c,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending})));
+    for(const ap of approaches){ const dx=ap.dx, dz=ap.dz, half=ap.half;
       const lx=-dz, lz=dx; // left of approaching traffic (they travel along -d into the junction)
       const poleX=n.x+dx*11+lx*(half+2.4), poleZ=n.z+dz*11+lz*(half+2.4);
       const pgy=heightAt(poleX,poleZ);
@@ -1202,10 +1219,13 @@ export function buildWorld(THREE, scene){
       const board=new THREE.Mesh(new THREE.BoxGeometry(1.75,3.9,0.1),yellowMat); board.position.set(0,5.9,-0.2); head.add(board); // yellow backing board
       const box=new THREE.Mesh(new THREE.BoxGeometry(1.3,3.4,0.5),blackMat); box.position.set(0,5.9,0); box.castShadow=true; head.add(box);
       cols.forEach((c,i)=>{ const ly=7.0-i*1.1;
-        const lamp=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.42,0.16,16),lampMats[i]); lamp.rotation.x=Math.PI/2; lamp.position.set(0,ly,0.3); head.add(lamp);
+        const lamp=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.42,0.16,16),lampMatsByGroup[ap.group][i]); lamp.rotation.x=Math.PI/2; lamp.position.set(0,ly,0.3); head.add(lamp);
         const visor=new THREE.Mesh(new THREE.BoxGeometry(1.0,0.07,0.62),blackMat); visor.position.set(0,ly+0.44,0.52); visor.rotation.x=0.35; head.add(visor);
-        const spr=new THREE.Sprite(glowMats[i]); spr.position.set(0,ly,0.6); spr.scale.set(2.7,2.7,1); head.add(spr); }); }
-    worldBits.trafficLights.push({nodeId:nid,x:n.x,z:n.z,lamps:lampMats.map(m=>({material:m})),glows:glowMats.map(m=>({material:m})),phase:(ti%4)});
+        const spr=new THREE.Sprite(glowMatsByGroup[ap.group][i]); spr.position.set(0,ly,0.6); spr.scale.set(2.7,2.7,1); head.add(spr); }); }
+    worldBits.trafficLights.push({nodeId:nid,x:n.x,z:n.z,phase:(ti%4),groups:phaseAxes.length,approachGroup,
+      approaches:approaches.map(a2=>({from:a2.otherId,dx:a2.dx,dz:a2.dz,group:a2.group})),
+      lampsByGroup:lampMatsByGroup.map(ms=>ms.map(m=>({material:m}))), glowsByGroup:glowMatsByGroup.map(ms=>ms.map(m=>({material:m}))),
+      lamps:lampMatsByGroup[0].map(m=>({material:m})), glows:glowMatsByGroup[0].map(m=>({material:m}))});
   });
   // Stop lines + zebra crossings at signalised junctions (instanced paint)
   { const marks=[];

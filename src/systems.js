@@ -162,7 +162,7 @@ export class TrafficCar{
     let targetSpeed=cruiseEff;
     // Signalised junction: roll to the stop line on red, ease off on amber
     const tl=ctx.trafficLights?.find(t=>t.nodeId===this.path[this.pathIdx]);
-    if(tl && dNode<24){ const st=lightState(tl,ctx.time);
+    if(tl && dNode<24){ const st=lightState(tl,ctx.time,tl.approachGroup?.[this.path[this.pathIdx-1]]||0); // obey MY approach's signal, not the cross road's
       if(st==='red'){ targetSpeed=Math.min(targetSpeed,Math.max(0,(dNode-9)*1.1)); if(dNode<11) targetSpeed=0; }
       else if(st==='amber') targetSpeed=Math.min(targetSpeed,8); }
     // --- Perception: other drivers, the player (predicted), pedestrians and cyclists ---
@@ -248,9 +248,12 @@ export class TrafficCar{
     if((!this.wp||this.wp.length===0)&&dNode<8){ this.pathIdx++; this._wpFor=-1; }
   }
 }
-export function lightState(tl,time){
-  const cycle=24; const t=((time+tl.phase*6)%cycle+cycle)%cycle;
-  return t<11?'green': t<14?'amber':'red';
+export function lightState(tl,time,group=0){
+  // Multi-phase: each road-axis group gets green 8s + amber 2s per cycle; conflicting groups stay red.
+  const n=Math.max(1,tl.groups||1), slotLen=12, cycle=n*slotLen;
+  const t=((time+tl.phase*6)%cycle+cycle)%cycle;
+  const slot=Math.floor(t/slotLen); if(slot!==group) return 'red';
+  const lt=t-slot*slotLen; return lt<8?'green':lt<10?'amber':'red';
 }
 export function nearestNodeFor(world,x,z){ let best=null,bd=1e18; for(const n of Object.values(world.graph)){ const d=(n.x-x)**2+(n.z-z)**2; if(d<bd){bd=d;best=n.id;} } return best; }
 export function normAngle(a){ while(a>Math.PI)a-=Math.PI*2; while(a<-Math.PI)a+=Math.PI*2; return a; }

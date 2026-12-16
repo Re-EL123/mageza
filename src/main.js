@@ -516,8 +516,15 @@ function checkOffences(dt){
   for(const cam of worldData.cameras){ const key='cam'+cam.x+'_'+cam.z; if(Math.hypot(cam.x-x,cam.z-z)<16&&kmh>cam.limitKmh+12&&elapsed>(finesCooldown[key]||0)){ finesCooldown[key]=elapsed+25; applyFine('speeding',`Speed camera: ${Math.round(kmh)} km/h in ${cam.limitKmh} zone`); } }
   // police proximity speeding
   for(const p of policeCars){ const d=Math.hypot(p.pos.x-x,p.pos.z-z); if(d<95&&kmh>limit+25&&elapsed>(finesCooldown.police||0)){ finesCooldown.police=elapsed+18; applyFine('speeding',`Metro Police clocked you at ${Math.round(kmh)} km/h (limit ${limit})`); break; } }
-  // red lights
-  for(const tl of worldData.trafficLights){ const key='tl'+tl.nodeId; if(Math.hypot(tl.x-x,tl.z-z)<11&&kmh>18&&lightState(tl,simElapsed)==='red'&&elapsed>(finesCooldown[key]||0)){ finesCooldown[key]=elapsed+20; applyFine('redLight','Ran a red light'); break; } }
+  // red lights: only for the signal governing MY approach (positioned along that road, heading into the junction)
+  { const fx=-Math.sin(vehicleState.heading), fz=-Math.cos(vehicleState.heading);
+    for(const tl of worldData.trafficLights){ const dxn=x-tl.x, dzn=z-tl.z, dn=Math.hypot(dxn,dzn); if(dn>26||dn<1) continue;
+      let ap=null,bestToward=0.55;
+      for(const a of tl.approaches||[]){ const along=(dxn*a.dx+dzn*a.dz)/dn, lat=Math.abs(-dxn*a.dz+dzn*a.dx), toward=-(fx*a.dx+fz*a.dz);
+        if(along>0.55&&lat<9&&toward>bestToward){ bestToward=toward; ap=a; } }
+      if(!ap) continue;
+      const key='tl'+tl.nodeId;
+      if(dn<13&&kmh>18&&lightState(tl,simElapsed,ap.group)==='red'&&elapsed>(finesCooldown[key]||0)){ finesCooldown[key]=elapsed+20; applyFine('redLight','Ran a red light'); break; } } }
   // severe speeding dangerous
   if(kmh>175&&elapsed>(finesCooldown.danger||0)){ finesCooldown.danger=elapsed+30; applyFine('dangerous','Dangerous driving — excessive speed'); }
 }
@@ -921,7 +928,7 @@ async function buildGame(){
       note:'Drive to a pump, stop, press F to refuel. A full tank is 65 L.', gpsPlaceId:pet.placeId, focusObj:null})); }
   for(const tl of worldData.trafficLights){
     addHitProxy(tl.x,worldData.heightAt(tl.x,tl.z)+5,tl.z,14,11,14,()=>({title:' Traffic light', short:'Signal • now '+lightState(tl,simElapsed).toUpperCase(),
-      rows:[['State',lightState(tl,simElapsed)],['Cycle','11s green • 3s amber • 10s red']], note:'Running a red light = R1,000 fine. NPC traffic stops here too.', gpsPlaceId:nearestPlace(tl.x,tl.z).id, focusObj:null})); }
+      rows:[['State (axis 1)',lightState(tl,simElapsed,0).toUpperCase()],['Phases',(tl.groups||1)+' road axes alternate'],['Cycle','green 8s • amber 2s per axis']], note:'Every approach has its own signal: obey the head over YOUR lane. Running a red = R1,000 fine. NPC traffic stops here too.', gpsPlaceId:nearestPlace(tl.x,tl.z).id, focusObj:null})); }
   for(const cam of worldData.cameras){
     addHitProxy(cam.x,worldData.heightAt(cam.x,cam.z)+4,cam.z,3,8,3,()=>({title:' Speed camera', short:'Limit '+cam.limitKmh+' km/h',
       rows:[['Limit',cam.limitKmh+' km/h'],['Fine','R750 speeding']], note:'Over the limit +12 km/h through the beam triggers the fine.', gpsPlaceId:nearestPlace(cam.x,cam.z).id, focusObj:null})); }
@@ -1441,9 +1448,10 @@ function updateEnvironment(dt){
   sun.intensity+=flash; hemi.intensity+=flash*0.5;
   if(rainPoints){ rainPoints.visible=amtRain>0.04; if(rainPoints.visible){ rainPoints.material.opacity=amtRain*0.9; rainPoints.position.set(px,18,pz); const arr=rainPoints.geometry.attributes.position; for(let i=0;i<arr.count;i+=3){ let y=arr.getY(i)-dt*42; if(y<0)y=55; arr.setY(i,y);} arr.needsUpdate=true; } }
   // traffic lights
-  for(const tl of worldData.trafficLights){ const st=lightState(tl,simElapsed); const on=[st==='red',st==='amber',st==='green'];
-    tl.lamps.forEach((l,i)=>l.material.emissiveIntensity=on[i]?3.4:0.12);
-    tl.glows?.forEach((g,i)=>g.material.opacity=on[i]?0.95:0); }
+  for(const tl of worldData.trafficLights){ const gs=tl.lampsByGroup||[tl.lamps], gls=tl.glowsByGroup||[tl.glows];
+    gs.forEach((lamps,gi)=>{ const st=lightState(tl,simElapsed,gi); const on=[st==='red',st==='amber',st==='green'];
+      lamps.forEach((l,i)=>l.material.emissiveIntensity=on[i]?3.4:0.12);
+      gls[gi]?.forEach((g,i)=>g.material.opacity=on[i]?0.95:0); }); }
   // police light flash
   sirenTimer-=dt; const alt=Math.floor(elapsed*3)%2===0;
   for(const p of policeCars){ const lights=p.mesh.userData.policeLights; if(lights){ lights[0].material.emissiveIntensity=alt?2.5:0.15; lights[1].material.emissiveIntensity=alt?0.15:2.5; } }
