@@ -256,6 +256,10 @@ export function buildWorld(THREE, scene){
   world.streamer=makeChunkStreamer(world.levels.chunks,{radius:700,maxActive:10});
   const heightAt=(x,z)=>flattenedHeight(x,z,graph,edges,curves);
   world.heightAt=heightAt; worldBits.heightAt=heightAt; worldBits.world=world;
+  // Road-clash test for furniture placed along other corridors (rail stations etc.): true only if
+  // the footprint is over a carriageway AND low enough to be an obstacle (elevated decks are fine).
+  const roadHalfOf=inf=> inf.freeway?((inf.cls||'')[0]==='N'?11:9.5):(inf.cls||'').startsWith('R')?7.5:(inf.cls||'').startsWith('M')?7:inf.surf==='gravel'?4.5:6;
+  const roadClash=(x,z,yBottom,clear=9)=>{ const inf=nearestRoadInfo(world,x,z); return inf.dist<roadHalfOf(inf)+clear && yBottom<heightAt(x,z)+4.5; };
 
   // --- Ground: displaced Highveld terrain, vertex-coloured by height (dry highs, green dips, rocky ridge) ---
   const groundTex=canvasTexture(512,512,(g,w,h)=>{ g.fillStyle='#7d8f4e'; g.fillRect(0,0,w,h);
@@ -650,15 +654,17 @@ export function buildWorld(THREE, scene){
           for(const segOff of [-30,0,30]){ // platform follows the track curve in segments (a single 90u slab would swing into the track on bends)
             const sri=Math.max(0,Math.min(rows.length-1,bi+Math.round(segOff/(len/nS)))); const sr=rows[sri]; const syaw=Math.atan2(sr.tx,sr.tz);
             const px3=sr.x+sr.nx*side*5.0, pz3=sr.z+sr.nz*side*5.0;
+            if(roadClash(px3,pz3,sr.y+0.57,9)) continue; // never a platform across a carriageway it is not well above
             const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,31),platMat);
             plat.position.set(px3,sr.y+0.85,pz3); plat.rotation.y=syaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
             if(!((line._crossings||[]).some(cr=>sri>=cr.start-12&&sri<=cr.end+12))) // no collider at all near bridges: platform is overhead there
               worldBits.colliders.push({x:px3,z:pz3,hw:1.6,hd:15.5,rot:syaw,y0:sr.y+0.57,y1:sr.y+1.13}); } // elevated platform: height-aware, never blocks traffic passing UNDER it
-          const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat);
-          roof.position.set(px2+r.nx*side*0.4,py2+2.6,pz2+r.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
-          for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat);
-            const ox=Math.sin(yaw), oz=Math.cos(yaw);
-            post.position.set(px2+r.nx*side*0.4+ox*dz2,py2+1.3,pz2+r.nz*side*0.4+oz*dz2); scene.add(post); } }
+          if(!roadClash(px2,pz2,py2,6)){
+            const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat);
+            roof.position.set(px2+r.nx*side*0.4,py2+2.6,pz2+r.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
+            for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat);
+              const ox=Math.sin(yaw), oz=Math.cos(yaw);
+              post.position.set(px2+r.nx*side*0.4+ox*dz2,py2+1.3,pz2+r.nz*side*0.4+oz*dz2); scene.add(post); } } }
         const signTex=canvasTexture(512,96,(g,w,h)=>{ g.fillStyle='#0b3d66'; g.beginPath(); g.roundRect(2,2,w-4,h-4,14); g.fill();
           g.strokeStyle='rgba(255,255,255,0.9)'; g.lineWidth=5; g.stroke();
           g.fillStyle='#fff'; g.font='900 44px Arial'; g.textAlign='center'; g.fillText(sName.toUpperCase(),w/2,62); });
@@ -666,7 +672,7 @@ export function buildWorld(THREE, scene){
           ? new THREE.Mesh(new THREE.BoxGeometry(3.6,0.7,0.1),[shelterMat,shelterMat,shelterMat,shelterMat,new THREE.MeshBasicMaterial({map:signTex}),new THREE.MeshBasicMaterial({map:signTex})])
           : new THREE.Mesh(new THREE.PlaneGeometry(3.6,0.7),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));
         { const px2=r.x+r.nx*6.2, pz2=r.z+r.nz*6.2;
-          board.position.set(px2,r.y+2.0,pz2); board.rotation.y=yaw+Math.PI/2; scene.add(board); } }
+          if(!roadClash(px2,pz2,r.y,4)){ board.position.set(px2,r.y+2.0,pz2); board.rotation.y=yaw+Math.PI/2; scene.add(board); } } }
         stationObjs.push({name:sName,x:sx,z:sz,s:len*bi/nS});
       }
       if(line.type!=='shosholoza'){ // overhead equipment: contact wires over both tracks + portal gantries (pantographs reach y≈5.15)
@@ -689,17 +695,21 @@ export function buildWorld(THREE, scene){
         const {rl,row,ri}=best; const yaw=Math.atan2(row.tx,row.tz);
         const side=((pl.x-row.x)*row.nx+(pl.z-row.z)*row.nz)>=0?1:-1;
         const px2=row.x+row.nx*side*5.0, pz2=row.z+row.nz*side*5.0;
-        const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2);
-        plat.position.set(px2,row.y+0.85,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
-        if(!((rl.def._crossings||[]).some(cr=>ri>=cr.start-12&&ri<=cr.end+12))) worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
-        const plat2=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2); // opposite face for the other direction's left track
-        plat2.position.set(row.x-row.nx*side*5.0,row.y+0.85,row.z-row.nz*side*5.0); plat2.rotation.y=yaw; plat2.castShadow=true; plat2.receiveShadow=true; scene.add(plat2);
-        if(!((rl.def._crossings||[]).some(cr=>ri>=cr.start-12&&ri<=cr.end+12))) worldBits.colliders.push({x:row.x-row.nx*side*5.0,z:row.z-row.nz*side*5.0,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
-        const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat2);
-        roof.position.set(px2+row.nx*side*0.4,row.y+2.6,pz2+row.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
-        for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat2);
-          const ox=Math.sin(yaw), oz=Math.cos(yaw);
-          post.position.set(px2+row.nx*side*0.4+ox*dz2,row.y+1.3,pz2+row.nz*side*0.4+oz*dz2); scene.add(post); }
+        const platOk=!roadClash(px2,pz2,row.y+0.57,9);
+        if(platOk){
+          const plat=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2);
+          plat.position.set(px2,row.y+0.85,pz2); plat.rotation.y=yaw; plat.castShadow=true; plat.receiveShadow=true; scene.add(plat);
+          if(!((rl.def._crossings||[]).some(cr=>ri>=cr.start-12&&ri<=cr.end+12))) worldBits.colliders.push({x:px2,z:pz2,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
+          const plat2=new THREE.Mesh(new THREE.BoxGeometry(3,0.55,44),platMat2); // opposite face for the other direction's left track
+          plat2.position.set(row.x-row.nx*side*5.0,row.y+0.85,row.z-row.nz*side*5.0); plat2.rotation.y=yaw; plat2.castShadow=true; plat2.receiveShadow=true; scene.add(plat2);
+          if(!((rl.def._crossings||[]).some(cr=>ri>=cr.start-12&&ri<=cr.end+12))) worldBits.colliders.push({x:row.x-row.nx*side*5.0,z:row.z-row.nz*side*5.0,hw:1.6,hd:22,rot:yaw,y0:row.y+0.57,y1:row.y+1.13});
+        }
+        if(!roadClash(px2,pz2,row.y,6)){
+          const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.12,30),shelterMat2);
+          roof.position.set(px2+row.nx*side*0.4,row.y+2.6,pz2+row.nz*side*0.4); roof.rotation.y=yaw; roof.castShadow=true; scene.add(roof);
+          for(const dz2 of [-12,0,12]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,2.6,6),shelterMat2);
+            const ox=Math.sin(yaw), oz=Math.cos(yaw);
+            post.position.set(px2+row.nx*side*0.4+ox*dz2,row.y+1.3,pz2+row.nz*side*0.4+oz*dz2); scene.add(post); } }
         const sName=pl.name.replace(' CBD','')+' Station';
         const signTex=canvasTexture(512,96,(g,w,h)=>{ g.fillStyle='#0b3d66'; g.beginPath(); g.roundRect(2,2,w-4,h-4,14); g.fill();
           g.strokeStyle='rgba(255,255,255,0.9)'; g.lineWidth=5; g.stroke();
@@ -707,7 +717,7 @@ export function buildWorld(THREE, scene){
           while(g.measureText(sName.toUpperCase()).width>470&&fs>18){ fs-=4; g.font=`900 ${fs}px Arial`; }
           g.fillText(sName.toUpperCase(),w/2,62); });
         const board=new THREE.Mesh(new THREE.PlaneGeometry(3.6,0.7),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));
-        board.position.set(px2+row.nx*side*1.2,row.y+2.0,pz2+row.nz*side*1.2); board.rotation.y=yaw+Math.PI/2; scene.add(board);
+        if(!roadClash(px2+row.nx*side*1.2,pz2+row.nz*side*1.2,row.y,4)){ board.position.set(px2+row.nx*side*1.2,row.y+2.0,pz2+row.nz*side*1.2); board.rotation.y=yaw+Math.PI/2; scene.add(board); }
         rl.stations.push({name:sName,x:row.x,z:row.z,s:rl.len*ri/Math.max(1,rl.rows.length-1)});
       } }
     { const railGrid=new Map();

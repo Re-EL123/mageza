@@ -44,7 +44,7 @@ export function loadFactor(Fz, Fz0 = 4200, sens = 0.10) {
 // Engine torque curves (Nm vs rpm). Diesel makes its torque low and runs out early; petrol
 // needs revs and pulls to a higher redline.
 export const TORQUE_PETROL = [[0, 95], [900, 135], [2000, 160], [3200, 172], [4400, 168], [5600, 145], [6600, 105], [7200, 0]];
-export const TORQUE_DIESEL = [[0, 190], [900, 300], [1600, 360], [2400, 355], [3200, 305], [4000, 215], [4800, 100], [5200, 0]];
+export const TORQUE_DIESEL = [[0, 250], [900, 390], [1600, 470], [2400, 460], [3200, 395], [4000, 280], [4800, 130], [5200, 0]];
 export function torqueAt(curve, rpm) {
   if (!curve || !curve.length) return 0;
   if (rpm <= curve[0][0]) return curve[0][1];
@@ -368,8 +368,9 @@ export async function createVehiclePhysics(cfg) {
       // ---- wheel spin ----
       // The tyre is far stiffer than a 1/60 s explicit step, so the wheel angular velocity is
       // solved implicitly (a few Newton iterations) instead of integrated Euler-style.
-      let brakeT = (w.front ? 1450 : 800) * brakeIn;
+      let brakeT = (w.front ? 1800 : 1000) * brakeIn;
       if (!w.front) brakeT += (input.handbrake || 0) * 1600;
+      if (!throttleIn && w.driven && !clutch) brakeT += 40 + rpm * 0.03; // engine braking / driveline drag
       let driveT = w.driveTorque;
       if (tcOn && driveT !== 0 && slipOf(w.omega) > 0.28) driveT *= 0.25;
       let omega = w.omega;
