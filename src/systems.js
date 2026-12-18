@@ -529,8 +529,41 @@ export class AudioEngine{
   constructor(){ this.ctx=null; this.muted=false; this.radioOn=false; this.radioTimer=null; this.step=0; }
   init(){ if(this.ctx) return; try{ this.ctx=new (window.AudioContext||window.webkitAudioContext)(); this.master=this.ctx.createGain(); this.master.gain.value=this.soundBoost?0.85:0.5; this.master.connect(this.ctx.destination);
     this.engineOsc=this.ctx.createOscillator(); this.engineOsc.type='sawtooth'; this.engineFilter=this.ctx.createBiquadFilter(); this.engineFilter.type='lowpass'; this.engineFilter.frequency.value=420;
-    this.engineGain=this.ctx.createGain(); this.engineGain.gain.value=0; this.engineOsc.connect(this.engineFilter).connect(this.engineGain).connect(this.master); this.engineOsc.start(); }catch(e){} }
+    this.engineGain=this.ctx.createGain(); this.engineGain.gain.value=0; this.engineOsc.connect(this.engineFilter).connect(this.engineGain).connect(this.master); this.engineOsc.start();
+    // Continuous road/tyre/wind noise: one white-noise buffer, three filtered chains + a rattle.
+    const dur=2, sr=this.ctx.sampleRate, buf=this.ctx.createBuffer(1,sr*dur,sr), d=buf.getChannelData(0);
+    let last=0; for(let i=0;i<d.length;i++){ const w=Math.random()*2-1; last=(last+0.03*w)/1.03; d[i]=last*3.2; }
+    this.noiseBuffer=buf;
+    this.cabinFilter=this.ctx.createBiquadFilter(); this.cabinFilter.type='lowpass'; this.cabinFilter.frequency.value=14000; this.cabinFilter.connect(this.master);
+    const chain=(type,freq,q)=>{ const src=this.ctx.createBufferSource(); src.buffer=buf; src.loop=true;
+      const f=this.ctx.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q;
+      const g=this.ctx.createGain(); g.gain.value=0; src.connect(f).connect(g).connect(this.cabinFilter); src.start(); return {src,f,g}; };
+    this.tyreNoise=chain('bandpass',900,0.7);
+    this.roadNoise=chain('lowpass',260,0.5);
+    this.windNoise=chain('bandpass',500,0.4);
+    this.rattleOsc=this.ctx.createOscillator(); this.rattleOsc.type='sawtooth'; this.rattleOsc.frequency.value=46;
+    this.rattleGain=this.ctx.createGain(); this.rattleGain.gain.value=0;
+    this.rattleFilter=this.ctx.createBiquadFilter(); this.rattleFilter.type='bandpass'; this.rattleFilter.frequency.value=320; this.rattleFilter.Q.value=4;
+    this.rattleOsc.connect(this.rattleFilter).connect(this.rattleGain).connect(this.cabinFilter); this.rattleOsc.start();
+    }catch(e){} }
   setEngine(rpm01,running,speedKmh){ if(!this.ctx||this.muted) return; const f=running?55+rpm01*165+(speedKmh||0)*0.4:0; this.engineOsc.frequency.setTargetAtTime(f,this.ctx.currentTime,0.06); this.engineGain.gain.setTargetAtTime(running?0.06+rpm01*0.05:0,this.ctx.currentTime,0.08); }
+  // Continuous driving feel: tyre squeal before the limit, road texture by surface, wind by
+  // speed, rattles from roughness/damage. inCabin muffles everything through cabinFilter.
+  setDrive({speed=0,surface='asphalt',slip=0,damage=0,inCabin=false,wet=false,throttle=0,rpm=0}={}){
+    if(!this.ctx||this.muted) return; const now=this.ctx.currentTime, v=Math.abs(speed)||0;
+    const set=(n,g,f)=>{ n.g.gain.setTargetAtTime(g,now,0.12); if(f) n.f.frequency.setTargetAtTime(f,now,0.12); };
+    this.cabinFilter.frequency.setTargetAtTime(inCabin?700:14000,now,0.15);
+    const surf={asphalt:[0.16,900],highway:[0.10,1100],wet:[0.10,620],gravel:[0.52,420],dirt:[0.48,340],mud:[0.42,280],offroad:[0.46,380]}[surface]||[0.16,900];
+    const spd=Math.min(1,v/60);
+    set(this.roadNoise, (0.012+surf[0]*0.05)*Math.min(1,v/12), surf[1]);      // concrete thump / gravel roar
+    const squeal=Math.max(0,slip-0.08)*0.9;                                    // rises before the grip limit
+    set(this.tyreNoise, squeal*Math.min(1,0.25+v/18), 780+squeal*900);
+    set(this.windNoise, 0.003+spd*spd*0.05, 380+spd*520);                     // wind rises with speed
+    const rough=(surface==='gravel'||surface==='dirt'||surface==='offroad')?1:0.18;
+    const rattle=(0.0008+rough*spd*0.004+Math.max(0,damage-30)/100*spd*0.02)*(inCabin?1:0.4);
+    this.rattleGain.gain.setTargetAtTime(rattle,now,0.15);
+    this.rattleOsc.frequency.setTargetAtTime(34+v*1.4+Math.max(0,damage-40)*0.3,now,0.1);
+  }
   beep(freq=760,dur=0.12,type='square',vol=0.15){ if(!this.ctx||this.muted)return; const o=this.ctx.createOscillator(),gn=this.ctx.createGain(); o.type=type;o.frequency.value=freq; gn.gain.setValueAtTime(vol,this.ctx.currentTime); gn.gain.exponentialRampToValueAtTime(0.001,this.ctx.currentTime+dur); o.connect(gn).connect(this.master); o.start(); o.stop(this.ctx.currentTime+dur); }
   horn(){ this.beep(370,0.45,'square',0.22); this.beep(440,0.45,'square',0.18); }
   click(){ this.beep(1200,0.05,'square',0.06); }

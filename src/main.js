@@ -1283,7 +1283,7 @@ function toggleEnterExit(){
     if(Math.abs(vehicleState.speed)>1.2){ toast('Stop the vehicle before getting out.'); return; }
     inVehicle=false; const side=new THREE.Vector3(-2.2,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),vehicleState.heading); // step out on the LEFT (kerb side)
     onFootPerson.position.copy(playerVehicle.position).add(side); onFootPerson.visible=true; playerVehicle.visible=true;
-    audio.setEngine(0,false,0); toast('On foot — WASD to walk, E to get back in the '+VEHICLES[S.vehicle].short);
+    audio.setEngine(0,false,0); audio.setDrive({speed:0,surface:'asphalt',slip:0,damage:0,inCabin:false}); toast('On foot — WASD to walk, E to get back in the '+VEHICLES[S.vehicle].short);
   } else {
     const d=Math.hypot(onFootPerson.position.x-playerVehicle.position.x,onFootPerson.position.z-playerVehicle.position.z);
     if(d>7){ toast('Walk closer to your vehicle to enter (E).'); return; }
@@ -1375,6 +1375,8 @@ function updatePlayer(dt){
       if(engineOn&&(fwdIn||backIn)) S.fuel=clamp(S.fuel-dt*(0.10+Math.abs(vehicleState.speed)*0.004+((vehicleState.surface==='gravel')?0.03:0)),0,100);
       vehicleState.engineOn=engineOn;
       audio.setEngine(clamp(physicsRig.rpm/5200,0,1),engineOn&&inVehicle,Math.abs(vehicleState.speed)*3);
+      { const w=physicsRig.debug().wheels; const slip=w.length?Math.max(...w.map(x=>Math.abs(x.slipAngle||0))):0;
+        audio.setDrive({speed:Math.abs(vehicleState.speed)*3,surface:surf,slip,damage:S.damage,inCabin:camMode===2,wet:weather.wet,throttle:driveInput.throttle,rpm:physicsRig.rpm}); }
       collideWorld(dt,true); // pedestrians only
       return;
     }
@@ -1489,6 +1491,7 @@ function updatePlayer(dt){
     // audio engine
     const rpm=clamp(Math.abs(vehicleState.speed)/topUnits,0,1)*0.7+(fwdIn?0.3:0);
     audio.setEngine(rpm,engineOn&&inVehicle,Math.abs(vehicleState.speed)*3);
+    audio.setDrive({speed:vehicleState.speed*3,surface:surf,slip:Math.abs(vehicleState.steering)*Math.min(1,Math.abs(vehicleState.speed)/12)*0.35,damage:S.damage,inCabin:camMode===2,wet:weather.wet,throttle:fwdIn?1:0,rpm});
     vehicleState.rpm=rpm; vehicleState.engineOn=engineOn&&condition()>2;
   } else {
     // on foot: camera-relative movement with acceleration and world collision
@@ -1518,7 +1521,7 @@ function updatePlayer(dt){
     } else animatePerson(onFootPerson,elapsed,0.12);
     onFootPerson.position.y=worldData?.heightAt?worldData.heightAt(onFootPerson.position.x,onFootPerson.position.z):0;
     playerVehicle.position.y=worldData?.heightAt?worldData.heightAt(playerVehicle.position.x,playerVehicle.position.z):0; playerVehicle.rotation.x=0; playerVehicle.rotation.z=0;
-    audio.setEngine(0,false,0);
+    audio.setEngine(0,false,0); audio.setDrive({speed:0,surface:'asphalt',slip:0,damage:0,inCabin:false});
   }
   if(inVehicle){ const dkm=Math.abs(vehicleState.speed)*dt/1000; S.odometer=(S.odometer||0)+dkm; S.tripKm=(S.tripKm||0)+dkm; } // odometer + trip accumulate only while driving
 }
@@ -1653,7 +1656,9 @@ function updateRefuelChannel(dtSim){
 }
 function updateDust(dt){
   if(!dustPoints||!inVehicle||!playerVehicle) { if(dustPoints) dustPoints.visible=false; if(smokePoints) smokePoints.visible=false; return; }
-  const surf=vehicleState.surface; const dusty=(surf==='gravel'||surf==='offroad')&&Math.abs(vehicleState.speed)>4;
+  const surf=vehicleState.surface;
+  const slipNow=physicsRig?.ready?physicsRig.debug().wheels.reduce((m,w)=>Math.max(m,Math.abs(w.slipAngle||0)),0):0;
+  const dusty=((surf==='gravel'||surf==='offroad')&&Math.abs(vehicleState.speed)>4)||(slipNow>0.16&&Math.abs(vehicleState.speed)>6); // tyre scrubbing on tar too
   dustPoints.visible=dusty||dustData.some(d=>d.life>0);
   const arr=dustPoints.geometry.attributes.position;
   if(dusty){ dustAcc+=dt*30;
