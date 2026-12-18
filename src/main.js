@@ -200,7 +200,7 @@ function selectVehicle(id,announce=true){ const changed=S.vehicle!==id; S.vehicl
 function repairCost(){ return Math.round((100-Math.max(0,100-S.damage)) * 22 / 10)*10; } // damage field is 0..100 accumulated; condition=100-damage
 function condition(){ return clamp(100-(S.damage||0),0,100); }
 function refuelCostFull(){ const need=clamp(100-S.fuel,0,100); const litres=need/100*65; return {cost:fuelCost(litres),litres}; }
-function doRepair(){ const c=repairCost(); if(S.damage<=0.5){ toast('Vehicle is already in good condition.'); return; } if(S.wallet<c){ toast(`Repair costs ${fmtR(c)} — you have ${fmtR(S.wallet)}.`); return; } S.wallet-=c; S.damage=0; toast(`Repaired for ${fmtR(c)}. Roadworthy again.`); audio.cash(); saveGame(true); }
+function doRepair(){ const c=repairCost(); if(S.damage<=0.5){ toast('Vehicle is already in good condition.'); return; } if(S.wallet<c){ toast(`Repair costs ${fmtR(c)} — you have ${fmtR(S.wallet)}.`); return; } S.wallet-=c; S.damage=0; physicsRig?.repair?.(); toast(`Fully repaired for ${fmtR(c)}. Roadworthy again.`); audio.cash(); saveGame(true); }
 function doRefuel(){ const {cost,litres}=refuelCostFull(); if(S.fuel>97){ toast('Tank is already full.'); return; } if(S.wallet<cost){ toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; } S.wallet-=cost; S.fuel=100; toast(`Filled ${litres.toFixed(1)}L for ${fmtR(cost)} @ R24.50/L`); audio.cash(); saveGame(true); }
 
 // ---------- Parcel delivery jobs ----------
@@ -1269,11 +1269,13 @@ function interact(){
   if(delivery&&inVehicle){ const dp=PLACES[delivery.destId]; if(Math.hypot(px-dp.x,pz-dp.z)<30){ if(speed<1.5){ completeDelivery(); return; } toast('Stop to offload the parcel.'); return; } }
   // petrol
   for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16){ if(!inVehicle){ toast('Get in your vehicle to refuel at the pump.'); return; } if(speed>1.5){ toast('Stop at the pump to refuel.'); return; } startRefuelChannel(); return; } }
+  // workshop garage: pull in and stop to open the service menu
+  for(const gar of worldData.garages||[]){ if(Math.hypot(gar.x-px,gar.z-pz)<18){ if(!inVehicle){ toast('Get in your vehicle to pull into the garage.'); return; } if(speed>1.5){ toast('Stop in the garage bay to be served.'); return; } renderGarage(); openModal('garageModal'); paused=true; return; } }
   // rank routes
   const np=nearestPlace(px,pz); const rank=worldData.ranks.find(r=>r.placeId===np.id);
   if(rank&&Math.hypot(rank.x-px,rank.z-pz)<24){ renderRoutes(np); openModal('routeModal'); paused=true; return; }
   // garage hint near vehicle on foot?
-  toast(inVehicle?'Nothing here — drive to a yellow TAXI RANK, a red PETROL station, or stop next to a waiting passenger.':'Walk to your taxi and press E, or F at a rank/pump.');
+  toast(inVehicle?'Nothing here — drive to a yellow TAXI RANK, a red PETROL station, a blue GARAGE, or stop next to a waiting passenger.':'Walk to your taxi and press E, or F at a rank/pump/garage.');
 }
 
 // ---------- Physics ----------
@@ -2000,6 +2002,7 @@ function drawMinimap(canvas,big=false){
   ctx.font=big?'bold 15px Arial':'bold 10px Arial'; ctx.textAlign='center';
   for(const p of Object.values(PLACES)){ const [x,y]=worldToMap(p.x,p.z,W,H); ctx.fillStyle='#0f172a'; ctx.beginPath(); ctx.arc(x,y,big?11:7,0,7); ctx.fill(); ctx.fillStyle='#facc15'; ctx.fillText('Q',x,y+(big?5:3.5)); if(big){ ctx.fillStyle='#fff'; ctx.fillText(p.name,x,y-16);} }
   for(const pet of worldData.petrols){ const [x,y]=worldToMap(pet.x,pet.z,W,H); ctx.fillStyle='#2563eb'; ctx.beginPath(); ctx.arc(x,y,big?8:5,0,7); ctx.fill(); ctx.fillStyle='#fff'; ctx.font='900 '+(big?11:8)+'px Arial'; ctx.textAlign='center'; ctx.fillText('P',x,y+(big?4:3)); }
+  for(const gar of worldData.garages||[]){ const [x,y]=worldToMap(gar.x,gar.z,W,H); ctx.fillStyle='#1d4ed8'; ctx.beginPath(); ctx.arc(x,y,big?8:5,0,7); ctx.fill(); ctx.fillStyle='#fff'; ctx.font='900 '+(big?11:8)+'px Arial'; ctx.textAlign='center'; ctx.fillText('G',x,y+(big?4:3)); }
   // POI markers: M=mall, T=tavern, P=park (shops on big map only)
   for(const poi of worldData.pois||[]){ const L={'Shopping mall':'M',Tavern:'T',Park:'P',Shop:'S'}[poi.kind]; if(!L||(!big&&poi.kind==='Shop')) continue;
     const [x,y]=worldToMap(poi.x,poi.z,W,H); const col={M:'#a855f7',T:'#f59e0b',P:'#22c55e',S:'#38bdf8'}[poi.kind];
@@ -2025,6 +2028,7 @@ function updatePrompt(){
   if(inVehicle&&shift){ const wp=waitingNear(px,pz,16); if(wp&&Math.abs(vehicleState.speed)<1.5) txt=`${wp.name} is boarding automatically — hold still… (F to hurry them)`;
     else { for(const p of shift.passengers.filter(p=>p.state==='onboard')){ if(stopDist(p.destId,px,pz)<32&&Math.abs(vehicleState.speed)<1.5) txt=`${PLACES[p.destId].name} — your passengers hop off automatically` ; } } }
   if(!txt){ for(const pet of worldData.petrols){ if(Math.hypot(pet.x-px,pet.z-pz)<16&&inVehicle&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — refuel (${fmtR(refuelCostFull().cost)} to full)${ignition?' — ignition must be OFF (I) first':''}`; } }
+  if(!txt){ for(const gar of worldData.garages||[]){ if(Math.hypot(gar.x-px,gar.z-pz)<18&&inVehicle&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — ${gar.name}: repair (${fmtR(repairCost())}), refuel & service`; } }
   if(!txt){ const np=nearestPlace(px,pz); const rank=worldData.ranks.find(r=>r.placeId===np.id); if(rank&&Math.hypot(rank.x-px,rank.z-pz)<24) txt=`Press F — ${np.name} Taxi Rank (choose route)`; }
   if(!txt&&!inVehicle) txt='Press E — enter your '+VEHICLES[S.vehicle].short;
   const el=$('prompt'); if(txt){ el.textContent=txt; el.classList.remove('hidden'); } else el.classList.add('hidden');

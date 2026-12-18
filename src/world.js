@@ -269,7 +269,12 @@ export function buildWorld(THREE, scene){
   groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(85,85); groundTex.anisotropy=8;
   const groundGeo=new THREE.PlaneGeometry(5600,5600,120,120); groundGeo.rotateX(-Math.PI/2);
   { const pa=groundGeo.attributes.position; const cols=[]; const cDip=new THREE.Color(0x9fc184),cMid=new THREE.Color(0xffffff),cDry=new THREE.Color(0xe6d29a),cRock=new THREE.Color(0x9b938a),tmp=new THREE.Color();
-    for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)+300; const h=heightAt(wx,wz); pa.setY(i,h); // mesh offset is z+300: sample at WORLD coords so ground matches roads/objects
+    for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)+300; let h=heightAt(wx,wz); // mesh offset is z+300: sample at WORLD coords so ground matches roads/objects
+      // Keep the ground under the road surface near carriageways: with ~47u quads a slope between
+      // two vertices can otherwise interpolate straight over a road and bury it in grass.
+      const ri=nearestRoadInfo(world,wx,wz);
+      if(ri.dist<roadHalfOf(ri)+52) h=Math.min(h,heightAt(ri.px,ri.pz)-0.18);
+      pa.setY(i,h);
       if(h<0.5) tmp.copy(cDip); else if(h<4) tmp.copy(cMid).lerp(cDry,(h-0.5)/3.5); else tmp.copy(cDry).lerp(cRock,Math.min(1,(h-4)/7));
       cols.push(tmp.r,tmp.g,tmp.b); }
     groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3)); groundGeo.computeVertexNormals(); }
@@ -324,7 +329,7 @@ export function buildWorld(THREE, scene){
     for(let i=0;i<SAMP.length;i++){ const p0=SAMP[Math.max(0,i-1)],p1=SAMP[Math.min(SAMP.length-1,i+1)];
       let dx=p1.x-p0.x,dz=p1.z-p0.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
       const oo=w/2+1.7;
-      SAMP[i].nx=-dz; SAMP[i].nz=dx; SAMP[i].y=smH[i]+0.09;
+      SAMP[i].nx=-dz; SAMP[i].nz=dx; SAMP[i].y=Math.max(smH[i],rawH[i])+0.09; // smooth crown, but never below the terrain
       SAMP[i].oyP=heightAt(SAMP[i].x+SAMP[i].nx*oo,SAMP[i].z+SAMP[i].nz*oo)+0.03;
       SAMP[i].oyM=heightAt(SAMP[i].x-SAMP[i].nx*oo,SAMP[i].z-SAMP[i].nz*oo)+0.03; }
     const crownAt=off=>{ const a=Math.min(1,Math.abs(off)/(w/2)); return a<=0.36?0.055:0.055*(1-(a-0.36)/0.64); };
@@ -1171,6 +1176,28 @@ export function buildWorld(THREE, scene){
     for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.2,0.9); }
     for(const [dx,dz] of [[-9,-5],[9,-5],[-9,5],[9,5]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,6),steelMat); pole.position.set(x+dx,gy+2.5,z+dz); scene.add(pole); addCircleCollider(x+dx,z+dz,0.45); }
     worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z,y:gy}); }
+  // --- Garages / workshops: drive-in service bays with a shed, canopy, lift and sign ---
+  worldBits.garages=[];
+  { const garageDefs=[['joburg',-90],['pretoria',70],['tembisa',-60],['soweto',60],['katlehong',40],['durban',-50]];
+    let gSeed=0;
+    const shedMat=new THREE.MeshStandardMaterial({color:0xb8bcc0,roughness:0.8,metalness:0.15});
+    const bayMat=new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.6});
+    const padMat=new THREE.MeshStandardMaterial({color:0x8a8f94,roughness:0.95});
+    const doorMat=new THREE.MeshStandardMaterial({color:0x2b3036,roughness:0.6,metalness:0.4});
+    for(const [pid] of garageDefs){ const p=PLACES[pid]; if(!p) continue;
+      const gs=findSpotRect(p.x,p.z,10,11,{prefer:60,roadGap:16,seed:gSeed++*1.7,avoid:rankAvoid}); // pad + shed footprint stays clear of roads
+      const x=gs.x,z=gs.z,gy=heightAt(x,z);
+      const pad=new THREE.Mesh(new THREE.BoxGeometry(20,0.08,16),padMat); pad.position.set(x,gy+0.04,z); pad.receiveShadow=true; scene.add(pad);
+      const shed=new THREE.Mesh(new THREE.BoxGeometry(16,5.6,9),shedMat); shed.position.set(x,gy+2.8,z-8); shed.castShadow=true; scene.add(shed);
+      addColliders(x,z-8,16,9);
+      const roof=new THREE.Mesh(new THREE.BoxGeometry(17,0.4,10),bayMat); roof.position.set(x,gy+5.8,z-8); roof.castShadow=true; scene.add(roof);
+      const door=new THREE.Mesh(new THREE.PlaneGeometry(7,4.2),doorMat); door.position.set(x,gy+2.15,z-3.45); scene.add(door);
+      const canopy=new THREE.Mesh(new THREE.BoxGeometry(14,0.3,8),bayMat); canopy.position.set(x,gy+4.6,z+1); canopy.castShadow=true; scene.add(canopy);
+      for(const dx of [-6,6]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,4.6,6),steelMat); pole.position.set(x+dx,gy+2.3,z+1); scene.add(pole); addCircleCollider(x+dx,z+1,0.4); }
+      const lift=new THREE.Mesh(new THREE.BoxGeometry(5,0.3,3),new THREE.MeshStandardMaterial({color:0xf59e0b,roughness:0.5,metalness:0.3})); lift.position.set(x-2,gy+0.2,z-1); scene.add(lift);
+      const gsign=signPlane('MAGEZA GARAGE','REPAIRS • SERVICE • TYRES • 24H',16,4,'#1d4ed8'); gsign.position.set(x,gy+6.6,z-6.2); scene.add(gsign);
+      worldBits.garages.push({placeId:pid,name:p.name+' Garage',x,z,y:gy}); }
+  }
   // --- POIs: shops, malls, parks, taverns (signed places in the world) ---
   worldBits.pois=[]; worldBits.taverns=[];
   function clearOfRoads(x,z,minD){ return roadDistC(x,z)>=minD; }

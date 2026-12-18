@@ -474,5 +474,5 @@ export async function createVehiclePhysics(cfg) {
   chassis.setTranslation(v3(start.x, startY + comY + 0.15, start.z), true);
   refreshWorldColliders();
 
-  return { get ready() { return !disposed; }, step, sync, dispose, debug, damageZones, chassis, world: rw, get speed() { return state.speed; }, get heading() { return state.heading; }, get rpm() { return state.rpm; }, get gear() { return state.gear; }, get surface() { return state.surface; }, get steer() { return state.steer; }, get mass() { return mass.total; }, get damageTotal() { return damageAccum; } };
+  return { get ready() { return !disposed; }, step, sync, dispose, debug, damageZones, repair() { for (const k of Object.keys(damageZones)) damageZones[k] = 0; damageAccum = 0; lastImpact = null; }, chassis, world: rw, get speed() { return state.speed; }, get heading() { return state.heading; }, get rpm() { return state.rpm; }, get gear() { return state.gear; }, get surface() { return state.surface; }, get steer() { return state.steer; }, get mass() { return mass.total; }, get damageTotal() { return damageAccum; } };
 }
