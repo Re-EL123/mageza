@@ -258,7 +258,13 @@ export function flattenedHeight(x,z,graph,edges,curves){
   const ix=roadIndexFor(curves||edges,graph,edges,curves);
   const r=nearestSeg(ix,x,z,false);
   let dMin=r.bs?Math.sqrt(r.best):200; if(dMin>=120) dMin=200;
-  h *= smoothstep(16,100,dMin);
+  if(dMin<100){
+    // Roads climb hills: smooth out the sharp local bumps near a carriageway but KEEP the
+    // large-scale elevation trend, instead of flattening the corridor to zero (which buried
+    // roads in flat trenches while the surrounding veld rose metres above them).
+    const s=22; const smooth=(h*4+rawTerrainHeight(x+s,z)+rawTerrainHeight(x-s,z)+rawTerrainHeight(x,z+s)+rawTerrainHeight(x,z-s))/8;
+    h=smooth*(1-smoothstep(16,100,dMin))+h*smoothstep(16,100,dMin);
+  }
   let dPlace=1e9; for(const p of Object.values(PLACES)){ const d=dist(p,{x,z}); if(d<dPlace)dPlace=d; }
   h *= 0.3+0.7*smoothstep(120,330,dPlace);
   return h;
@@ -299,7 +305,7 @@ export function buildWorld(THREE, scene){
       // Keep the ground under the road surface near carriageways: with ~47u quads a slope between
       // two vertices can otherwise interpolate straight over a road and bury it in grass.
       const ri=nearestRoadInfo(world,wx,wz);
-      if(ri.dist<roadHalfOf(ri)+62) h=Math.min(h,heightAt(ri.px,ri.pz)-0.26); // road surface sits ~0.12-0.18 above its corridor: stay well under it
+      if(ri.dist<roadHalfOf(ri)+100) h=Math.min(h,heightAt(ri.px,ri.pz)-0.9); // wide/deep dip: 28u ground quads over now-elevated hilly roads must interpolate BELOW the ribbon
       pa.setY(i,h);
       const tt=terrainTypeAt(wx,wz);
       if(tt==='coast') tmp.copy(h<-0.5?cWetSand:cSand);
