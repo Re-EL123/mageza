@@ -417,11 +417,12 @@ export function buildWorld(THREE, scene){
   for(const rg of edgeRanges){
     const key=rg.national?'national':rg.chunk;
     let g=roadGroups.get(key); if(!g){ g={v:[],c:[],u:[],i:[],lv:[],lc:[],li:[]}; roadGroups.set(key,g); }
+    const base=g.v.length/3, lbase=g.lv.length/3; // vertices from earlier edges already live in this chunk: shift this edge's local indices by that base
     for(let k=rg.v0*3;k<rg.v1*3;k++){ g.v.push(pos[k]); g.c.push(col[k]); }
     for(let k=rg.v0*2;k<rg.v1*2;k++) g.u.push(uv[k]);
-    for(let k=rg.i0;k<rg.i1;k++) g.i.push(idx[k]-rg.v0);
+    for(let k=rg.i0;k<rg.i1;k++) g.i.push(idx[k]-rg.v0+base);
     for(let k=rg.lv0*3;k<rg.lv1*3;k++){ g.lv.push(linePos[k]); g.lc.push(lineCol[k]); }
-    for(let k=rg.li0;k<rg.li1;k++) g.li.push(lineIdx[k]-rg.lv0);
+    for(let k=rg.li0;k<rg.li1;k++) g.li.push(lineIdx[k]-rg.lv0+lbase);
   }
   const mkGeo=(v,c,uvv,ii)=>{ const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
