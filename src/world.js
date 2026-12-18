@@ -213,6 +213,17 @@ export function nearestRoadInfo(world,x,z){
 }
 
 // --- Topography: Highveld rolling terrain + Magaliesberg ridge north of Pretoria ---
+export const MINE_DUMPS=[[-300,-60,95,7.5],[-120,95,85,6],[85,-265,75,5.5],[-435,55,80,6.5],[-40,300,70,5]];
+export const KOPJES=[[-720,-760,125,10],[420,-990,115,9],[-180,660,135,8],[905,700,145,10],[-980,180,110,8]];
+export const VLEIS=[[-520,-310,155],[185,-125,175],[625,305,165],[-240,520,140]];
+export function terrainTypeAt(x,z){
+  for(const [mx,mz,mr] of MINE_DUMPS) if(Math.hypot(x-mx,z-mz)<mr*1.25) return 'mine-dump';
+  if(x>1450) return 'coast';
+  for(const [kx,kz,kr] of KOPJES) if(Math.hypot(x-kx,z-kz)<kr*1.2) return 'rocky';
+  if(z<-950) return 'bushveld';
+  for(const [vx,vz,vr] of VLEIS) if(Math.hypot(x-vx,z-vz)<vr) return 'wetland';
+  return 'highveld';
+}
 export function rawTerrainHeight(x,z){
   let h = Math.sin(x*0.004+1.7)*Math.cos(z*0.0035)*3.4
         + Math.sin((x-z)*0.0021)*2.1
@@ -224,6 +235,16 @@ export function rawTerrainHeight(x,z){
   const dxW=(x+780)/280; h += Math.exp(-dxW*dxW)*4.5;
   // Southern gold-veld undulation
   const dzS=(z-720)/300; h += Math.exp(-dzS*dzS)*2.5*Math.cos(x*0.003);
+  // Witwatersrand mine dumps: flat-topped ochre cones on the reef (Joburg / Germiston / Benoni)
+  for(const [mx,mz,mr,mh] of MINE_DUMPS){ const d=Math.hypot(x-mx,z-mz); if(d<mr*2.2) h+=mh*Math.exp(-((d/mr)**2))*(0.85+0.15*Math.sin(x*0.02)); }
+  // Rocky kopjes scattered through the veld (sharp, small-radius relief)
+  for(const [kx,kz,kr,kh] of KOPJES){ const d=Math.hypot(x-kx,z-kz); if(d<kr*2.2) h+=kh*Math.exp(-((d/kr)**4))*(0.8+0.2*Math.sin(z*0.015)); }
+  // Seasonal vleis: shallow wetland basins that hold water and stay lush green
+  for(const [vx,vz,vr] of VLEIS){ const d=Math.hypot(x-vx,z-vz); if(d<vr*1.6){ const tt=Math.max(0,1-d/vr); h-=1.6*tt*tt; } }
+  // KZN coastal plain: the land falls away to sea level east of Durban / Richards Bay
+  { const ct=smoothstep(1020,1760,x); h=h*(1-ct*0.92)+(-2.4)*ct*0.92; }
+  // Bushveld beyond the Magaliesberg gentles out
+  if(z<-950) h*=0.82;
   // Drakensberg wall along the N3 descent into KZN (segment 250,850 -> 560,1260)
   { const vx=310,vz=410,L2=vx*vx+vz*vz,T=Math.max(0,Math.min(1,((x-250)*vx+(z-850)*vz)/L2)); const dx=x-(250+vx*T),dz=z-(850+vz*T); const dd=Math.hypot(dx,dz)/185; h+=Math.exp(-dd*dd)*11*(0.8+0.2*Math.sin(x*0.01)); }
   return h;
@@ -267,15 +288,22 @@ export function buildWorld(THREE, scene){
     g.globalAlpha=1;
     for(let i=0;i<9000;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a'][i%4]; g.fillRect(rnd()*w,rnd()*h,2+rnd()*4,2+rnd()*3);} });
   groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(85,85); groundTex.anisotropy=8;
-  const groundGeo=new THREE.PlaneGeometry(5600,5600,120,120); groundGeo.rotateX(-Math.PI/2);
+  const groundGeo=new THREE.PlaneGeometry(5600,5600,200,200); groundGeo.rotateX(-Math.PI/2); // 28u grid: interpolation near roads stays below the ribbon
   { const pa=groundGeo.attributes.position; const cols=[]; const cDip=new THREE.Color(0x9fc184),cMid=new THREE.Color(0xffffff),cDry=new THREE.Color(0xe6d29a),cRock=new THREE.Color(0x9b938a),tmp=new THREE.Color();
+    const cSand=new THREE.Color(0xe6d3a3),cWetSand=new THREE.Color(0xb9a67e),cOchre=new THREE.Color(0xc9a86a),cBush=new THREE.Color(0x7e8f5f),cWet=new THREE.Color(0x74a856);
     for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)+300; let h=heightAt(wx,wz); // mesh offset is z+300: sample at WORLD coords so ground matches roads/objects
       // Keep the ground under the road surface near carriageways: with ~47u quads a slope between
       // two vertices can otherwise interpolate straight over a road and bury it in grass.
       const ri=nearestRoadInfo(world,wx,wz);
-      if(ri.dist<roadHalfOf(ri)+52) h=Math.min(h,heightAt(ri.px,ri.pz)-0.18);
+      if(ri.dist<roadHalfOf(ri)+62) h=Math.min(h,heightAt(ri.px,ri.pz)-0.26); // road surface sits ~0.12-0.18 above its corridor: stay well under it
       pa.setY(i,h);
-      if(h<0.5) tmp.copy(cDip); else if(h<4) tmp.copy(cMid).lerp(cDry,(h-0.5)/3.5); else tmp.copy(cDry).lerp(cRock,Math.min(1,(h-4)/7));
+      const tt=terrainTypeAt(wx,wz);
+      if(tt==='coast') tmp.copy(h<-0.5?cWetSand:cSand);
+      else if(tt==='mine-dump') tmp.copy(cOchre).lerp(cRock,Math.min(0.5,Math.max(0,h-4)/14));
+      else if(tt==='wetland') tmp.copy(cWet);
+      else if(tt==='bushveld') tmp.copy(cBush).lerp(cDry,Math.min(1,Math.max(0,h)/10)*0.6);
+      else if(h<0.5) tmp.copy(cDip); else if(h<4) tmp.copy(cMid).lerp(cDry,(h-0.5)/3.5); else tmp.copy(cDry).lerp(cRock,Math.min(1,(h-4)/7));
+      if(tt==='rocky'&&h>3) tmp.lerp(cRock,Math.min(1,(h-3)/6));
       cols.push(tmp.r,tmp.g,tmp.b); }
     groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3)); groundGeo.computeVertexNormals(); }
   const ground=new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({map:groundTex,vertexColors:true,roughness:1}));
@@ -329,11 +357,17 @@ export function buildWorld(THREE, scene){
     for(let i=0;i<SAMP.length;i++){ const p0=SAMP[Math.max(0,i-1)],p1=SAMP[Math.min(SAMP.length-1,i+1)];
       let dx=p1.x-p0.x,dz=p1.z-p0.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
       const oo=w/2+1.7;
-      SAMP[i].nx=-dz; SAMP[i].nz=dx; SAMP[i].y=Math.max(smH[i],rawH[i])+0.09; // smooth crown, but never below the terrain
+      SAMP[i].nx=-dz; SAMP[i].nz=dx; SAMP[i].y=Math.max(smH[i],rawH[i])+0.12; // smooth crown, but never below the terrain
+      { // superelevation: bank the surface into the bend like a real road (inside edge lower)
+        const pa2=SAMP[Math.max(0,i-1)], pb2=SAMP[i], pc2=SAMP[Math.min(SAMP.length-1,i+1)];
+        let ax=pb2.x-pa2.x, az=pb2.z-pa2.z; const al=Math.hypot(ax,az)||1; ax/=al; az/=al;
+        let bx=pc2.x-pb2.x, bz=pc2.z-pb2.z; const bl=Math.hypot(bx,bz)||1; bx/=bl; bz/=bl;
+        const crossY=az*bx-ax*bz; // >0 turning left: the right edge (off>0 in this frame) is raised
+        SAMP[i].bank=Math.max(-0.06,Math.min(0.06,crossY*1.5)); }
       SAMP[i].oyP=heightAt(SAMP[i].x+SAMP[i].nx*oo,SAMP[i].z+SAMP[i].nz*oo)+0.03;
       SAMP[i].oyM=heightAt(SAMP[i].x-SAMP[i].nx*oo,SAMP[i].z-SAMP[i].nz*oo)+0.03; }
     const crownAt=off=>{ const a=Math.min(1,Math.abs(off)/(w/2)); return a<=0.36?0.055:0.055*(1-(a-0.36)/0.64); };
-    const surfY=(i,off)=>SAMP[i].y+crownAt(off);
+    const surfY=(i,off)=>SAMP[i].y+crownAt(off)+off*(SAMP[i].bank||0);
     const emitStrip=(arrP,arrC,arrI,uvArr,cols,colr,yFn)=>{
       const base=arrP.length/3;
       for(let i=0;i<SAMP.length;i++) for(const c of cols){
@@ -377,8 +411,8 @@ export function buildWorld(THREE, scene){
   // Regroup the merged ribbons by road chunk (national corridors in one always-loaded group) so
   // distant streets can be unloaded from the GPU: geometry is rebuilt from the raw arrays on entry
   // and disposed on exit, driven by the chunk streamer.
-  worldBits.roadMaterial=new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,bumpScale:0.35,vertexColors:true,roughness:0.95,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}); // depth-bias the road over the ground: at distance the 9cm lift is below depth precision and grass showed through
-  const lineMaterial=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
+  worldBits.roadMaterial=new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,bumpScale:0.35,vertexColors:true,roughness:0.95,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-5}); // depth-bias the road over the ground (pairs with the adaptive camera near plane)
+  const lineMaterial=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8});
   const roadGroups=new Map();
   for(const rg of edgeRanges){
     const key=rg.national?'national':rg.chunk;

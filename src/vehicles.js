@@ -648,3 +648,90 @@ export function buildCabinInterior(THREE,spec){
   g.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } });
   return g;
 }
+
+// --- Street animals: dogs and cats (built facing +Z, legs/tail pivots in userData) ---
+export function buildAnimalMesh(THREE,kind,opts={}){
+  const g=new THREE.Group();
+  const cat=kind==='cat';
+  const coat=opts.color??(cat?[0x8a8d91,0xb56a32,0x2b2b2e,0xd8d3c3][Math.floor(Math.random()*4)]:[0x8a5a34,0x3a3f45,0xd8cfc0,0x6b4a2f,0x222222][Math.floor(Math.random()*5)]);
+  const coatMat=new THREE.MeshStandardMaterial({color:coat,roughness:0.95});
+  const darkMat=new THREE.MeshStandardMaterial({color:0x1c1e20,roughness:0.9});
+  const L=cat?0.42:0.58;            // body length
+  const shoulder=cat?0.30:0.58;     // leg length to the shoulder line
+  const bodyY=shoulder;
+  const bodyGeo=new THREE.CapsuleGeometry(cat?0.085:0.13,L*(cat?0.55:0.5),4,10); bodyGeo.rotateX(Math.PI/2);
+  const body=new THREE.Mesh(bodyGeo,coatMat); body.position.y=bodyY; body.castShadow=true; g.add(body);
+  const head=new THREE.Group(); head.position.set(0,bodyY+(cat?0.13:0.17),L*0.62); g.add(head);
+  const skull=new THREE.Mesh(new THREE.SphereGeometry(cat?0.085:0.12,10,8),coatMat); skull.scale.set(1,0.9,1.05); head.add(skull);
+  const snout=new THREE.Mesh(new THREE.BoxGeometry(cat?0.07:0.11,cat?0.05:0.08,cat?0.09:0.14),coatMat); snout.position.set(0,-0.02,cat?0.09:0.13); head.add(snout);
+  const nose=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.025,0.02),darkMat); nose.position.set(0,0.005,(cat?0.14:0.21)); head.add(nose);
+  for(const s of [-1,1]){
+    const ear=new THREE.Mesh(cat?new THREE.ConeGeometry(0.035,0.09,6):new THREE.BoxGeometry(0.035,0.13,0.07),coatMat);
+    ear.position.set(s*(cat?0.055:0.10),cat?0.10:0.05,-0.01); ear.rotation.z=s*(cat?0.25:0.5); ear.rotation.x=cat?0:0.15; head.add(ear);
+    const eye=new THREE.Mesh(new THREE.SphereGeometry(cat?0.016:0.02,6,5),darkMat); eye.position.set(s*(cat?0.045:0.07),0.02,cat?0.065:0.10); head.add(eye);
+  }
+  const tail=new THREE.Group(); tail.position.set(0,bodyY+(cat?0.05:0.08),-L*0.58); g.add(tail);
+  const tailLen=cat?0.42:0.34;
+  const tailSeg=new THREE.Mesh(new THREE.CylinderGeometry(cat?0.016:0.026,cat?0.012:0.018,tailLen,6),coatMat);
+  tailSeg.position.y=tailLen/2; tail.add(tailSeg); tail.rotation.x=cat?-0.9:-1.15; // carried up/back
+  const legs=[];
+  for(const [lx,lz] of [[-1,1],[1,1],[-1,-1],[1,-1]]){
+    const hip=new THREE.Group(); hip.position.set(lx*(cat?0.055:0.085),shoulder,lz*L*0.34); g.add(hip);
+    const leg=new THREE.Mesh(new THREE.CapsuleGeometry(cat?0.022:0.035,shoulder*0.78,3,8),coatMat);
+    leg.position.y=-shoulder/2; leg.castShadow=true; hip.add(leg); legs.push(hip);
+  }
+  g.userData={kind,legs,tail,head,body};
+  return g;
+}
+
+// --- Aircraft: airliner, light prop plane, helicopter (built nose toward -Z) ---
+export function buildAircraftMesh(THREE,kind){
+  const g=new THREE.Group(); g.rotation.order='YXZ';
+  const white=new THREE.MeshStandardMaterial({color:0xf2f4f6,roughness:0.35,metalness:0.35});
+  const dark=new THREE.MeshStandardMaterial({color:0x141c26,roughness:0.3,metalness:0.4});
+  const accent=new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.4,metalness:0.3});
+  const beaconMat=new THREE.MeshStandardMaterial({color:0xff2222,emissive:0xff2222,emissiveIntensity:2});
+  const beacon=new THREE.Mesh(new THREE.SphereGeometry(0.16,8,6),beaconMat); beacon.position.y=1.7; g.add(beacon);
+  let rotor=null, tailRotor=null, prop=null;
+  if(kind==='heli'){
+    const body=new THREE.Mesh(new THREE.SphereGeometry(1.1,14,10),white); body.scale.set(1,0.95,1.7); g.add(body);
+    const glass=new THREE.Mesh(new THREE.SphereGeometry(0.92,12,8),dark); glass.scale.set(0.95,0.8,0.9); glass.position.set(0,0.15,-1.15); g.add(glass);
+    const boomGeo=new THREE.CylinderGeometry(0.22,0.42,4.6,10); boomGeo.rotateX(Math.PI/2);
+    const boom=new THREE.Mesh(boomGeo,white); boom.position.set(0,0.35,3.4); g.add(boom);
+    const fin=new THREE.Mesh(new THREE.BoxGeometry(0.08,1.1,0.7),accent); fin.position.set(0,0.75,5.6); g.add(fin);
+    rotor=new THREE.Group(); rotor.position.y=1.35; g.add(rotor);
+    for(const a of [0,Math.PI/2]){ const bl=new THREE.Mesh(new THREE.BoxGeometry(7.6,0.05,0.32),dark); bl.rotation.y=a; rotor.add(bl); }
+    const mast=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.5,8),dark); mast.position.y=1.15; g.add(mast);
+    tailRotor=new THREE.Group(); tailRotor.position.set(0.22,0.75,5.6); g.add(tailRotor);
+    for(const a of [0,Math.PI/2]){ const bl=new THREE.Mesh(new THREE.BoxGeometry(0.04,1.1,0.16),dark); bl.rotation.x=a; tailRotor.add(bl); }
+    for(const s of [-1,1]){ const skid=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,2.8,6),dark); skid.rotation.x=Math.PI/2; skid.position.set(s*0.75,-1.25,0.2); g.add(skid); }
+  } else if(kind==='prop'){
+    const fuseGeo=new THREE.CapsuleGeometry(0.62,4.6,4,12); fuseGeo.rotateX(Math.PI/2);
+    const fuse=new THREE.Mesh(fuseGeo,white); g.add(fuse);
+    const cab=new THREE.Mesh(new THREE.BoxGeometry(1.15,0.55,1.7),dark); cab.position.set(0,0.55,-0.9); g.add(cab);
+    const wing=new THREE.Mesh(new THREE.BoxGeometry(9.5,0.12,1.35),white); wing.position.set(0,0.82,-0.8); g.add(wing);
+    const fin=new THREE.Mesh(new THREE.BoxGeometry(0.1,1.25,1.0),accent); fin.position.set(0,0.7,3.0); g.add(fin);
+    const stab=new THREE.Mesh(new THREE.BoxGeometry(3.1,0.09,0.8),white); stab.position.set(0,0.25,3.05); g.add(stab);
+    prop=new THREE.Group(); prop.position.set(0,0,-3.1); g.add(prop);
+    const disc=new THREE.Mesh(new THREE.CircleGeometry(1.15,20),new THREE.MeshBasicMaterial({color:0x222222,transparent:true,opacity:0.28,side:THREE.DoubleSide})); prop.add(disc);
+    const blade=new THREE.Mesh(new THREE.BoxGeometry(0.09,2.1,0.04),dark); prop.add(blade);
+    for(const s of [-1,1]) for(const zz of [-1.3,0.9]){ const wh=new THREE.Mesh(new THREE.SphereGeometry(0.22,8,6),dark); wh.position.set(s*0.62,-0.85,zz); g.add(wh); }
+  } else { // jet airliner
+    const fuseGeo=new THREE.CylinderGeometry(1.15,1.15,13,16); fuseGeo.rotateX(Math.PI/2);
+    const fuse=new THREE.Mesh(fuseGeo,white); g.add(fuse);
+    const nose=new THREE.Mesh(new THREE.SphereGeometry(1.15,14,10),white); nose.scale.set(1,1,1.9); nose.position.z=-6.6; g.add(nose);
+    const tailCone=new THREE.Mesh(new THREE.CylinderGeometry(0.45,1.15,3.2,16),white); tailCone.geometry.rotateX(Math.PI/2); tailCone.position.z=8.0; g.add(tailCone);
+    const stripe=new THREE.Mesh(new THREE.BoxGeometry(2.34,0.4,11),accent); stripe.position.y=-0.05; g.add(stripe);
+    const winBand=new THREE.Mesh(new THREE.BoxGeometry(2.32,0.38,9.5),dark); winBand.position.set(0,0.35,-0.6); g.add(winBand);
+    for(const s of [-1,1]){
+      const wing=new THREE.Mesh(new THREE.BoxGeometry(7.2,0.16,2.1),white); wing.position.set(s*4.1,-0.55,0.9); wing.rotation.y=s*0.42; wing.rotation.z=s*0.10; g.add(wing);
+      const engGeo=new THREE.CylinderGeometry(0.55,0.5,1.7,12); engGeo.rotateX(Math.PI/2);
+      const eng=new THREE.Mesh(engGeo,dark); eng.position.set(s*3.1,-1.1,-0.5); g.add(eng);
+    }
+    const fin=new THREE.Mesh(new THREE.BoxGeometry(0.16,2.6,2.2),accent); fin.position.set(0,1.8,8.4); fin.rotation.x=0.28; g.add(fin);
+    const stab=new THREE.Mesh(new THREE.BoxGeometry(4.6,0.14,1.3),white); stab.position.set(0,0.55,9.0); g.add(stab);
+  }
+  g.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } });
+  g.userData={kind,rotor,tailRotor,prop,beaconMat};
+  return g;
+}

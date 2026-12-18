@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, networkSubgraph, chunkKeyAt, probeDistance, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
-import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo } from '../src/world.js';
+import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo, terrainTypeAt } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
@@ -185,4 +185,20 @@ console.log('ALL LOGIC TESTS PASSED');
   const rotated=[{x:0,z:4,hw:0.5,hd:2,rot:Math.PI/2}];
   assert(probeDistance(rotated,0,0,0,1,10,0.5,0.5)<10,'rotated boxes are tested in their own frame');
   console.log(`Parking probe: box ${dBox.toFixed(1)} m, circle ${dCircle.toFixed(1)} m, deck ignored`);
+}
+
+// --- Terrain types: coast, mine dumps, bushveld, wetlands, rocky kopjes, highveld ---
+{
+  assert.strictEqual(terrainTypeAt(-300,-60),'mine-dump','Joburg reef dump');
+  assert.strictEqual(terrainTypeAt(1650,1250),'coast','KZN coastal plain');
+  assert.strictEqual(terrainTypeAt(-520,-310),'wetland','seasonal vlei');
+  assert.strictEqual(terrainTypeAt(0,-1150),'bushveld','beyond the Magaliesberg');
+  assert.strictEqual(terrainTypeAt(0,0),'highveld','central Highveld grassland');
+  const avg=(fn,xs)=>xs.reduce((s,x)=>s+fn(x),0)/xs.length;
+  const coastAvg=avg(x=>rawTerrainHeight(x,1200),[1500,1600,1700,1750]);
+  const inlandAvg=avg(x=>rawTerrainHeight(x,1200),[700,800,900,950]);
+  assert(coastAvg<inlandAvg-1,`coast falls to sea level (${coastAvg.toFixed(1)} vs ${inlandAvg.toFixed(1)})`);
+  assert(rawTerrainHeight(-300,-60)>4,'mine dump rises above the veld');
+  assert(Math.abs(flattenedHeight(100,0,graph,edges))<0.6,'roads still flattened through the new relief');
+  console.log(`Terrain: coast avg ${coastAvg.toFixed(1)} vs inland ${inlandAvg.toFixed(1)}; dump height ${rawTerrainHeight(-300,-60).toFixed(1)}`);
 }

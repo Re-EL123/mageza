@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, nearestNode, distToSegment, curvePoints } from './world.js';
-import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, VEHICLES } from './vehicles.js';
+import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, buildAnimalMesh, buildAircraftMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } from './regions.js';
 import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
@@ -38,7 +38,8 @@ let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 S.settings.weather='auto'; // weather is always automatic (migrates any old manual save)
 let weather={mode:'auto',current:'sunny',prev:'sunny',mix:1,timer:25,wet:false};
 let rainPoints=null, clouds=[], cloudMatRef=null, dustPoints=null, dustData=null, dustAcc=0, lightningTimer=0, lightningFlash=0;
-let rainRipples=null, rippleData=[], cloudShadows=[], birdData=[], bagData=[], ambientBagMat=null;
+let rainRipples=null, rippleData=[], cloudShadows=[], birdData=[], flockStates=[], bagData=[], ambientBagMat=null;
+let animalData=[], aircraftData=[];
 let skidMesh=null, skidIdx=0, skidDist=0;
 let cabin=null, cabinFor=null, mirrorRT=null, mirrorCam=null, mirrorFrame=0;
 let doorMesh=null, doorOpen=0, doorManual=0, gpsAt=0, tiltSteer=0, prevIgnition=false, lampCheckAt=-99, engineTemp=0.12, parkAt=0, parkDist=99, parkBeepAt=0;
@@ -765,7 +766,7 @@ async function buildGame(){
   renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05; renderer.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene(); scene.background=new THREE.Color(0x87b5d9); scene.fog=new THREE.Fog(0xcfe8f5,300,2600); // sunny Highveld: see across the metro, rain/mist still closes in
-  camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,0.1,5000); camera.position.set(-90,20,80);
+  camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,1.2,4200); camera.position.set(-90,20,80); // near plane is set per camera mode in updateCamera
   // Image-based lighting for paint/glass/chrome reflections
   try{ const pmrem=new THREE.PMREMGenerator(renderer); envTex=pmrem.fromScene(new RoomEnvironment(),0.04).texture; scene.environment=envTex; scene.environmentIntensity=0.5; }catch(err){ console.error('env',err); }
   // Outdoor HDRI image-based lighting (same CC0 three.js sample HDR fire-sim streams). The dynamic
@@ -817,10 +818,33 @@ async function buildGame(){
   // Drifting cloud shadows: big soft discs that slide across the veld
   { const cm=new THREE.MeshBasicMaterial({color:0x0b1a12,transparent:true,opacity:0.06,depthWrite:false});
     for(let i=0;i<7;i++){ const p=new THREE.Mesh(new THREE.CircleGeometry(90+rnd()*70,16),cm); p.rotation.x=-Math.PI/2; p.position.set(-1400+rnd()*2800,58,-1400+rnd()*2600); scene.add(p); cloudShadows.push(p); } }
-  // Bird flocks wheeling overhead
-  { const bm=new THREE.MeshBasicMaterial({color:0x22272b,side:THREE.DoubleSide});
-    const bg=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.6,0,0),new THREE.Vector3(0,0.12,0.22),new THREE.Vector3(0.6,0,0)]);
-    for(let i=0;i<14;i++){ const b=new THREE.Mesh(bg,bm); b.userData={ox:(rnd()-0.5)*24,oz:(rnd()-0.5)*18,oy:rnd()*5,ph:rnd()*6}; scene.add(b); birdData.push(b); } }
+  // Birds overhead, by species: wheeling pigeons, commuting hadedas in a V, soaring raptors
+  { const birdGeo=new THREE.BufferGeometry();
+    birdGeo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,-0.35, -0.95,0.28,0.08, 0,0,0.42,  0,0,-0.35, 0,0,0.42, 0.95,0.28,0.08],3));
+    birdGeo.computeVertexNormals();
+    const flockDefs=[
+      {kind:'pigeon',n:14,col:0x9aa0a8,size:0.55,flapHz:9},
+      {kind:'hadeda',n:7,col:0x57453a,size:1.2,flapHz:2.6},
+      {kind:'raptor',n:3,col:0x33291f,size:2.0,flapHz:0.7}];
+    flockStates=flockDefs.map((f,i)=>({kind:f.kind,x:0,z:0,heading:i*2.1,ang:0}));
+    for(const [fi,f] of flockDefs.entries()){
+      const bm=new THREE.MeshBasicMaterial({color:f.col,side:THREE.DoubleSide});
+      for(let i=0;i<f.n;i++){ const b=new THREE.Mesh(birdGeo,bm); b.scale.set(f.size,f.size,f.size); scene.add(b);
+        birdData.push({mesh:b,kind:f.kind,fi,slot:i,ph:rnd()*6.28,ox:(rnd()-0.5)*20,oz:(rnd()-0.5)*16,oy:rnd()*5,cx:0,cz:0}); } } }
+  // Street animals: township dogs and cats that wander their home streets
+  { const homes=['katlehong','soweto','tembisa','alexandra','umlazi','germiston','joburg','pretoria'];
+    const mkAnimal=(kind,hi)=>{
+      const home=PLACES[homes[hi%homes.length]]; const a={mesh:buildAnimalMesh(THREE,kind),kind,home:{x:home.x,z:home.z},tx:home.x,tz:home.z,yaw:Math.random()*6.28,phase:Math.random()*6,pause:Math.random()*2,speed:kind==='cat'?1.3:2.4};
+      a.mesh.position.set(home.x+(Math.random()-0.5)*50,0,home.z+(Math.random()-0.5)*50);
+      a.mesh.position.y=worldData.heightAt(a.mesh.position.x,a.mesh.position.z);
+      scene.add(a.mesh); animalData.push(a); pickAnimalTarget(a); };
+    for(let i=0;i<12;i++) mkAnimal('dog',i);
+    for(let i=0;i<7;i++) mkAnimal('cat',i+3); }
+  // Aircraft: airliner crossing high overhead, a light plane between towns, a police/traffic helicopter
+  { const mkAircraft=(kind)=>{
+      const a={mesh:buildAircraftMesh(THREE,kind),kind,heading:Math.random()*6.28,speed:kind==='jet'?135:kind==='prop'?27:13,alt:kind==='jet'?230:kind==='prop'?80:28,tx:0,tz:0,cx:0,cz:0,ang:Math.random()*6.28,ph:Math.random()*6};
+      scene.add(a.mesh); aircraftData.push(a); spawnAircraft(a); };
+    mkAircraft('jet'); mkAircraft('jet'); mkAircraft('prop'); mkAircraft('heli'); }
   // Plastic bags tumbling along the verges
   { ambientBagMat=new THREE.MeshStandardMaterial({color:0xdfe6ea,roughness:0.75,side:THREE.DoubleSide});
     for(let i=0;i<10;i++){ const b=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.5),ambientBagMat); scene.add(b);
@@ -1652,6 +1676,27 @@ function pickAutoWeather(){
 }
 const _wxAmt=k=>((weather.prev===k?1:0)*(1-weather.mix))+((weather.current===k?1:0)*weather.mix);
 const _colWhite=new THREE.Color(0xffffff), _colWetRoad=new THREE.Color(0xb4bac2);
+function pickAnimalTarget(a){
+  const rhOf=info=> info.freeway?((info.cls||'')[0]==='N'?11:9.5):(info.cls||'').startsWith('R')?7.5:(info.cls||'').startsWith('M')?7:info.surf==='gravel'?4.5:6;
+  for(let tries=0;tries<8;tries++){
+    const ang=Math.random()*Math.PI*2, rad=8+Math.random()*55;
+    const x=a.home.x+Math.cos(ang)*rad, z=a.home.z+Math.sin(ang)*rad;
+    const info=nearestRoadInfo(world,x,z), rh=rhOf(info);
+    if(info.dist>=rh+2.5){ a.tx=x; a.tz=z; return; }
+    const side=((x-info.px)*info.nx+(z-info.pz)*info.nz)>=0?1:-1; // stay on the verge, off the carriageway
+    a.tx=info.px+info.nx*side*(rh+3); a.tz=info.pz+info.nz*side*(rh+3); return; }
+  a.tx=a.home.x; a.tz=a.home.z;
+}
+function spawnAircraft(a){
+  const px=playerVehicle?.position.x??S.pos.x, pz=playerVehicle?.position.z??S.pos.z;
+  const ang=Math.random()*Math.PI*2;
+  if(a.kind==='jet'){ const d=1500+Math.random()*500; a.mesh.position.set(px+Math.cos(ang)*d,a.alt,pz+Math.sin(ang)*d);
+    const tx=px+(Math.random()-0.5)*2400, tz=pz+(Math.random()-0.5)*2400; // cross over the player
+    a.heading=Math.atan2(-(tx-a.mesh.position.x),-(tz-a.mesh.position.z)); }
+  else if(a.kind==='prop'){ const ids=Object.keys(PLACES); const p=PLACES[ids[Math.floor(Math.random()*ids.length)]];
+    a.mesh.position.set(p.x,a.alt,p.z); a.tx=p.x; a.tz=p.z; a.heading=Math.random()*6.28; }
+  else { a.cx=px; a.cz=pz; a.ang=ang; a.mesh.position.set(px+Math.cos(ang)*55,a.alt,pz+Math.sin(ang)*55); }
+}
 function updateEnvironment(dt){
   clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in ${currentProvince()}`); applyBusinessIncome(); }
   const sky=skyAt(clock);
@@ -1715,10 +1760,71 @@ function updateEnvironment(dt){
   for(const p of cloudShadows){ p.position.x+=dt*(5+amtCloud*4); if(p.position.x>px+1500) p.position.x=px-1500;
     p.position.z+=dt*1.5; if(p.position.z>pz+1500) p.position.z=pz-1500; p.material.opacity=0.035+amtCloud*0.06+amtRain*0.02; }
   const dayTime=clock>6&&clock<18.2;
-  for(const b of birdData){ if(!dayTime){ b.visible=false; continue; } b.visible=true;
-    const t2=elapsed*0.25+b.userData.ph, rad=70+(b.userData.ox+24)*2.2;
-    b.position.set(px+Math.cos(t2)*rad+b.userData.ox*0.6, 55+b.userData.oy+Math.sin(t2*2)*3, pz+Math.sin(t2)*rad+b.userData.oz*0.6);
-    b.rotation.y=-t2+Math.PI/2; b.scale.y=0.35+Math.abs(Math.sin(elapsed*9+b.userData.ph))*0.9; }
+  { const groundY=worldData.heightAt?worldData.heightAt(px,pz):0;
+    const pig=flockStates[0], had=flockStates[1];
+    if(pig){ pig.ang+=dt*0.1; pig.x=px+Math.cos(pig.ang)*130; pig.z=pz+Math.sin(pig.ang)*130; }
+    if(had){ had.heading+=Math.sin(elapsed*0.05)*dt*0.12;
+      if(!had.x&&!had.z){ had.x=px-500; had.z=pz-300; }
+      had.x+=-Math.sin(had.heading)*11*dt; had.z+=-Math.cos(had.heading)*11*dt;
+      if(Math.hypot(had.x-px,had.z-pz)>750){ had.x=px-Math.sin(had.heading)*-700; had.z=pz-Math.cos(had.heading)*-700; } }
+    for(const b of birdData){ const m=b.mesh; if(!dayTime){ m.visible=false; continue; } m.visible=true;
+      const flap=(hz,amp)=>m.scale.y=(0.25+ (0.5+0.5*Math.sin(elapsed*hz*6.28+b.ph))*amp)*m.scale.x;
+      if(b.kind==='pigeon'){ const t2=elapsed*0.45+b.ph, rad=10+b.slot*1.6;
+        const cx=pig?pig.x:px, cz=pig?pig.z:pz;
+        m.position.set(cx+Math.cos(t2)*rad+b.ox*0.4, groundY+40+b.oy*1.6+Math.sin(t2*2.3)*2.5, cz+Math.sin(t2)*rad+b.oz*0.4);
+        m.rotation.set(0,Math.atan2(Math.sin(t2),-Math.cos(t2))+Math.PI/2,0.35); flap(9,1.5); }
+      else if(b.kind==='hadeda'&&had){ const fx=-Math.sin(had.heading), fz=-Math.cos(had.heading), lx=fz, lz=-fx;
+        const behind=b.slot===0?0:Math.ceil(b.slot/2)*7, side=b.slot===0?0:(b.slot%2?1:-1)*behind*0.85;
+        m.position.set(had.x-fx*behind+lx*side, groundY+17+b.oy+Math.sin(elapsed*1.7+b.ph)*0.8, had.z-fz*behind+lz*side);
+        m.rotation.set(0,had.heading+Math.PI,0); flap(2.6,Math.max(0.15,Math.sin(elapsed*0.4+b.ph))); }
+      else { if(!b.cx&&!b.cz){ b.cx=px+b.ox*14; b.cz=pz+b.oz*14; }
+        b.cx+=Math.sin(elapsed*0.07+b.ph)*dt*2; b.cz+=Math.cos(elapsed*0.05+b.ph)*dt*2;
+        const t2=elapsed*0.16+b.ph, rad=26+b.slot*16;
+        m.position.set(b.cx+Math.cos(t2)*rad, groundY+95+b.oy*3, b.cz+Math.sin(t2)*rad);
+        m.rotation.set(0,Math.atan2(-Math.sin(t2),Math.cos(t2)),0.5);
+        flap(0.7,Math.pow(Math.max(0,Math.sin(elapsed*0.13+b.ph)),6)*1.4); } } }
+  // Street animals: trot their streets, pause and sniff/sit, shy away from the taxi
+  for(const a of animalData){ const m=a.mesh, u=m.userData;
+    m.position.y=(worldData.heightAt?worldData.heightAt(m.position.x,m.position.z):0);
+    if(a.pause>0){ a.pause-=dt;
+      if(u.tail) u.tail.rotation.y=Math.sin(elapsed*3+a.phase)*0.35;
+      if(u.head) u.head.rotation.x=a.kind==='dog'?0.3+Math.sin(elapsed*2.3+a.phase)*0.14:0;
+      for(const leg of u.legs) leg.rotation.x*=0.75;
+    } else {
+      let dx=a.tx-m.position.x, dz=a.tz-m.position.z; const dd=Math.hypot(dx,dz);
+      if(dd<1.3){ a.pause=a.kind==='cat'?2+Math.random()*5:1+Math.random()*3; pickAnimalTarget(a); }
+      else if(inVehicle&&Math.hypot(px-m.position.x,pz-m.position.z)<4.5){ dx=m.position.x-px; dz=m.position.z-pz; }
+      const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+      const sp=a.speed*(a.kind==='cat'?0.75+0.25*Math.sin(elapsed*0.7+a.phase):1);
+      m.position.x+=dx*sp*dt; m.position.z+=dz*sp*dt;
+      a.yaw=dampAngle(a.yaw,Math.atan2(dx,dz),6,dt); m.rotation.y=a.yaw;
+      a.phase+=dt*sp*(a.kind==='cat'?7:5.2);
+      const sw=Math.sin(a.phase)*0.55;
+      u.legs[0].rotation.x=sw; u.legs[3].rotation.x=sw; u.legs[1].rotation.x=-sw; u.legs[2].rotation.x=-sw;
+      if(u.tail) u.tail.rotation.y=Math.sin(a.phase*0.5)*0.35;
+      if(u.head) u.head.rotation.x=0;
+      m.position.y+=Math.abs(Math.cos(a.phase))*0.015;
+    } }
+  // Aircraft: jets cross high overhead, the light plane tours the towns, the helicopter patrols
+  for(const a of aircraftData){ const m=a.mesh, u=m.userData, pos=m.position;
+    let dx=0,dz=0;
+    if(a.kind==='jet'){ dx=-Math.sin(a.heading); dz=-Math.cos(a.heading); }
+    else if(a.kind==='prop'){ if(Math.hypot(a.tx-pos.x,a.tz-pos.z)<30){ const ids=Object.keys(PLACES); const p=PLACES[ids[Math.floor(Math.random()*ids.length)]]; a.tx=p.x; a.tz=p.z; }
+      dx=a.tx-pos.x; dz=a.tz-pos.z; }
+    else { a.ang+=dt*0.11; const tx=a.cx+Math.cos(a.ang)*58, tz=a.cz+Math.sin(a.ang)*58; dx=tx-pos.x; dz=tz-pos.z;
+      if(Math.hypot(a.cx-px,a.cz-pz)>500){ a.cx=px; a.cz=pz; } }
+    const dl=Math.hypot(dx,dz)||1; const want=Math.atan2(-dx/dl,-dz/dl);
+    a.heading=dampAngle(a.heading,want,a.kind==='heli'?1.4:0.45,dt);
+    const roll=clamp(normAngle(want-a.heading)*(a.kind==='heli'?1.6:1.1),-0.55,0.55);
+    pos.x+=-Math.sin(a.heading)*a.speed*dt; pos.z+=-Math.cos(a.heading)*a.speed*dt;
+    const floorY=(worldData.heightAt?worldData.heightAt(pos.x,pos.z):0)+(a.kind==='heli'?16:45);
+    pos.y+= (Math.max(a.alt,floorY)-pos.y)*Math.min(1,dt*1.5);
+    m.rotation.set(Math.sin(elapsed*0.9+a.ph)*0.03,a.heading,roll);
+    if(u.rotor) u.rotor.rotation.y+=dt*38;
+    if(u.tailRotor) u.tailRotor.rotation.x+=dt*52;
+    if(u.prop) u.prop.rotation.z+=dt*65;
+    if(u.beaconMat) u.beaconMat.emissiveIntensity=(Math.floor(elapsed*1.4+a.ph)%2===0)?2.5:0.08;
+    if(a.kind==='jet'&&Math.hypot(pos.x-px,pos.z-pz)>2400) spawnAircraft(a); }
   for(const bd of bagData){ const m=bd.mesh;
     bd.h-=bd.vy*dt*0.6; bd.x+=Math.sin(elapsed*1.3+bd.ph)*dt*3+dt*2.2; bd.z+=Math.cos(elapsed*1.1+bd.ph)*dt*2;
     if(Math.hypot(bd.x-px,bd.z-pz)>70||bd.h<0.15){ bd.h=1.5+Math.random()*5; const a=Math.random()*Math.PI*2, d=8+Math.random()*35; bd.x=px+Math.sin(a)*d; bd.z=pz+Math.cos(a)*d; }
@@ -1790,7 +1896,7 @@ function updateCamera(dt){
     const spc=VEHICLES[S.vehicle];
     tmpV.set(0,Math.min(spc.h*0.6,1.42),-spc.len*0.34); playerVehicle.localToWorld(tmpV); camera.position.copy(tmpV);
     camera.position.y+=headBob(1.4);
-    tmpV.set(0,0.95,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=66+clamp((Math.abs(vehicleState.speed)*3-85)*0.05,0,5); camera.updateProjectionMatrix(); return;
+    tmpV.set(0,0.95,-30); playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV); camera.fov=66+clamp((Math.abs(vehicleState.speed)*3-85)*0.05,0,5); camera.near=0.4; camera.updateProjectionMatrix(); return;
   }
   if(inVehicle&&camMode===2){ // full cabin interior, right-hand drive (SA spec)
     ensureCabin(); cabin.visible=true;
@@ -1816,9 +1922,9 @@ function updateCamera(dt){
     const gaze=dm.lookYaw+clamp(vehicleState.steering,-1,1)*0.12*Math.min(1,spd/9); // gaze leads into the corner
     tmpV.set(eye.x+dm.side+Math.sin(gaze)*30, eye.y+dm.vert-0.14+dm.lookPitch*18, eye.z+dm.fwd-Math.cos(gaze)*30);
     playerVehicle.localToWorld(tmpV); camera.lookAt(tmpV);
-    camera.fov=(S.settings.fov||72)+clamp((Math.abs(vehicleState.speed)*3-80)*0.05,0,6); camera.updateProjectionMatrix(); return;
+    camera.fov=(S.settings.fov||72)+clamp((Math.abs(vehicleState.speed)*3-80)*0.05,0,6); camera.near=0.05; camera.updateProjectionMatrix(); return; // cabin needs the close near plane; chase/bonnet use far larger ones for depth precision
   }
-  camera.fov=62+(inVehicle?clamp((Math.abs(vehicleState.speed)*3-85)*0.055,0,4.5):0); camera.updateProjectionMatrix();
+  camera.fov=62+(inVehicle?clamp((Math.abs(vehicleState.speed)*3-85)*0.055,0,4.5):0); camera.near=camMode===3?4:1.2; camera.updateProjectionMatrix(); // shallow near planes waste depth precision: distant roads lost to the grass ground
   if(camMode===3){ // God view: elevated orbit rig around the player (pan via drag-orbit, zoom via wheel)
     const dist=clamp(camOrbit.dist*5.5,26,130), pitch=clamp(camOrbit.pitch+0.55,0.65,1.25);
     const yaw=vehicleState.heading+camOrbit.yaw;
