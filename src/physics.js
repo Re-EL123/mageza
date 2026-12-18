@@ -118,6 +118,11 @@ export async function createVehiclePhysics(cfg) {
   const onImpact = opts.onImpact || (() => {});
   const getLoad = opts.getLoad || (() => ({ passengers: 0, luggage: 0, fuelLitres: 55 }));
   if (!RAPIER || !worldData) throw new Error('Rapier world data missing');
+  // The visual road ribbon is lifted above the terrain height function (base lift + crown) so it
+  // wins the depth test against the grass ground. The physics world must ride on that same surface
+  // or the wheels sink into the tarmac. Prefer an explicit road-surface sampler when available.
+  const groundY=(x,z)=>{ const h=worldData.heightAt?worldData.heightAt(x,z):0;
+    const lift=worldData.roadLiftAt?worldData.roadLiftAt(x,z):0.175; return h+lift; };
 
   const rw = new RAPIER.World(v3(0, -GRAVITY, 0));
   rw.timestep = 1 / 60;
@@ -133,7 +138,7 @@ export async function createVehiclePhysics(cfg) {
   const inertia = { x: baseMass / 12 * ((2 * halfH) ** 2 + (2 * halfL) ** 2), y: baseMass / 12 * ((2 * halfW) ** 2 + (2 * halfL) ** 2), z: baseMass / 12 * ((2 * halfW) ** 2 + (2 * halfH) ** 2) };
   let mass = massProperties({ baseMass, ...getLoad(), baseCom: comY });
   const start = opts.start || { x: vehicle.position.x, z: vehicle.position.z, heading: 0 };
-  const startY = worldData.heightAt ? worldData.heightAt(start.x, start.z) : 0;
+  const startY = groundY(start.x, start.z);
   const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
     .setTranslation(start.x, startY + comY, start.z)
     .setLinearDamping(0.02).setAngularDamping(0.55).setCcdEnabled(true).setCanSleep(false);
@@ -187,7 +192,7 @@ export async function createVehiclePhysics(cfg) {
     const N = 14, step = CHUNK / N, n1 = N + 1;
     const verts = new Float32Array(n1 * n1 * 3);
     for (let i = 0; i < n1; i++) for (let j = 0; j < n1; j++) {
-      const x = cx * CHUNK + i * step, z = cz * CHUNK + j * step, y = worldData.heightAt ? worldData.heightAt(x, z) : 0;
+      const x = cx * CHUNK + i * step, z = cz * CHUNK + j * step, y = groundY(x, z);
       const k = (i * n1 + j) * 3; verts[k] = x; verts[k + 1] = y; verts[k + 2] = z;
     }
     const idx = [];
@@ -216,7 +221,7 @@ export async function createVehiclePhysics(cfg) {
       statBody = rw.createRigidBody(RAPIER.RigidBodyDesc.fixed());
       const ix = colliderIndexFor(worldData.colliders);
       ix.query(t.x, t.z, STAT_RAD, c => {
-        const gy = worldData.heightAt ? worldData.heightAt(c.x, c.z) : 0;
+        const gy = groundY(c.x, c.z);
         let desc, y;
         if (c.circle) { y = gy + 2.4; desc = RAPIER.ColliderDesc.cylinder(2.4, Math.max(0.2, c.r)).setTranslation(c.x, y, c.z); }
         else if (c.y0 !== undefined) { const h = Math.max(0.4, (c.y1 - c.y0) / 2); y = (c.y0 + c.y1) / 2; desc = RAPIER.ColliderDesc.cuboid(c.hw, h, c.hd).setTranslation(c.x, y, c.z).setRotation({ x: 0, y: Math.sin(-(c.rot || 0) / 2), z: 0, w: Math.cos(-(c.rot || 0) / 2) }); }
@@ -239,12 +244,12 @@ export async function createVehiclePhysics(cfg) {
       let rec = trafficBodies.get(car);
       const ts = car.mesh?.userData?.spec;
       if (!rec) {
-        const rb = rw.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(car.pos.x, (worldData.heightAt ? worldData.heightAt(car.pos.x, car.pos.z) : 0) + 1.1, car.pos.z));
+        const rb = rw.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(car.pos.x, groundY(car.pos.x, car.pos.z) + 1.1, car.pos.z));
         const col = rw.createCollider(RAPIER.ColliderDesc.cuboid((ts?.wid || 2) / 2, 0.9, (ts?.len || 5) / 2), rb);
         tagMap.set(col.handle, { tag: 'traffic', ref: car });
         rec = { rb, col }; trafficBodies.set(car, rec);
       }
-      const gy = worldData.heightAt ? worldData.heightAt(car.pos.x, car.pos.z) : 0;
+      const gy = groundY(car.pos.x, car.pos.z);
       rec.rb.setNextKinematicTranslation(v3(car.pos.x, gy + 1.1, car.pos.z));
       rec.rb.setNextKinematicRotation({ x: 0, y: Math.sin(car.heading / 2), z: 0, w: Math.cos(car.heading / 2) });
     }

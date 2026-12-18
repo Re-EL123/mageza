@@ -277,6 +277,10 @@ export function buildWorld(THREE, scene){
   world.streamer=makeChunkStreamer(world.levels.chunks,{radius:2200,maxActive:64}); // roads stay visible across the whole view; streaming only sheds far chunks
   const heightAt=(x,z)=>flattenedHeight(x,z,graph,edges,curves);
   world.heightAt=heightAt; worldBits.heightAt=heightAt; worldBits.world=world;
+  // Road ribbon sits above the terrain by this amount (base lift + crown). Exposed so vehicle
+  // physics rides exactly on the tarmac instead of the grass ground beneath it.
+  world.roadLiftAt=(x,z)=>{ const inf=nearestRoadInfo(world,x,z); const half=inf.freeway?((inf.cls||'')[0]==='N'?11:9.5):(inf.cls||'').startsWith('R')?7.5:(inf.cls||'').startsWith('M')?7:inf.surf==='gravel'?4.5:6;
+    const t=Math.max(0,Math.min(1,(inf.dist-(half-1))/2.7)); return 0.175*(1-t); };
   // Road-clash test for furniture placed along other corridors (rail stations etc.): true only if
   // the footprint is over a carriageway AND low enough to be an obstacle (elevated decks are fine).
   const roadHalfOf=inf=> inf.freeway?((inf.cls||'')[0]==='N'?11:9.5):(inf.cls||'').startsWith('R')?7.5:(inf.cls||'').startsWith('M')?7:inf.surf==='gravel'?4.5:6;

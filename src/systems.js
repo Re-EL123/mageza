@@ -293,6 +293,18 @@ export class TrafficCar{
       if(ahead>0&&ahead<13&&Math.abs(side)<2.6){
         if(u.kind==='bike'){ const bSpeed=Math.hypot(u.vx,u.vz); if(ahead<4) targetSpeed=Math.min(targetSpeed,bSpeed*0.9); else if(!slowAhead) slowAhead={ahead,speed:bSpeed,side}; }
         else targetSpeed=0; } } // a pedestrian in the lane: full stop, always
+    // Strategic jam awareness: sense a queue ahead (not just the nearest car) and copy the
+    // leader's movement after a short human reaction delay, producing natural stop-and-go waves.
+    let queue=0;
+    for(const o of ctx.others||[]){ if(o===this||!o.pos) continue; const rx=o.pos.x-this.pos.x, rz=o.pos.z-this.pos.z;
+      const ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
+      if(ahead>0&&ahead<45&&Math.abs(side)<3.4&&(o.speed||0)<4) queue++; }
+    this._queue=queue;
+    const lead=slowAhead?.ref;
+    if(lead){ const leadMoving=(lead.speed||0)>0.8;
+      if(leadMoving&&this._reactT===undefined) this._reactT=0.25+Math.random()*0.45; // reaction delay before creeping
+      if(!leadMoving) this._reactT=0; }
+    if(this._reactT>0){ this._reactT-=dt; if(targetSpeed>0.5) targetSpeed=0.5; } // inch forward only after reacting
     // Overtaking (on the right, SA style) when held up, the road ahead is long, and oncoming is clear.
     // Works from a standstill too: a car stuck behind a stopped player or taxi will go around.
     this._overtakeT=Math.max(0,(this._overtakeT||0)-dt);
@@ -303,9 +315,19 @@ export class TrafficCar{
       const oncomingClear=(ox,oz)=>{ const rx=ox-this.pos.x,rz=oz-this.pos.z; const ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
         return !(ahead>-4&&ahead<55&&side>-9.5&&side<-2.5); };
       for(const o of ctx.others||[]){ if(o===this||!o.pos) continue; const ofx=Math.sin(o.heading||0),ofz=Math.cos(o.heading||0);
-        if(fx0*ofx+fz0*ofz>-0.4) continue; if(!oncomingClear(o.pos.x,o.pos.z)) { clear=false; break; } }
-      if(clear&&ctx.playerPos&&!oncomingClear(ctx.playerPos.x,ctx.playerPos.z)) clear=false; // even a parked car in the oncoming lane blocks a pass
-      if(clear){ this._overtaking=true; this._overtakeT=6; } }
+        const rx=o.pos.x-this.pos.x, rz=o.pos.z-this.pos.z, ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
+        if(fx0*ofx+fz0*ofz>0.4){ // SAME direction: is the passing lane (my right) occupied alongside/ahead?
+          if(ahead>-7&&ahead<26&&side<-2.2&&side>-10){ clear=false; break; } continue; }
+        if(!oncomingClear(o.pos.x,o.pos.z)) { clear=false; break; } }
+      if(clear&&ctx.playerPos){ const rx=ctx.playerPos.x-this.pos.x, rz=ctx.playerPos.z-this.pos.z;
+        const ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
+        if(!oncomingClear(ctx.playerPos.x,ctx.playerPos.z)) clear=false; // a car in the oncoming lane blocks a pass
+        else if(ahead>-7&&ahead<26&&side<-2.2&&side>-10) clear=false; } // so does one in the passing lane
+      // A long queue needs a longer clear stretch; short queues can be passed on a brief gap.
+      if(clear&&this._queue>=3){ for(const o of ctx.others||[]){ if(o===this||!o.pos) continue;
+        const rx=o.pos.x-this.pos.x, rz=o.pos.z-this.pos.z, ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
+        if(ahead>26&&ahead<70&&side<-2.2&&side>-10){ clear=false; break; } } }
+      if(clear){ this._overtaking=true; this._overtakeT=this._queue>=3?9:6; } }
     if(this._overtaking&&slowAhead){
       if(slowAhead.side>1.5) targetSpeed=Math.max(targetSpeed,Math.min(cruiseEff,slowAhead.speed+8));
       else if(slowAhead.speed<2&&slowAhead.gap>4) targetSpeed=Math.max(targetSpeed,Math.min(cruiseEff,6)); }
@@ -341,8 +363,12 @@ export class TrafficCar{
       u.headLamps?.forEach(l=>l.material.emissiveIntensity=ctx.night?2.2:0.15);
       const blink=Math.floor((ctx.time||0)*1.6)%2===0; const ind=u.indicators;
       if(ind){ const turning=Math.abs(diff)>0.28&&this.speed>2;
-        ind.FL.material.emissiveIntensity=turning&&diff>0&&blink?2.4:0.1; ind.RL.material.emissiveIntensity=ind.FL.material.emissiveIntensity;
-        ind.FR.material.emissiveIntensity=turning&&diff<0&&blink?2.4:0.1; ind.RR.material.emissiveIntensity=ind.FR.material.emissiveIntensity; } }
+        // Moving right into the passing lane (or back left) signals before the manoeuvre completes.
+        const passRight=this._overtaking&&this.laneOff>-3;
+        const passLeft=!this._overtaking&&this.laneOff<-0.4;
+        const right=turning&&diff<0||passRight, left=turning&&diff>0||passLeft;
+        ind.FL.material.emissiveIntensity=left&&blink?2.4:0.1; ind.RL.material.emissiveIntensity=ind.FL.material.emissiveIntensity;
+        ind.FR.material.emissiveIntensity=right&&blink?2.4:0.1; ind.RR.material.emissiveIntensity=ind.FR.material.emissiveIntensity; } }
     // wheels
     const spin=this.speed*dt/0.38; for(const w of this.mesh.userData.wheels){ w.mesh.rotation.x+=spin; if(w.front) w.pivot.rotation.y=-diff*0.35; }
     if(Math.hypot(wp0.x-this.pos.x,wp0.z-this.pos.z)<6) this.wp.shift();
@@ -480,13 +506,19 @@ export class Bicycle{
       if(ctx?.vehicles){ const th=threatAt(ctx.vehicles,this.pos.x+Math.sin(this.heading)*5,this.pos.z+Math.cos(this.heading)*5,1.0,3.2,this); if(th) spdT=1.3; }
       this.speed+=Math.max(-10*dt,Math.min(3*dt,spdT-this.speed)); }
     this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt;
+    // Cyclists are solid too: resolve out of any building / wall / pole they ride into.
+    if(this.world.colliders){ colliderIndexFor(this.world.colliders).query(this.pos.x,this.pos.z,2.2,c=>{
+      if(c.circle){ const rr=(c.r||0.3)+0.5, dd=Math.hypot(this.pos.x-c.x,this.pos.z-c.z);
+        if(dd<rr){ const s=rr/(dd||1); this.pos.x=c.x+(this.pos.x-c.x)*s; this.pos.z=c.z+(this.pos.z-c.z)*s; this.speed*=0.7; } return false; }
+      if(c.y0!==undefined&&(this.pos.y+1.8)<c.y0) return false; // under an elevated deck
+      const rp=resolvePointOBB(this.pos.x,this.pos.z,c,0.5); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.speed*=0.65; return true; } return false; }); }
     this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
     this.mesh.rotation.y=this.heading+Math.PI;
     this.mesh.rotation.z=clamp(-normAngle(this.heading-(this._ph||0))*1.4,-0.18,0.18); this._ph=this.heading;
     for(const w of this.mesh.userData.wheels) w.rotation.x+=this.speed*dt/0.34;
     const r=this.mesh.userData.rider;
     if(r?.userData?.legL){ const p=Math.sin(t*7+this.speed); r.userData.legL.rotation.x=0.8+p*0.45; r.userData.legR.rotation.x=0.8-p*0.45; r.position.y=0.5+Math.abs(Math.sin(t*7))*0.035;
-      if(r.userData.shinL) r.userData.shinL.rotation.x=0.75+Math.max(0,-p)*0.55; if(r.userData.shinR) r.userData.shinR.rotation.x=0.75+Math.max(0,p)*0.55; }
+      if(r.userData.shinL) r.userData.shinL.rotation.x=0.75+Math.max(0,p)*0.55; if(r.userData.shinR) r.userData.shinR.rotation.x=0.75+Math.max(0,-p)*0.55; }
     if(Math.hypot(wp0.x-this.pos.x,wp0.z-this.pos.z)<5) this.wp.shift();
     if((!this.wp||this.wp.length===0)&&dNode<7){ this.pathIdx++; this._wpFor=-1; }
   }
