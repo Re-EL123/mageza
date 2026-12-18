@@ -182,7 +182,8 @@ export async function createVehiclePhysics(cfg) {
   }
   const wheelInertia = 4.2; // wheel + brake disc + half-shaft, not just the rim
   // Tyre compound: taxi/bus rubber is harder and less grippy than a performance car's.
-  const gripScale = spec.kind === 'minibus' ? 0.90 : (spec.kind === 'truck' || spec.kind === 'bus') ? 0.86 : 0.94;
+  const gripScale = (spec.kind === 'minibus' ? 0.90 : (spec.kind === 'truck' || spec.kind === 'bus') ? 0.86 : 0.94) * (opts.gripMul || 1);
+  const assist = opts.assist || 0; // stability assist: self-aligning torque nudges the car straight
 
   // ---- chunked terrain + static colliders ------------------------------------------------
   const CHUNK = 220, CH_RAD = 2, STAT_RAD = 200;
@@ -418,6 +419,7 @@ export async function createVehiclePhysics(cfg) {
         chassis.addForceAtPoint(mul(R.normal, -f), R.cp, true);
       }
     }
+      chassis.setAngvel(v3(av.x, av.y * (1 - assist * 0.9 * Math.min(1, h * 4)), av.z), true);
     // aero + rolling resistance is in the wheels; add body drag
     const spdAbs = len(lv);
     if (spdAbs > 0.1) {

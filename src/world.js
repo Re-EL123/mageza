@@ -1495,7 +1495,10 @@ export function buildWorld(THREE, scene){
       g.fillStyle=(nat||metro)?'#fff':'#111827'; g.font='900 70px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(code,w/2,h/2+4); }); };
 
   // --- install helpers: offset to the LEFT verge (left-hand traffic), face oncoming traffic ---
+  // Faces are batched into one InstancedMesh per texture (45 textures for 634 signs instead of
+  // 634 draw calls); posts share a single InstancedMesh. This keeps the frame cost flat.
   const signGroup=new THREE.Group(); scene.add(signGroup);
+  const signBatches=new Map(); const signPosts=[];
   function verge(x,z,dx,dz,gap){ const L=Math.hypot(dx,dz)||1; const lx=dz/L, lz=-dx/L; // left of travel
     const cands=[];
     for(const side of [1,-1]) for(const g of [gap,gap+4,gap+9,gap+15]){
@@ -1510,12 +1513,11 @@ export function buildWorld(THREE, scene){
       if(inf.dist>=need) break; v={x:v.x+lx*(need-inf.dist+0.5), z:v.z+lz*(need-inf.dist+0.5)}; }
     const fin=nearestRoadInfo(world,v.x,v.z); if(fin.dist<halfForInfo(fin)+2.5) return null; // nowhere clear: skip this sign entirely
     const gy=heightAt(v.x,v.z);
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),panelMat(key,opaque)); m.material.map=tex; m.material.needsUpdate=true;
-    m.position.set(v.x,gy+centreY,v.z); m.rotation.y=Math.atan2(-faceX,-faceZ);
-    signGroup.add(m); worldBits.signs.push(m);
-    const postH=centreY-h/2; if(postH>0.3){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,postH,6),steelMat);
-      post.position.set(v.x,gy+postH/2,v.z); signGroup.add(post); addCircleCollider(v.x,v.z,0.22); }
-    return m; }
+    const mat=panelMat(key,opaque); if(!mat.map){ mat.map=tex; mat.needsUpdate=true; }
+    let batch=signBatches.get(mat); if(!batch){ batch={mat,list:[]}; signBatches.set(mat,batch); }
+    batch.list.push({x:v.x,y:gy+centreY,z:v.z,ry:Math.atan2(-faceX,-faceZ),w,h});
+    const postH=centreY-h/2; if(postH>0.3){ signPosts.push({x:v.x,y:gy+postH/2,z:v.z,h:postH}); addCircleCollider(v.x,v.z,0.22); }
+    return null; }
 
   // --- speed limit by class ---
   const limitFor=em=>{ if(!em) return 60; if(em.freeway) return (em.cls||'')[0]==='N'?120:100;
@@ -1592,6 +1594,16 @@ export function buildWorld(THREE, scene){
       mount(dirTex(key,txt,dest.name.toUpperCase(),true),'dir'+key,4.2,1.35,n.x+dx*12,n.z+dz*12,dx,dz,12,3.6,true); } }
 
 
+  // Flatten the sign batches into instanced meshes (one draw call per texture, plus posts).
+  { const dummyI=new THREE.Object3D();
+    for(const {mat,list} of signBatches.values()){
+      const im=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),mat,list.length);
+      list.forEach((s,i)=>{ dummyI.position.set(s.x,s.y,s.z); dummyI.rotation.set(0,s.ry,0); dummyI.scale.set(s.w,s.h,1); dummyI.updateMatrix(); im.setMatrixAt(i,dummyI.matrix); });
+      im.instanceMatrix.needsUpdate=true; im.frustumCulled=false; signGroup.add(im); }
+    if(signPosts.length){ const im=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07,0.09,1,6),steelMat,signPosts.length);
+      signPosts.forEach((s,i)=>{ dummyI.position.set(s.x,s.y,s.z); dummyI.rotation.set(0,0,0); dummyI.scale.set(1,s.h,1); dummyI.updateMatrix(); im.setMatrixAt(i,dummyI.matrix); });
+      im.instanceMatrix.needsUpdate=true; im.frustumCulled=false; signGroup.add(im); }
+    worldBits.signInstances=[...signBatches.values()].reduce((n,b)=>n+b.list.length,0); }
   scene.traverse(o=>{ if(o.isInstancedMesh){ o.computeBoundingSphere(); o.frustumCulled=true; } }); // exact counts now: real bounds mean real culling (was: disappearing at origin)
   scene.traverse(o=>{ if(o.isMesh&&!o.isInstancedMesh){ o.updateMatrix(); o.matrixAutoUpdate=false; } }); // static world furniture: freeze local matrices
   world.colliders=colliders;

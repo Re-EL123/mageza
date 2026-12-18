@@ -32,6 +32,17 @@ let keys={}, touch={};
 let camMode=S.settings.camera||0, camOrbit={yaw:0,pitch:0.32,dist:13}, dragging=false,lastMouse={x:0,y:0};
 // Dashboard head rig: spring-smoothed lurch/lean/bounce from the physics plus free look.
 const dashMotion={fwd:0,fwdV:0,side:0,sideV:0,vert:0,vertV:0,prevSpeed:0,prevHeading:0,lookYaw:0,lookPitch:0,lookYawT:0,lookPitchT:0};
+// Smoothed driver inputs: keyboard is binary, so ramp steering in over ~0.2s and out faster;
+// throttle/brake ramp too. Shared by both handling modes so keyboard players don't spin out.
+const driveInput={steer:0,throttle:0,brake:0};
+const ramp=(cur,tgt,upRate,downRate,dt)=>{ const r=tgt>cur?upRate:downRate; return cur+clamp(tgt-cur,-r*dt,r*dt); };
+// Handling presets: one table drives grip, assists, damage and steering smoothing. No pile of sliders.
+const HANDLING_PRESETS={
+  casual:   {grip:1.20, assist:0.9, damage:0.5, label:'Casual — forgiving grip, strong stability, gentle damage'},
+  standard: {grip:1.00, assist:0.25, damage:1.0, label:'Standard — balanced weight transfer and light assists'},
+  realistic:{grip:0.97, assist:0, damage:1.3, label:'Realistic — full tyre model, no assists, real consequences'}
+};
+const preset=()=>HANDLING_PRESETS[S.settings.handling]||HANDLING_PRESETS.standard;
 let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[], parkedMeshes=[], hailers=[], trains=[];
 let farePasses=[], chatterAt=0, marshalSayAt=0, autoBoardAt=0, ignition=true;
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
@@ -169,7 +180,7 @@ function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=play
   farePasses=[];
   _glassKey=''; scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
   const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } }
-  ensureCabin(); dropPhysics(); if((S.settings.handling||'realistic')==='realistic') ensurePhysics(); }
+  ensureCabin(); dropPhysics(); ensurePhysics(); }
 function syncCustomiseUI(){
   $('setRim').value=S.rimStyle||'modern'; $('setTrim').value=(S.trimColor??0x14181d).toString(16).padStart(6,'0'); $('setAssoc').value=S.association||'MAGEZA UNITED';
   const sw=$('swatches'); if(sw){ sw.innerHTML=PAINTS.map(([nm,hex])=>`<button class="swatch ${S.colorFor===S.vehicle&&S.vehicleColor===hex?'on':''}" data-paint="${hex}" title="${nm}" style="background:#${hex.toString(16).padStart(6,'0')}"></button>`).join('');
@@ -898,7 +909,7 @@ async function buildGame(){
   playerVehicle.position.set(start.x,0,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();
   registerVehicleInspector(playerVehicle,{player:true});
-  ensureCabin(); if((S.settings.handling||'realistic')==='realistic') ensurePhysics();
+  ensureCabin(); ensurePhysics();
   initMultiplayer();
   // Diegetic GPS beacon (vertical light pillar + pulsing ground ring at destination)
   { const beam=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,80,14,1,true),new THREE.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.16,side:THREE.DoubleSide,depthWrite:false}));
@@ -1333,15 +1344,21 @@ function updatePlayer(dt){
     const leftIn=keyDown('KeyA','ArrowLeft'), rightIn=keyDown('KeyD','ArrowRight');
     const hand=keys['Space'];
     const engineOn=S.fuel>0&&condition()>2&&ignition&&!ignAutoOff;
+    // --- analog input from digital keys: ramps + speed-sensitive lock (first 10s decide everything) ---
+    let rawSteer=(leftIn?1:0)-(rightIn?1:0);
+    if(Math.abs(padInput.steer||0)>0.06) rawSteer=-padInput.steer; // gamepad already analog
+    if(S.settings.controls==='tilt') rawSteer=clamp(rawSteer+tiltSteer*1.6,-1,1);
+    if(Math.abs(rawSteer)<0.06) rawSteer=0; // dead zone for noisy sticks/tilt
+    rawSteer=clamp(rawSteer,-1,1)*clamp(1-Math.abs(vehicleState.speed)/150,0.38,1); // speed-sensitive steering
+    driveInput.steer=ramp(driveInput.steer,rawSteer,5.0,12.0,dt);      // ~0.2s in, ~0.08s out
+    driveInput.throttle=ramp(driveInput.throttle,(fwdIn&&engineOn)?1:0,3.0,6.0,dt);
+    driveInput.brake=ramp(driveInput.brake,backIn?1:0,5.0,9.0,dt);
     const topUnits=spec.topKmh/3;
     const manual=S.settings.controls==='manual';
     const clutchIn=manual&&(keyDown('ShiftLeft','ShiftRight')||padInput.clutch);
-    if((S.settings.handling||'realistic')==='realistic'&&physicsRig&&physicsRig.ready){
+    if(physicsRig&&physicsRig.ready){
       // per-wheel raycast vehicle: Rapier owns terrain, buildings, bridges and near traffic
-      let steerIn=(leftIn?1:0)-(rightIn?1:0);
-      if(Math.abs(padInput.steer||0)>0.06) steerIn=-padInput.steer;
-      if(S.settings.controls==='tilt') steerIn=clamp(steerIn+tiltSteer*1.6,-1,1);
-      physicsRig.step(dt,{ throttle:(fwdIn&&engineOn)?1:0, brake:backIn?1:0, steer:steerIn, handbrake:hand?1:0,
+      physicsRig.step(dt,{ throttle:driveInput.throttle, brake:driveInput.brake, steer:driveInput.steer, handbrake:hand?1:0,
         manual, gear:vehicleState.gear||0, clutch:clutchIn, abs:S.settings.abs!==false, tc:S.settings.tc!==false, engineOn, traffic });
       physicsRig.sync(dt);
       vehicleState.speed=physicsRig.speed; vehicleState.heading=physicsRig.heading;
@@ -1380,8 +1397,8 @@ function updatePlayer(dt){
         ignition=false; vehicleState.speed*=0.5; toast('Engine stalled — clutch in (Shift), restart (I), select 1st.'); audio.beep(70,0.45,'sawtooth',0.2); }
       vehicleState.rpm=clamp((clutchIn?0.35:0.15)+Math.abs(vehicleState.speed)/Math.max(1,gearTop)*0.6+(fwdIn?0.15:0),0,1);
     } else {
-      if(fwdIn&&engineOn){ vehicleState.speed+=spec.accel*0.85*dt*(1-clamp(vehicleState.speed/topUnits,0,1)*0.75); }
-      else if(backIn&&engineOn){ if(vehicleState.speed>0.5){ vehicleState.speed-=spec.brake*1.4*dt; if(lastSpeed-vehicleState.speed>9&&elapsed-lastHarshCheck>1.2){ stats.harshBrakes++; lastHarshCheck=elapsed; } }
+      if(fwdIn&&engineOn){ vehicleState.speed+=spec.accel*0.85*dt*driveInput.throttle*(1-clamp(vehicleState.speed/topUnits,0,1)*0.75); }
+      else if(backIn&&engineOn){ if(vehicleState.speed>0.5){ vehicleState.speed-=spec.brake*1.4*dt*driveInput.brake; if(lastSpeed-vehicleState.speed>9&&elapsed-lastHarshCheck>1.2){ stats.harshBrakes++; lastHarshCheck=elapsed; } }
         else vehicleState.speed-=spec.accel*0.9*dt*(1-clamp(Math.abs(vehicleState.speed)/(topUnits*0.35),0,1)); }
       else { // drag / engine braking
         const drag=hand?26:2.2+(surf==='gravel'?3:0);
@@ -1391,12 +1408,8 @@ function updatePlayer(dt){
       if(hand&&Math.abs(vehicleState.speed)>4){ vehicleState.speed*= (1-dt*1.6*sp.grip); }
       vehicleState.speed=clamp(vehicleState.speed,-topUnits*0.38,topUnits);
     }
-    // steering: keys + analog wheel/stick + optional tilt
-    let steerIn=(leftIn?1:0)-(rightIn?1:0);
-    if(Math.abs(padInput.steer||0)>0.06) steerIn=-padInput.steer;
-    if(S.settings.controls==='tilt') steerIn=clamp(steerIn+tiltSteer*1.6,-1,1);
-    const steerTarget=clamp(steerIn,-1,1);
-    vehicleState.steering+= (steerTarget-vehicleState.steering)*Math.min(1,dt*7);
+    // steering uses the shared smoothed input: ramped in over ~0.2s, out faster, speed-sensitive
+    vehicleState.steering=driveInput.steer;
     const speedFactor=clamp(Math.abs(vehicleState.speed)/14,0,1);
     vehicleState.heading += vehicleState.steering * dt * (vehicleState.speed>=0?1:-1) * (1.9/(1+Math.abs(vehicleState.speed)*0.045)) * speedFactor * sp.grip * (hand?1.35:1);
     const fx=-Math.sin(vehicleState.heading), fz=-Math.cos(vehicleState.heading);
@@ -1578,7 +1591,7 @@ function collideWorld(dt,pedsOnly=false){
         if(Math.abs(vehicleState.speed)>2.5&&elapsed>(collideWorld._pedCd||0)){ collideWorld._pedCd=elapsed+3; stats.collisions++; toast('Careful — you clipped a pedestrian! Slow down near people.'); if(shift) speech('Haibo! Watch the people!'); audio.beep(300,0.18,'square',0.14); }
       } } }
   if(hit&&impactVn>3&&elapsed>(collideWorld._cd||0)){ collideWorld._cd=elapsed+0.5;
-    const impact=impactVn; S.damage=clamp((S.damage||0)+impact*0.55,0,100);
+    const impact=impactVn; S.damage=clamp((S.damage||0)+impact*0.55*preset().damage,0,100);
     stats.collisions++; vehicleState.speed-=impactVn*0.35; audio.beep(90,0.25,'sawtooth',0.25);
     hitStop=0.09; shakeAmp=Math.min(1.1,0.35+impact*0.02); flashHit(); vibrateGamepad(0.8,200);
     toast(`Collision! Damage ${Math.round(S.damage)}% — passengers are rattled. Repair at Garage/petrol.`);
@@ -1590,11 +1603,14 @@ function pollGamepad(){
   padInput={up:false,down:false,left:false,right:false,hand:false};
   if(!navigator.getGamepads) return;
   for(const gp of navigator.getGamepads()){ if(!gp) continue;
-    const ax=gp.axes[0]||0, ay=gp.axes[1]||0;
+    const dz=(v,d=0.08)=>Math.abs(v)<d?0:Math.sign(v)*(Math.abs(v)-d)/(1-d); // dead zone
+    const curve=(v,e=1.6)=>Math.sign(v)*Math.pow(Math.abs(v),e); // finer control near centre
+    const ax=curve(dz(gp.axes[0]||0,0.08)), ay=dz(gp.axes[1]||0,0.12);
+    const trig=i=>{ const b=gp.buttons[i]; return typeof b?.value==='number'?b.value:(b?.pressed?1:0); };
     padInput.left=ax<-0.25||!!gp.buttons[14]?.pressed; padInput.right=ax>0.25||!!gp.buttons[15]?.pressed;
-    padInput.up=ay<-0.4||(gp.buttons[7]?.value||0)>0.15; padInput.down=ay>0.4||(gp.buttons[6]?.value||0)>0.15;
+    padInput.up=ay<-0.4||trig(7)>0.15; padInput.down=ay>0.4||trig(6)>0.15; // triggers are first-class throttle/brake
     padInput.hand=!!gp.buttons[1]?.pressed; padInput.steer=clamp(ax,-1,1); padInput.clutch=!!gp.buttons[4]?.pressed;
-    padInput.lookX=gp.axes[2]||0; padInput.lookY=gp.axes[3]||0; // right stick: look around in the cabin
+    padInput.lookX=dz(gp.axes[2]||0,0.18); padInput.lookY=dz(gp.axes[3]||0,0.18); // right stick: look around in the cabin
     const edge=(i)=>gp.buttons[i]?.pressed&&!padPrev[i];
     if(edge(0)) toggleEnterExit();
     if(edge(2)&&inVehicle) interact();
@@ -1604,6 +1620,18 @@ function pollGamepad(){
     break; }
 }
 function vibrateGamepad(strength=0.7,dur=180){ try{ const gp=[...(navigator.getGamepads?.()||[])].find(g=>g&&g.vibrationActuator); gp?.vibrationActuator?.playEffect('dual-rumble',{duration:dur,strongMagnitude:strength,weakMagnitude:strength*0.6}); }catch(e){} }
+// Continuous feedback: gravel/concrete texture, near-limit tyre scrub and speed, without spamming the actuator.
+function updateGamepadFeel(){
+  if(!inVehicle||!S.settings.rumble) return;
+  if(elapsed-(updateGamepadFeel._t||0)<0.12) return; updateGamepadFeel._t=elapsed;
+  const rough=(vehicleState.surface==='gravel'||vehicleState.surface==='offroad')?0.45:0.06;
+  const spd=Math.min(1,Math.abs(vehicleState.speed)/30);
+  const slip=physicsRig?.debug?.().wheels?.reduce((m,w)=>Math.max(m,Math.abs(w.slipAngle||0)),0)||0;
+  const scrub=clamp((slip-0.12)*2.2,0,0.5);
+  const amt=clamp((rough+scrub*0.7)*spd*(S.settings.rumbleStrength??1),0,0.85);
+  try{ const gp=[...(navigator.getGamepads?.()||[])].find(g=>g&&g.vibrationActuator);
+    gp?.vibrationActuator?.playEffect('dual-rumble',{duration:110,strongMagnitude:amt,weakMagnitude:amt*0.55}); }catch(e){}
+}
 function startRefuelChannel(){
   if(refuelChannel) return;
   if(ignition){ toast('Turn the ignition OFF before refuelling — press I. Fuel vapour and sparks do not mix!'); audio.beep(220,0.2,'square',0.15); logDispatch('Refuel refused: ignition on','alert'); return; }
@@ -2059,7 +2087,7 @@ function updateDoor(dt){
 // ---------- Realistic vehicle physics (Rapier, lazy) ----------
 async function ensurePhysics(){
   if(physicsRig||physicsInitTried||!playerVehicle) return physicsRig;
-  if((S.settings.handling||'realistic')!=='realistic') return null;
+  // all presets use the per-wheel physics model; the preset only changes assists/grip
   physicsInitTried=true;
   try{
     const RAPIER=await import('@dimforge/rapier3d-compat'); await RAPIER.init();
@@ -2068,12 +2096,13 @@ async function ensurePhysics(){
     physicsRig=await createVehiclePhysics({ RAPIER, THREE, scene, vehicle:playerVehicle, world, worldData, spec:VEHICLES[S.vehicle], opts:{
       start:{x:playerVehicle.position.x,z:playerVehicle.position.z,heading:vehicleState.heading},
       surfaceAt:(x,z)=>{ const s=nearestRoadSurface(world,x,z); return ((s==='asphalt'||s==='highway'||s==='main')&&weather.wet)?'wet':s; },
-      onImpact:(imp)=>{ const dmg=clamp(imp.magnitude/2200,0.5,40); S.damage=clamp((S.damage||0)+dmg,0,100); stats.collisions++;
+      onImpact:(imp)=>{ const dmg=clamp(imp.magnitude/2200,0.5,40)*preset().damage; S.damage=clamp((S.damage||0)+dmg,0,100); stats.collisions++;
         shakeAmp=Math.min(1.1,0.3+imp.magnitude/40000); flashHit(); audio.beep(90,0.22,'sawtooth',0.22);
         if(elapsed-(ensurePhysics._hitAt||0)>1.2){ ensurePhysics._hitAt=elapsed; toast(`Collision (${imp.zone})! Damage ${Math.round(S.damage)}%`); if(shift) speech('Haibo! Slow down, driver!'); } },
-      getLoad:()=>({ passengers:onboardCount(), luggage:delivery?80:0, fuelLitres:65*S.fuel/100 })
+      getLoad:()=>({ passengers:onboardCount(), luggage:delivery?80:0, fuelLitres:65*S.fuel/100 }),
+      gripMul:preset().grip, assist:preset().assist
     }});
-    toast('Realistic handling active — per-wheel physics');
+    toast(preset().label);
   }catch(err){ console.warn('Realistic physics unavailable',err); physicsRig=null; toast('Realistic physics unavailable here — arcade handling'); }
   return physicsRig;
 }
@@ -2184,7 +2213,7 @@ function loop(now){
   let frameScale=1; if(hitStop>0){ hitStop-=dt; frameScale=0.18; } // micro hit-stop on impacts (juice)
   const dtSim=dt*frameScale*gameSpeed; simElapsed+=dtSim;
   if(gameSpeed===0){ updateCamera(dt); renderer.render(scene,camera); return; } // world frozen at speed 0, camera still orbits
-  pollGamepad();
+  pollGamepad(); updateGamepadFeel();
   try{ updatePlayer(dt*frameScale); }catch(err){ if(!loop._errLogged){ console.error('updatePlayer',err); loop._errLogged=true; } }
   try{ updateTrains(dtSim); }catch(err){ if(!updateTrains._errLogged){ console.error('updateTrains',err); updateTrains._errLogged=true; } }
   // traffic AI — shared awareness lists, built once per frame: who is moving where
@@ -2347,7 +2376,7 @@ function updateHoverTooltip(){
 // ---------- Wiring ----------
 function syncSettingsUI(){
   $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||110; $('trafficVal').textContent=S.settings.traffic||110; $('setFov').value=String(S.settings.fov||72); $('fovVal').textContent=S.settings.fov||72;
-  $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=S.settings.handling||'realistic'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false;
+  $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=['casual','standard','realistic'].includes(S.settings.handling)?S.settings.handling:'standard'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false; $('setRumble').checked=S.settings.rumble!==false; $('setRumbleStrength').value=String((S.settings.rumbleStrength||1)*6);
   $('radioSelect').value=S.settings.radio||'off';
 }
 async function startPlaying(continueGame=false){
@@ -2394,7 +2423,7 @@ function wireUI(){
     if(S.wallet<8000){ pulseMoney(true); toast(`Sound system costs R8,000 — you have ${fmtR(S.wallet)}.`); return; }
     S.wallet-=8000; S.soundSystem=true; audio.soundBoost=true; if(audio.master) audio.master.gain.value=0.85; audio.cash(); syncCustomiseUI(); saveGame(true); toast('Sound system installed — radio thumps through the rank.'); };
   $('btnSaveSettings').onclick=()=>{
-    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; if(S.settings.handling==='realistic') ensurePhysics();
+    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; S.settings.rumble=$('setRumble').checked; S.settings.rumbleStrength=$('setRumbleStrength').value/6; ensurePhysics();
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
     weather.mode=S.settings.weather; if(weather.mode!=='auto') weather.current=weather.mode;
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }
