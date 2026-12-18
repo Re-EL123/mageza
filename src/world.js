@@ -1196,7 +1196,7 @@ export function buildWorld(THREE, scene){
     const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,rgy+0.8,rank.z+3); scene.add(bench);
     worldBits.ranks.push(rank);
   }
-  for(const sec of sections||[]){ const spot=clearSignSpot(sec.x,sec.z,13,9); const sgy=heightAt(spot.x,spot.z);
+  for(const sec of sections||[]){ const spot=clearSignSpot(sec.x,sec.z,17,9); const sgy=heightAt(spot.x,spot.z);
     const ss=signPlane(sec.name.toUpperCase(), sec.kind==='informal'?'INFORMAL EXT • GRAVEL TRACKS':sec.kind==='rdp'?'RDP EXTENSION • TAXI ROUTE':'OLD SECTION • TAXI ROUTE',18,4.2,'#7c2d12','#ffffff');
     ss.position.set(spot.x,sgy+5,spot.z); ss.rotation.y=Math.atan2(sec.x-spot.x,sec.z-spot.z); scene.add(ss); worldBits.signs.push(ss);
     addSignPosts(spot.x,spot.z,ss.rotation.y,18,5); }
@@ -1439,6 +1439,155 @@ export function buildWorld(THREE, scene){
   // Roadblock cones on Joburg→Pretoria highway
   worldBits.roadblock={x:-60,z:-410};
   for(let i=0;i<8;i++){ const cone=new THREE.Mesh(new THREE.ConeGeometry(0.55,1.3,8),new THREE.MeshStandardMaterial({color:0xf97316})); cone.position.set(worldBits.roadblock.x-7+i*2,heightAt(worldBits.roadblock.x-7+i*2,worldBits.roadblock.z)+0.65,worldBits.roadblock.z); scene.add(cone); }
+
+  // ================= Road signs (SA / UN convention) =================
+  // Every sign is placed on the verge, off the carriageway, on a physical post with a collider.
+  // Textures are cached by key so repeated signs share one GPU texture.
+  const signTexCache=new Map();
+  const sTex=(key,w,h,draw)=>{ let tx=signTexCache.get(key); if(!tx){ tx=canvasTexture(w,h,draw); signTexCache.set(key,tx); } return tx; };
+  const panelMatCache=new Map();
+  const panelMat=(key,opaque)=>{ const k=key+(opaque?'O':'T'); let m=panelMatCache.get(k);
+    if(!m){ m=new THREE.MeshBasicMaterial({transparent:!opaque,side:THREE.DoubleSide,depthWrite:opaque}); panelMatCache.set(k,m); } return m; };
+
+  // --- face textures ---
+  const speedTex=(kmh)=>sTex('spd'+kmh,128,128,(g,w,h)=>{ g.clearRect(0,0,w,h);
+    g.fillStyle='#fff'; g.beginPath(); g.arc(64,64,60,0,7); g.fill();
+    g.strokeStyle='#d71920'; g.lineWidth=13; g.beginPath(); g.arc(64,64,52,0,7); g.stroke();
+    g.fillStyle='#111827'; g.font='900 '+(kmh>=100?46:56)+'px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(String(kmh),64,68); });
+  const stopTex=()=>sTex('stop',128,128,(g,w,h)=>{ g.clearRect(0,0,w,h);
+    g.fillStyle='#d71920'; g.strokeStyle='#fff'; g.lineWidth=8; g.beginPath();
+    for(let i=0;i<8;i++){ const a=Math.PI/8+i*Math.PI/4, px=64+56*Math.cos(a),py=64+56*Math.sin(a); i?g.lineTo(px,py):g.moveTo(px,py); }
+    g.closePath(); g.fill(); g.stroke();
+    g.fillStyle='#fff'; g.font='900 34px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('STOP',64,66); });
+  const giveWayTex=()=>sTex('giveway',128,128,(g,w,h)=>{ g.clearRect(0,0,w,h);
+    g.fillStyle='#fff'; g.strokeStyle='#d71920'; g.lineWidth=11; g.beginPath(); g.moveTo(64,16); g.lineTo(118,108); g.lineTo(10,108); g.closePath(); g.fill(); g.stroke(); });
+  const keepLeftTex=()=>sTex('keepleft',128,128,(g,w,h)=>{ g.clearRect(0,0,w,h);
+    g.fillStyle='#1565c0'; g.beginPath(); g.arc(64,64,60,0,7); g.fill();
+    g.strokeStyle='#fff'; g.lineWidth=9; g.beginPath(); g.arc(64,64,52,0,7); g.stroke();
+    g.fillStyle='#fff'; g.beginPath(); g.moveTo(58,96); g.lineTo(58,54); g.quadraticCurveTo(58,34,84,34); g.lineTo(84,46); g.lineTo(100,28); g.lineTo(84,12); g.lineTo(84,22); g.quadraticCurveTo(38,22,38,54); g.lineTo(38,96); g.closePath(); g.fill(); });
+  const noOvertakeTex=()=>sTex('notake',128,128,(g,w,h)=>{ g.clearRect(0,0,w,h);
+    g.fillStyle='#fff'; g.beginPath(); g.arc(64,64,60,0,7); g.fill(); g.strokeStyle='#d71920'; g.lineWidth=12; g.beginPath(); g.arc(64,64,53,0,7); g.stroke();
+    g.strokeStyle='#d71920'; g.lineWidth=8; g.beginPath(); g.moveTo(46,32); g.lineTo(30,64); g.lineTo(46,96); g.moveTo(82,32); g.lineTo(98,64); g.lineTo(82,96); g.stroke();
+    g.strokeStyle='#111'; g.lineWidth=5; g.beginPath(); g.moveTo(20,64); g.lineTo(108,64); g.stroke(); });
+  const warnTex=(kind)=>sTex('warn'+kind,128,128,(g,w,h)=>{ g.clearRect(0,0,w,h);
+    g.fillStyle='#facc15'; g.strokeStyle='#d71920'; g.lineWidth=10; g.beginPath(); g.moveTo(64,12); g.lineTo(120,112); g.lineTo(8,112); g.closePath(); g.fill(); g.stroke();
+    g.strokeStyle='#111827'; g.fillStyle='#111827'; g.lineWidth=7; g.lineCap='round'; g.lineJoin='round';
+    if(kind==='curveL'||kind==='curveR'){ const s=kind==='curveL'?-1:1; g.beginPath(); g.moveTo(90,98); g.quadraticCurveTo(74,52,64+s*22,44); g.stroke(); g.beginPath(); g.moveTo(64+s*22,44); g.lineTo(64+s*22+s*14,54); g.moveTo(64+s*22,44); g.lineTo(64+s*22+s*4,60); g.stroke(); }
+    else if(kind==='cross'){ g.fillRect(56,44,16,52); g.fillRect(36,64,56,16); }
+    else if(kind==='ped'){ g.beginPath(); g.arc(64,46,10,0,7); g.fill(); g.lineWidth=9; g.beginPath(); g.moveTo(64,60); g.lineTo(64,88); g.moveTo(64,66); g.lineTo(48,80); g.moveTo(64,66); g.lineTo(80,78); g.moveTo(64,88); g.lineTo(52,104); g.moveTo(64,88); g.lineTo(78,104); g.stroke(); }
+    else if(kind==='animal'){ g.beginPath(); g.ellipse(64,74,26,16,0,0,7); g.fill(); g.fillRect(46,84,7,16); g.fillRect(76,84,7,16); g.beginPath(); g.ellipse(93,66,11,9,0,0,7); g.fill(); g.lineWidth=4; g.beginPath(); g.moveTo(86,58); g.lineTo(82,50); g.moveTo(98,58); g.lineTo(102,50); g.stroke(); }
+    else if(kind==='hump'){ g.lineWidth=9; g.beginPath(); g.moveTo(24,92); g.quadraticCurveTo(64,52,104,92); g.stroke(); g.lineWidth=5; g.beginPath(); g.moveTo(30,100); g.lineTo(98,100); g.stroke(); }
+    else if(kind==='gravel'){ for(const [px,py,r] of [[46,88,9],[70,92,7],[88,84,6],[58,70,6],[82,68,5]]){ g.beginPath(); g.arc(px,py,r,0,7); g.fill(); } }
+    else if(kind==='bridge'){ g.lineWidth=7; g.beginPath(); g.moveTo(28,96); g.lineTo(28,58); g.moveTo(100,96); g.lineTo(100,58); g.moveTo(20,58); g.lineTo(108,58); g.moveTo(24,98); g.lineTo(104,98); g.stroke(); }
+    else { g.font='900 56px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('!',64,78); } });
+  const dirTex=(key,title,sub,arrow)=>sTex('dir'+key,512,160,(g,w,h)=>{ g.fillStyle='#14532d'; g.fillRect(0,0,w,h);
+    g.strokeStyle='#fff'; g.lineWidth=7; g.strokeRect(8,8,w-16,h-16);
+    g.fillStyle='#fff'; g.textAlign='left'; g.textBaseline='middle'; g.font='900 54px Arial'; g.fillText(title,24,58);
+    g.font='700 28px Arial'; g.fillStyle='#d1fae5'; g.fillText(sub,24,116);
+    if(arrow){ g.strokeStyle='#fff'; g.lineWidth=12; g.lineCap='round'; g.beginPath(); g.moveTo(w-96,80); g.lineTo(w-42,80); g.moveTo(w-66,56); g.lineTo(w-42,80); g.lineTo(w-66,104); g.stroke(); } });
+  const routeTex=(code)=>{ const nat=/^N\d/.test(code), reg=/^R\d/.test(code), metro=/^M\d/.test(code);
+    return sTex('route'+code,256,120,(g,w,h)=>{ g.fillStyle=nat?'#0b6e2f':reg?'#facc15':metro?'#1d4ed8':'#374151'; g.fillRect(0,0,w,h);
+      g.strokeStyle='#fff'; g.lineWidth=8; g.strokeRect(6,6,w-12,h-12);
+      g.fillStyle=(nat||metro)?'#fff':'#111827'; g.font='900 70px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(code,w/2,h/2+4); }); };
+
+  // --- install helpers: offset to the LEFT verge (left-hand traffic), face oncoming traffic ---
+  const signGroup=new THREE.Group(); scene.add(signGroup);
+  function verge(x,z,dx,dz,gap){ const L=Math.hypot(dx,dz)||1; const lx=dz/L, lz=-dx/L; // left of travel
+    const cands=[];
+    for(const side of [1,-1]) for(const g of [gap,gap+4,gap+9,gap+15]){
+      const px=x+lx*side*g, pz=z+lz*side*g, inf=nearestRoadInfo(world,px,pz);
+      cands.push({x:px,z:pz,clear:inf.dist-(halfForInfo(inf)+2.8),side,g}); }
+    cands.sort((a,b)=>{ const ac=a.clear>0,bc=b.clear>0; if(ac!==bc) return ac?-1:1; if(a.side!==b.side) return b.side-a.side; return a.g-b.g; });
+    return cands[0].clear>0?{x:cands[0].x,z:cands[0].z}:{x:x+lx*gap,x2:0,z:z+lz*gap}; }
+  function mount(tex,key,w,h,x,z,faceX,faceZ,gap,centreY,opaque=false){
+    let v=verge(x,z,faceX,faceZ,gap);
+    const L=Math.hypot(faceX,faceZ)||1, lx=faceZ/L, lz=-faceX/L;
+    for(let k=0;k<8;k++){ const inf=nearestRoadInfo(world,v.x,v.z), need=halfForInfo(inf)+2.8;
+      if(inf.dist>=need) break; v={x:v.x+lx*(need-inf.dist+0.5), z:v.z+lz*(need-inf.dist+0.5)}; }
+    const fin=nearestRoadInfo(world,v.x,v.z); if(fin.dist<halfForInfo(fin)+2.5) return null; // nowhere clear: skip this sign entirely
+    const gy=heightAt(v.x,v.z);
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),panelMat(key,opaque)); m.material.map=tex; m.material.needsUpdate=true;
+    m.position.set(v.x,gy+centreY,v.z); m.rotation.y=Math.atan2(-faceX,-faceZ);
+    signGroup.add(m); worldBits.signs.push(m);
+    const postH=centreY-h/2; if(postH>0.3){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,postH,6),steelMat);
+      post.position.set(v.x,gy+postH/2,v.z); signGroup.add(post); addCircleCollider(v.x,v.z,0.22); }
+    return m; }
+
+  // --- speed limit by class ---
+  const limitFor=em=>{ if(!em) return 60; if(em.freeway) return (em.cls||'')[0]==='N'?120:100;
+    if(/^N\d/.test(em.cls||'')) return 100; if(/^R\d/.test(em.cls||'')) return 100;
+    if(/^M\d/.test(em.cls||'')) return 70; return em.cls==='gravel'?40:60; };
+  const classW=em=>{ if(!em) return 1; if(em.freeway) return (em.cls||'')[0]==='N'?6:4.5; if((em.cls||'').startsWith('R')) return 3.2; if((em.cls||'').startsWith('M')) return 2.4; return em.cls==='gravel'?0.4:1; };
+
+  // --- 1) Signs at every junction approach: speed limit + stop/give-way + keep-left on majors ---
+  const signJunctions=new Set(tlNodes);
+  for(const nid of Object.keys(graph)){ const deg=edges.reduce((n,[a,b])=>n+(a===nid||b===nid?1:0),0); if(deg<3) continue;
+    // local matchbox grids have hundreds of junctions: only sign the ones that matter
+    const onClassified=edges.some(([a,b])=>(a===nid||b===nid)&&classW(meta[[a,b].sort().join('|')]||{})>=2.4);
+    let hsh=0; for(const ch of nid) hsh=(Math.imul(hsh,31)+ch.charCodeAt(0))>>>0;
+    if(onClassified||PLACES[nid]||hsh%3===0) signJunctions.add(nid); }
+  for(const nid of signJunctions){ const n=graph[nid]; if(!n) continue;
+    const signalised=tlNodes.includes(nid);
+    for(const [a,b] of edges){ if(a!==nid&&b!==nid) continue; const other=graph[a===nid?b:a]; if(!other) continue;
+      const ek=[a,b].sort().join('|'), em=meta[ek]||{}, type=surface[ek];
+      let dx=other.x-n.x, dz=other.z-n.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+      const half=roadWidthFor(em,type)/2, w=classW(em);
+      const sx=n.x+dx*(half+9), sz=n.z+dz*(half+9); // just outside the junction, along the approach
+      // speed limit on classified approaches (both directions get a sign from their own junction side)
+      if(w>=2.4){ const lim=limitFor(em); mount(speedTex(lim),'spd'+lim,1.15,1.15,sx,sz,-dx,-dz,half+2.4,2.5); }
+      // stop / give-way control on unsignalised minor approaches
+      if(!signalised && w<3.2){ if(w<=1) mount(stopTex(),'stop',1.05,1.05,sx,sz,-dx,-dz,half+3.2,2.2);
+        else mount(giveWayTex(),'giveway',1.05,1.05,sx,sz,-dx,-dz,half+3.2,2.2); }
+      // keep-left on dual/major carriageways (SA-specific mandatory sign)
+      if(w>=4.5) mount(keepLeftTex(),'keepleft',1.0,1.0,n.x+dx*(half+22),n.z+dz*(half+22),-dx,-dz,half+2.4,2.4); }
+  }
+
+  // --- 2) Along-road signs: route shields, periodic speed limits, curve/hump/gravel/animal warnings ---
+  for(const [a,b] of edges){ const A=graph[a],B=graph[b]; if(!A||!B) continue;
+    const ek=[a,b].sort().join('|'), em=meta[ek]||{}, type=surface[ek], w=classW(em);
+    const pts=curvePoints(world,a,b); const curve=new THREE.CatmullRomCurve3(pts.map(q=>new THREE.Vector3(q.x,0,q.z)));
+    const len=curve.getLength()||1;
+    const at=(f)=>{ const p=curve.getPointAt(Math.max(0,Math.min(1,f))), tg=curve.getTangentAt(Math.max(0,Math.min(1,f))); return {p,tg}; };
+    const half=roadWidthFor(em,type)/2;
+    // route shield near the start, repeated on long intercity stretches
+    if(/^[NRM]\d/.test(em.cls||'')){ const {p,tg}=at(0.12);
+      mount(routeTex(em.cls),'route'+em.cls,1.6,0.75,p.x,p.z,tg.x,tg.z,half+2.6,2.7);
+ }
+    // periodic speed limit on long roads, facing both travel directions
+    if(w>=2.4&&len>300){ const lim=limitFor(em);
+      const q=at(0.45); mount(speedTex(lim),'spd'+lim,1.15,1.15,q.p.x,q.p.z,q.tg.x,q.tg.z,half+2.4,2.5); }
+    // tight curve warning: look at the heading change across the curve
+    { let maxTurn=0, turnF=0.5, turnSign=1; const steps=Math.max(4,Math.ceil(len/40));
+      for(let i=1;i<steps;i++){ const t1=curve.getTangentAt((i-1)/steps), t2=curve.getTangentAt(i/steps);
+        const a1=Math.atan2(t1.x,t1.z), a2=Math.atan2(t2.x,t2.z); let d=a2-a1; while(d>Math.PI)d-=2*Math.PI; while(d<-Math.PI)d+=2*Math.PI;
+        if(Math.abs(d)>Math.abs(maxTurn)){ maxTurn=d; turnF=i/steps; } }
+      if(Math.abs(maxTurn)>0.55&&len>140){ const q=at(Math.max(0.05,turnF-0.10)); // before the bend
+        mount(warnTex(maxTurn>0?'curveR':'curveL'),'warn'+(maxTurn>0?'curveR':'curveL'),1.05,1.05,q.p.x,q.p.z,q.tg.x,q.tg.z,half+2.8,2.3); } }
+    // gravel transition / rough road, and rural livestock warning
+    if(type==='gravel'){ const q=at(0.30); mount(warnTex('gravel'),'warNgravel',1.05,1.05,q.p.x,q.p.z,q.tg.x,q.tg.z,half+2.8,2.3);
+      if(len>180){ const r=at(0.68); mount(warnTex('animal'),'warnanimal',1.05,1.05,r.p.x,r.p.z,r.tg.x,r.tg.z,half+2.8,2.3); } }
+    else if(w<=1&&len>320){ const q=at(0.5); mount(warnTex('animal'),'warnanimal',1.05,1.05,q.p.x,q.p.z,q.tg.x,q.tg.z,half+2.8,2.3); }
+    // no-overtaking on solid-centre R/N routes
+    if(/^[NR]\d/.test(em.cls||'')&&len>200){ const q=at(0.48); mount(noOvertakeTex(),'notake',1.05,1.05,q.p.x,q.p.z,q.tg.x,q.tg.z,half+2.6,2.3); }
+  }
+
+  // --- 3) Pedestrian crossing / speed hump signs near township ranks and section entrances ---
+  for(const rank of worldBits.ranks){ const near=nearestNode(world.graph,rank.x,rank.z); const n=world.graph[near]; if(!n) continue;
+    let dx=rank.x-n.x, dz=rank.z-n.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+    mount(warnTex('ped'),'warnped',1.05,1.05,n.x+dx*8,n.z+dz*8,dx,dz,8,2.3);
+    mount(warnTex('hump'),'warnhump',1.05,1.05,n.x-dx*16,n.z-dz*16,-dx,-dz,9,2.3); }
+  // bridge narrow signs at rail road-crossings
+  for(const cr of (RAIL_LINES||[])){ for(const c of (cr.crossings||[]).slice(0,3)){
+    if(c.x===undefined) continue; mount(warnTex('bridge'),'warnbridge',1.05,1.05,c.x,c.z,1,0,10,2.4); } }
+
+  // --- 4) Direction boards at major junctions, pointing to real route destinations ---
+  for(const nid of signJunctions){ const n=graph[nid]; if(!n) continue;
+    for(const r of ROUTES){ if(r.from!==nid) continue; const dest=PLACES[r.to]; if(!dest) continue;
+      let dx=dest.x-n.x, dz=dest.z-n.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+      const key=r.id; const txt=(r.signLabel||dest.name).slice(0,16);
+      mount(dirTex(key,txt,dest.name.toUpperCase(),true),'dir'+key,4.2,1.35,n.x+dx*12,n.z+dz*12,dx,dz,12,3.6,true); } }
+
+
   scene.traverse(o=>{ if(o.isInstancedMesh){ o.computeBoundingSphere(); o.frustumCulled=true; } }); // exact counts now: real bounds mean real culling (was: disappearing at origin)
   scene.traverse(o=>{ if(o.isMesh&&!o.isInstancedMesh){ o.updateMatrix(); o.matrixAutoUpdate=false; } }); // static world furniture: freeze local matrices
   world.colliders=colliders;
