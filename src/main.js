@@ -2105,7 +2105,8 @@ async function ensurePhysics(){
         shakeAmp=Math.min(1.1,0.3+imp.magnitude/40000); flashHit(); audio.beep(90,0.22,'sawtooth',0.22);
         if(elapsed-(ensurePhysics._hitAt||0)>1.2){ ensurePhysics._hitAt=elapsed; toast(`Collision (${imp.zone})! Damage ${Math.round(S.damage)}%`); if(shift) speech('Haibo! Slow down, driver!'); } },
       getLoad:()=>({ passengers:onboardCount(), luggage:delivery?80:0, fuelLitres:65*S.fuel/100 }),
-      gripMul:preset().grip, assist:preset().assist
+      gripMul:preset().grip, assist:preset().assist,
+      groundSampler:(x,z)=>worldData.heightAt(x,z)+(world.roadLiftAt?world.roadLiftAt(x,z):0.175)
     }});
     toast(preset().label);
   }catch(err){ console.warn('Realistic physics unavailable',err); physicsRig=null; toast('Realistic physics unavailable here — arcade handling'); }

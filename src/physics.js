@@ -121,7 +121,8 @@ export async function createVehiclePhysics(cfg) {
   // The visual road ribbon is lifted above the terrain height function (base lift + crown) so it
   // wins the depth test against the grass ground. The physics world must ride on that same surface
   // or the wheels sink into the tarmac. Prefer an explicit road-surface sampler when available.
-  const groundY=(x,z)=>{ const h=worldData.heightAt?worldData.heightAt(x,z):0;
+  const sampler=opts.groundSampler||null;
+  const groundY=(x,z)=>{ if(sampler) return sampler(x,z); const h=worldData.heightAt?worldData.heightAt(x,z):0;
     const lift=worldData.roadLiftAt?worldData.roadLiftAt(x,z):0.175; return h+lift; };
 
   const rw = new RAPIER.World(v3(0, -GRAVITY, 0));
@@ -342,13 +343,22 @@ export async function createVehiclePhysics(cfg) {
     let anyWheel = false;
     for (const w of wheels) {
       const mount = add(com, qRot(q, v3(w.x, mountY, w.z)));
-      const ray = new RAPIER.Ray(mount, down);
-      const hit = rw.castRayAndGetNormal(ray, restLength + wheelR + 0.12, true, undefined, undefined, chassisCollider);
-      if (!hit) { w.load = 0; w.compression = 0; w.fx = w.fy = 0; w.cp = null; w.contact = null; w.omega *= 0.98; continue; }
+      let toi, normal, cp;
+      if (sampler) {
+        // Analytic ground at the wheel's exact XZ: the visible road is a 7u-sampled ribbon with
+        // crown/banking; the Rapier trimesh is 15.7u triangles. Sampling the same function the
+        // renderer uses keeps wheels on the tarmac on hills instead of dipping into it.
+        const gy = sampler(mount.x, mount.z);
+        toi = (mount.y - gy) / Math.max(0.5, -down.y);
+        if (toi > restLength + wheelR + 0.12 || toi < wheelR - 0.2) { w.load = 0; w.compression = 0; w.fx = w.fy = 0; w.cp = null; w.contact = null; w.omega *= 0.98; continue; }
+        normal = v3(0,1,0); cp = v3(mount.x, gy, mount.z);
+      } else {
+        const ray = new RAPIER.Ray(mount, down);
+        const hit = rw.castRayAndGetNormal(ray, restLength + wheelR + 0.12, true, undefined, undefined, chassisCollider);
+        if (!hit) { w.load = 0; w.compression = 0; w.fx = w.fy = 0; w.cp = null; w.contact = null; w.omega *= 0.98; continue; }
+        toi = hit.timeOfImpact; normal = hit.normal.y < 0 ? mul(hit.normal, -1) : hit.normal; cp = add(mount, mul(down, toi));
+      }
       anyWheel = true;
-      const toi = hit.timeOfImpact;
-      const normal = hit.normal.y < 0 ? mul(hit.normal, -1) : hit.normal;
-      const cp = add(mount, mul(down, toi));
       const compression = clamp(restLength - (toi - wheelR), 0, maxTravel + 0.1);
       const rvec = sub(cp, com), vp = add(lv, cross(av, rvec));
       const vn = dot(vp, normal);
