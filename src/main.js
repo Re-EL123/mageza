@@ -831,20 +831,6 @@ async function buildGame(){
       const bm=new THREE.MeshBasicMaterial({color:f.col,side:THREE.DoubleSide});
       for(let i=0;i<f.n;i++){ const b=new THREE.Mesh(birdGeo,bm); b.scale.set(f.size,f.size,f.size); scene.add(b);
         birdData.push({mesh:b,kind:f.kind,fi,slot:i,ph:rnd()*6.28,ox:(rnd()-0.5)*20,oz:(rnd()-0.5)*16,oy:rnd()*5,cx:0,cz:0}); } } }
-  // Street animals: township dogs and cats that wander their home streets
-  { const homes=['katlehong','soweto','tembisa','alexandra','umlazi','germiston','joburg','pretoria'];
-    const mkAnimal=(kind,hi)=>{
-      const home=PLACES[homes[hi%homes.length]]; const a={mesh:buildAnimalMesh(THREE,kind),kind,home:{x:home.x,z:home.z},tx:home.x,tz:home.z,yaw:Math.random()*6.28,phase:Math.random()*6,pause:Math.random()*2,speed:kind==='cat'?1.3:2.4};
-      a.mesh.position.set(home.x+(Math.random()-0.5)*50,0,home.z+(Math.random()-0.5)*50);
-      a.mesh.position.y=worldData.heightAt(a.mesh.position.x,a.mesh.position.z);
-      scene.add(a.mesh); animalData.push(a); pickAnimalTarget(a); };
-    for(let i=0;i<12;i++) mkAnimal('dog',i);
-    for(let i=0;i<7;i++) mkAnimal('cat',i+3); }
-  // Aircraft: airliner crossing high overhead, a light plane between towns, a police/traffic helicopter
-  { const mkAircraft=(kind)=>{
-      const a={mesh:buildAircraftMesh(THREE,kind),kind,heading:Math.random()*6.28,speed:kind==='jet'?135:kind==='prop'?27:13,alt:kind==='jet'?230:kind==='prop'?80:28,tx:0,tz:0,cx:0,cz:0,ang:Math.random()*6.28,ph:Math.random()*6};
-      scene.add(a.mesh); aircraftData.push(a); spawnAircraft(a); };
-    mkAircraft('jet'); mkAircraft('jet'); mkAircraft('prop'); mkAircraft('heli'); }
   // Plastic bags tumbling along the verges
   { ambientBagMat=new THREE.MeshStandardMaterial({color:0xdfe6ea,roughness:0.75,side:THREE.DoubleSide});
     for(let i=0;i<10;i++){ const b=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.5),ambientBagMat); scene.add(b);
@@ -889,6 +875,21 @@ async function buildGame(){
   await new Promise(r=>setTimeout(r,30));
   worldData=buildWorld(THREE,scene); world=worldData.world;
   if(envTex){ world.envMap=envTex; scene.traverse(o=>{ if(o.isMesh&&o.material&&o.material.isMeshStandardMaterial) o.material.envMapIntensity=0.12; }); }
+  // Street animals: township dogs and cats that wander their home streets
+  { const homes=['katlehong','soweto','tembisa','alexandra','umlazi','germiston','joburg','pretoria'];
+    const mkAnimal=(kind,hi)=>{
+      const home=PLACES[homes[hi%homes.length]]; const a={mesh:buildAnimalMesh(THREE,kind),kind,home:{x:home.x,z:home.z},tx:home.x,tz:home.z,yaw:Math.random()*6.28,phase:Math.random()*6,pause:Math.random()*2,speed:kind==='cat'?1.3:2.4};
+      a.mesh.position.set(home.x+(Math.random()-0.5)*50,0,home.z+(Math.random()-0.5)*50);
+      a.mesh.position.y=worldData.heightAt(a.mesh.position.x,a.mesh.position.z);
+      scene.add(a.mesh); animalData.push(a); pickAnimalTarget(a); };
+    for(let i=0;i<12;i++) mkAnimal('dog',i);
+    for(let i=0;i<7;i++) mkAnimal('cat',i+3); }
+  // Aircraft: airliner crossing high overhead, a light plane between towns, a police/traffic helicopter
+  { const mkAircraft=(kind)=>{
+      const a={mesh:buildAircraftMesh(THREE,kind),kind,heading:Math.random()*6.28,speed:kind==='jet'?135:kind==='prop'?27:13,alt:kind==='jet'?230:kind==='prop'?80:28,tx:0,tz:0,cx:0,cz:0,ang:Math.random()*6.28,ph:Math.random()*6};
+      scene.add(a.mesh); aircraftData.push(a); spawnAircraft(a); };
+    mkAircraft('jet'); mkAircraft('jet'); mkAircraft('prop'); mkAircraft('heli'); }
+
   $('loadText').textContent='Spawning traffic, pedestrians & Metro Police…';
   await new Promise(r=>setTimeout(r,30));
   // Player vehicle at saved pos or Joburg rank
