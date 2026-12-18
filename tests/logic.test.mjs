@@ -3,7 +3,7 @@ import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, network
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo, terrainTypeAt } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
-import { magicFormula, frictionCircle, loadFactor, surfaceParams, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
+import { magicFormula, frictionCircle, loadFactor, surfaceParams, SURFACES, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges}=buildGraph();
@@ -201,4 +201,13 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(rawTerrainHeight(-300,-60)>4,'mine dump rises above the veld');
   assert(Math.abs(flattenedHeight(100,0,graph,edges))<0.6,'roads still flattened through the new relief');
   console.log(`Terrain: coast avg ${coastAvg.toFixed(1)} vs inland ${inlandAvg.toFixed(1)}; dump height ${rawTerrainHeight(-300,-60).toFixed(1)}`);
+}
+
+// --- Surface grip: every surface exposes a grip value used by both handling modes ---
+{
+  for(const [name,s] of Object.entries(SURFACES)) assert(typeof s.grip==='number'&&s.grip>0,`${name} has grip`);
+  assert(surfaceParams('wet').grip<surfaceParams('asphalt').grip,'wet lowers grip in both modes');
+  assert(surfaceParams('gravel').grip<surfaceParams('highway').grip,'gravel lowers grip');
+  assert(surfaceParams('main').grip===surfaceParams('asphalt').grip,'unknown surface falls back to asphalt');
+  console.log(`Surfaces: ${Object.keys(SURFACES).length} with grip values (asphalt 1.0, wet 0.64, gravel 0.5)`);
 }

@@ -19,13 +19,13 @@ export function tyreCurve(slip, kind = 'lat') {
 }
 // Per-surface friction and rolling resistance. Wet asphalt is a separate surface.
 export const SURFACES = {
-  asphalt: { mu: 1.0, roll: 0.014, loose: 0 },
-  highway: { mu: 1.02, roll: 0.012, loose: 0 },
-  wet:     { mu: 0.64, roll: 0.020, loose: 0.08 },
-  gravel:  { mu: 0.50, roll: 0.045, loose: 0.62 },
-  dirt:    { mu: 0.42, roll: 0.060, loose: 0.72 },
-  mud:     { mu: 0.30, roll: 0.090, loose: 0.82 },
-  offroad: { mu: 0.45, roll: 0.055, loose: 0.65 },
+  asphalt: { mu: 1.0, grip: 1.0, roll: 0.014, loose: 0 },
+  highway: { mu: 1.02, grip: 1.02, roll: 0.012, loose: 0 },
+  wet:     { mu: 0.64, grip: 0.64, roll: 0.020, loose: 0.08 },
+  gravel:  { mu: 0.50, grip: 0.50, roll: 0.045, loose: 0.62 },
+  dirt:    { mu: 0.42, grip: 0.42, roll: 0.060, loose: 0.72 },
+  mud:     { mu: 0.30, grip: 0.30, roll: 0.090, loose: 0.82 },
+  offroad: { mu: 0.45, grip: 0.45, roll: 0.055, loose: 0.65 },
 };
 export function surfaceParams(surf, wet = false) {
   if (wet && (surf === 'asphalt' || surf === 'highway' || surf === 'main')) return SURFACES.wet;
@@ -343,7 +343,7 @@ export async function createVehiclePhysics(cfg) {
       const mount = add(com, qRot(q, v3(w.x, mountY, w.z)));
       const ray = new RAPIER.Ray(mount, down);
       const hit = rw.castRayAndGetNormal(ray, restLength + wheelR + 0.12, true, undefined, undefined, chassisCollider);
-      if (!hit) { w.load = 0; w.compression = 0; w.fx = w.fy = 0; w.contact = null; w.omega *= 0.98; continue; }
+      if (!hit) { w.load = 0; w.compression = 0; w.fx = w.fy = 0; w.cp = null; w.contact = null; w.omega *= 0.98; continue; }
       anyWheel = true;
       const toi = hit.timeOfImpact;
       const normal = hit.normal.y < 0 ? mul(hit.normal, -1) : hit.normal;
@@ -400,8 +400,23 @@ export async function createVehiclePhysics(cfg) {
       const fc = frictionCircle(fx0, fy0, mu * Fz);
       const rr = -Math.sign(vLong) * sp.roll * Fz;
       chassis.addForceAtPoint(add(mul(fwd, fc.fx + rr), mul(lat, fc.fy)), cp, true);
-      w.load = Fz; w.compression = compression; w.slipRatio = slipRatio; w.slipAngle = slipAngle;
+      w.load = Fz; w.compression = compression; w.cp = cp; w.normal = normal; w.slipRatio = slipRatio; w.slipAngle = slipAngle;
       w.fx = fc.fx; w.fy = fc.fy; w.mu = mu; w.sat = fc.sat; w.contact = cp; w.surface = surf;
+    }
+    // ---- anti-roll bars ----
+    // Without these, a tall minibus rolls until the inner wheels carry almost no load and the
+    // outside pair is overloaded (load-sensitive grip then collapses -> feels slippery in corners).
+    // The bar transfers force between the left/right wheels of each axle, resisting roll while
+    // keeping the total vertical load unchanged, so all four tyres stay on the road.
+    if (anyWheel) {
+      const arb = springK * 0.62;
+      for (const [L, R] of [[wheels[0], wheels[1]], [wheels[2], wheels[3]]]) {
+        if (!L.cp || !R.cp) continue;
+        const delta = (L.compression || 0) - (R.compression || 0); // >0 = left compressed more
+        const f = delta * arb;
+        chassis.addForceAtPoint(mul(L.normal, f), L.cp, true);  // loaded side pushed down, unloaded side lifted
+        chassis.addForceAtPoint(mul(R.normal, -f), R.cp, true);
+      }
     }
     // aero + rolling resistance is in the wheels; add body drag
     const spdAbs = len(lv);
