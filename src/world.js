@@ -461,9 +461,15 @@ export function buildWorld(THREE, scene){
   { const apronGeo=new THREE.CircleGeometry(1,20); apronGeo.rotateX(-Math.PI/2);
     const nodes=Object.values(graph);
     { const auv=apronGeo.attributes.uv; for(let ui=0;ui<auv.count;ui++) auv.setXY(ui,auv.getX(ui)*2,auv.getY(ui)*2); }
-    const apronMesh=new THREE.InstancedMesh(apronGeo,new THREE.MeshStandardMaterial({map:asphaltTex,color:0x777d84,roughness:0.97}),nodes.length);
+    const apronMat=new THREE.MeshStandardMaterial({map:asphaltTex,color:0x777d84,roughness:0.97,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
+    const apronMesh=new THREE.InstancedMesh(apronGeo,apronMat,nodes.length);
+    const qApron=new THREE.Quaternion(), vApron=new THREE.Vector3();
     nodes.forEach((n,i)=>{ let mx=7; for(const [a,b] of edges){ if(a!==n.id&&b!==n.id) continue; const ek=[a,b].sort().join('|'); mx=Math.max(mx,roadWidthFor(meta[ek]||{},surface[ek])/2+1.4); }
-      dummyI.position.set(n.x,heightAt(n.x,n.z)+0.085,n.z); dummyI.scale.set(mx,1,mx); dummyI.rotation.set(0,0,0); dummyI.updateMatrix(); apronMesh.setMatrixAt(i,dummyI.matrix); });
+      // tilt the disc to the local road grade so its downhill edge never pokes above the ribbon
+      const s=4, hx=heightAt(n.x+s,n.z)-heightAt(n.x-s,n.z), hz=heightAt(n.x,n.z+s)-heightAt(n.x,n.z-s);
+      vApron.set(-hx/(2*s),1,-hz/(2*s)).normalize();
+      qApron.setFromUnitVectors(new THREE.Vector3(0,1,0),vApron);
+      dummyI.position.set(n.x,heightAt(n.x,n.z)+0.10,n.z); dummyI.quaternion.copy(qApron); dummyI.scale.set(mx,1,mx); dummyI.updateMatrix(); apronMesh.setMatrixAt(i,dummyI.matrix); });
     apronMesh.receiveShadow=true; scene.add(apronMesh); }
   { const studPts=[];
     for(const [a,b] of edges){ const ek=[a,b].sort().join('|'); if(!meta[ek]?.freeway) continue;

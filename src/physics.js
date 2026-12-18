@@ -478,7 +478,7 @@ export async function createVehiclePhysics(cfg) {
   function sync(dt = 1 / 60) {
     const t = chassis.translation(), q = chassis.rotation();
     const off = qRot(q, v3(0, -comY, 0));
-    vehicle.position.set(t.x + off.x, t.y + off.y, t.z + off.z);
+    vehicle.position.set(t.x + off.x, t.y + off.y + (opts.visualLift||0.07), t.z + off.z); // small lift so tyres sit proud of the road, not sunk at crossings
     vehicle.quaternion.set(q.x, q.y, q.z, q.w);
     const visList = vehicle.userData?.wheels || [];
     for (const w of wheels) {
