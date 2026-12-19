@@ -1850,9 +1850,20 @@ function stopBox(kind,color){
   grp.visible=false; worldRoot.add(grp);
   b={grp,ring,arrow,x:0,z:0,r:8,active:false}; stopBoxes.set(kind,b); return b;
 }
-function setStopBox(kind,x,z,r,color=0x22c55e){ const b=stopBox(kind,color); b.x=x;b.z=z;b.r=r;b.active=true; b.grp.visible=true;
+function stopLabel(b,text){
+  if(b._labelText===text) return; b._labelText=text;
+  if(!b.label){ b.label=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false})); b.label.scale.set(5.2,1.3,1); b.label.position.y=3.0; b.grp.add(b.label); }
+  const c=document.createElement('canvas'); c.width=256; c.height=64; const g=c.getContext('2d');
+  g.fillStyle='rgba(6,20,30,0.88)'; g.beginPath(); g.roundRect(2,2,252,60,12); g.fill();
+  g.strokeStyle='rgba(255,255,255,0.85)'; g.lineWidth=3; g.beginPath(); g.roundRect(6,6,244,52,10); g.stroke();
+  g.fillStyle='#f8fafc'; g.textAlign='center'; g.font='900 30px Arial'; g.fillText(text,128,42);
+  const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace;
+  b.label.material.map?.dispose(); b.label.material.map=tex; b.label.material.needsUpdate=true;
+}
+function setStopBox(kind,x,z,r,color=0x22c55e,label=null){ const b=stopBox(kind,color); b.x=x;b.z=z;b.r=r;b.active=true; b.grp.visible=true;
   const gy=(worldData?.heightAt?worldData.heightAt(x,z):0)+(world?.roadLiftAt?world.roadLiftAt(x,z):0.175);
-  b.grp.position.set(x,gy+0.04,z); }
+  b.grp.position.set(x,gy+0.04,z);
+  if(label) stopLabel(b,label); }
 function clearStopBox(kind){ const b=stopBoxes.get(kind); if(b){ b.active=false; b.grp.visible=false; } }
 function updateStopBoxes(dt){
   if(!built||!playerVehicle) return;
@@ -1865,16 +1876,22 @@ function updateStopBoxes(dt){
     else clearStopBox('rank');
   } else clearStopBox('rank');
   if(shift){
-    // Pickup box at the nearest waiting commuter.
-    const wp=waitingNear(px,pz,60);
+    // Pickup box at the nearest waiting commuter (only while a seat is free).
+    const wp=onboardCount()<capacity()?waitingNear(px,pz,60):null;
     if(wp){ setStopBox('board',wp.hailX??wp.x,wp.hailZ??wp.z,5,0x22c55e);
       if(insideStopBox({x:wp.hailX??wp.x,z:wp.hailZ??wp.z,r:5},px,pz)&&spd<1.5) boardPassenger(wp); }
     else clearStopBox('board');
-    // Drop-off box at the next onboard passenger's destination.
-    let drop=null,dd=1e9; for(const q of shift.passengers.filter(q=>q.state==='onboard')){ const d=stopDist(q.destId,px,pz); if(d<dd){dd=d;drop=q;} }
-    if(drop&&dd<80){ const pl=PLACES[drop.destId], rk=rankFor(drop.destId); setStopBox('dropoff',rk?rk.x:pl.x,rk?rk.z:pl.z,10,0x38bdf8); }
-    else clearStopBox('dropoff');
-  } else { clearStopBox('board'); clearStopBox('dropoff'); }
+    // A box at EVERY onboard passenger's stop, not just the nearest: each destination gets its
+    // own labelled box, so a passenger getting off somewhere that is not the route destination
+    // still has a clear place to be dropped. Boxes fade out once that stop is behind us.
+    const wanted=new Set(), byDest=new Map();
+    for(const q of shift.passengers){ if(q.state!=='onboard') continue; byDest.set(q.destId,(byDest.get(q.destId)||0)+1); }
+    const dropList=[...byDest.entries()].map(([destId,n])=>{ const pl=PLACES[destId], rk=rankFor(destId);
+      return {destId,n,x:rk?rk.x:pl.x,z:rk?rk.z:pl.z,d:stopDist(destId,px,pz)}; }).sort((a,b)=>a.d-b.d);
+    for(const it of dropList){ if(it.d>=90) continue; const k='drop_'+it.destId; wanted.add(k);
+      setStopBox(k,it.x,it.z,10,0x38bdf8,PLACES[it.destId].name.split(' ')[0].toUpperCase()+(it.n>1?' ×'+it.n:'')); }
+    for(const k of [...stopBoxes.keys()]) if(k.startsWith('drop_')&&!wanted.has(k)) clearStopBox(k);
+  } else { clearStopBox('board'); for(const k of [...stopBoxes.keys()]) if(k.startsWith('drop_')) clearStopBox(k); }
   updateTrafficStop(dt);
   // pulse
   for(const b of stopBoxes.values()){ if(!b.active) continue;
@@ -2828,4 +2845,4 @@ function wireUI(){
 wireUI(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); renderLog();
 requestAnimationFrame(loop);
 // expose for automated tests / debugging
-window.__mageza={rev:'graph2',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},teleport:(x,z,h=0)=>{ if(playerVehicle){ const gy=(worldData?.heightAt?worldData.heightAt(x,z):0)+(world?.roadLiftAt?world.roadLiftAt(x,z):0.175); playerVehicle.position.set(x,gy,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; if(physicsRig?.ready){ physicsRig.chassis.setTranslation({x,y:gy+0.9,z},true); physicsRig.chassis.setLinvel({x:0,y:0,z:0},true); physicsRig.chassis.setAngvel({x:0,y:0,z:0},true); } } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic,roadLevels:()=>world?{activeChunks:[...world.streamer.active],totalChunks:world.levels.chunks.length,nationalEdges:world.levels.national.edges.length,localEdges:world.levels.local.edges.length,chunkSize:world.levels.chunkSize,loadedChunks:Object.values(world.chunkMeshes||{}).filter(e=>e.loaded).length}:null}),physics:()=>physicsRig };
+window.__mageza={rev:'graph2',getState:()=>({built,playing,shift:shift?{route:shift.route.id,onboard:onboardCount(),waiting:shift.passengers.filter(p=>p.state==='waiting').length}:null,wallet:S.wallet,xp:S.xp,fuel:S.fuel,damage:S.damage,vehicle:S.vehicle,playerPos:playerVehicle?{x:playerVehicle.position.x,z:playerVehicle.position.z}:null,speedKmh:Math.round(Math.abs(vehicleState.speed)*3)}),startShiftForTest:(r)=>{ if(built) startShift(ROUTES.find(x=>x.id===r)||ROUTES[0]); },startPlaying,interact,setSpeed:(v)=>{vehicleState.speed=v;},shiftPassengers:()=>shift?shift.passengers.map(p=>({state:p.state,dest:p.destId})):[],stopBoxes:()=>[...stopBoxes.entries()].map(([k,b])=>({kind:k,active:b.active,x:+b.x.toFixed(1),z:+b.z.toFixed(1),label:b._labelText||null})),teleport:(x,z,h=0)=>{ if(playerVehicle){ const gy=(worldData?.heightAt?worldData.heightAt(x,z):0)+(world?.roadLiftAt?world.roadLiftAt(x,z):0.175); playerVehicle.position.set(x,gy,z); vehicleState.heading=h; vehicleState.speed=0; inVehicle=true; if(onFootPerson)onFootPerson.visible=false; if(physicsRig?.ready){ physicsRig.chassis.setTranslation({x,y:gy+0.9,z},true); physicsRig.chassis.setLinvel({x:0,y:0,z:0},true); physicsRig.chassis.setAngvel({x:0,y:0,z:0},true); } } },setWeather:(w)=>{ weather.mode=w; weather.current=w==='auto'?weather.current:w; weather.prev=weather.current; weather.mix=1; weather.timer=120; },getWeather:()=>weather.current,preview:(id)=>{ if(built&&VEHICLES[id]) selectVehicle(id,false); },debug:()=>({scene,worldData,renderer,camera,THREE,trains,traffic,roadLevels:()=>world?{activeChunks:[...world.streamer.active],totalChunks:world.levels.chunks.length,nationalEdges:world.levels.national.edges.length,localEdges:world.levels.local.edges.length,chunkSize:world.levels.chunkSize,loadedChunks:Object.values(world.chunkMeshes||{}).filter(e=>e.loaded).length}:null}),physics:()=>physicsRig };
