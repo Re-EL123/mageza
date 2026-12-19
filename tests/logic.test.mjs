@@ -5,6 +5,7 @@ import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
 import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS, routePermit, isRouteUnlocked, schoolTerm, publicHoliday, disruption, queueJump, passengerPatience, stationIncome, stationStockNeed } from '../src/ranks.js';
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, SURFACES, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
+import { PERSONALITIES, personalityFor, CAUSES, causeFor, comfortDelta, comfortComment, faultReason, repairQuote, towCost, loanOffer, recordEvent } from '../src/drivefeel.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges}=buildGraph();
@@ -259,4 +260,22 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(typeof disruption(5,0)==='object'||disruption(5,0)===null,'disruption deterministic');
   assert(typeof queueJump(0.9,20)==='boolean'&&typeof passengerPatience(0.5,20)==='boolean','pressure events');
   console.log(`Progression: permits, terms, holidays, station takings R${stationIncome({owned:true,attendants:2,price:25,stock:100})}/day`);
+}
+
+// --- Driving feel: personalities, causes, comfort, fault, recovery ---
+{
+  assert(Object.keys(PERSONALITIES).length===4,'four NPC personalities');
+  assert(PERSONALITIES.aggressive.cruise>PERSONALITIES.cautious.cruise,'aggressive drives faster');
+  assert(PERSONALITIES.slow.cruise<PERSONALITIES.cautious.cruise,'old bakkie is slow');
+  assert(personalityFor(1) in PERSONALITIES,'personality resolves');
+  assert(CAUSES.accident.slow<CAUSES.robotout.slow,'accident blocks more than a dark robot');
+  assert(causeFor(4)===null||CAUSES[causeFor(4)],'cause deterministic');
+  assert(comfortDelta({brake:0,accel:0,lateral:0,bump:0})>0,'smooth driving recovers comfort');
+  assert(comfortDelta({brake:1,lateral:0.8})<comfortDelta({brake:0.1,lateral:0.1}),'harsh inputs hurt comfort');
+  assert(comfortComment(90).includes('Sharp')&&comfortComment(20).includes('Ngiyehla'),'comfort comments');
+  assert(faultReason('redLight').includes('robot')&&faultReason('pothole').includes('Pothole'),'fault attribution is clear');
+  assert(towCost(10)>towCost(2)&&loanOffer(100)>0&&loanOffer(5000)===0,'recovery costs scale');
+  const store={enabled:true,events:[]}; recordEvent(store,'crash',100,200); assert(store.events.length===1,'telemetry records locally');
+  store.enabled=false; recordEvent(store,'crash',1,2); assert(store.events.length===1,'telemetry respects opt-in');
+  console.log(`Feel: ${Object.keys(PERSONALITIES).length} personalities, 4 congestion causes, comfort + fault helpers`);
 }

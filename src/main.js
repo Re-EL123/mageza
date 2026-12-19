@@ -7,6 +7,7 @@ import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, buildAnimalMesh, 
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } from './regions.js';
 import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS, routePermit, isRouteUnlocked, schoolTerm, publicHoliday, disruption, queueJump, passengerPatience, stationIncome, stationStockNeed } from './ranks.js';
+import { PERSONALITIES, CAUSES, causeFor, comfortDelta, comfortComment, faultReason, repairQuote, towCost, loanOffer, recordEvent } from './drivefeel.js';
 import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -44,7 +45,7 @@ const HANDLING_PRESETS={
   realistic:{grip:0.97, assist:0, damage:1.3, physics:true, label:'Realistic — per-wheel tyre model, no assists'}
 };
 const preset=()=>HANDLING_PRESETS[S.settings.handling]||HANDLING_PRESETS.standard;
-let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[], parkedMeshes=[], hailers=[], trains=[];
+let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[], parkedMeshes=[], hailers=[], trains=[], activeCauses=[], comfort=100, telemetry={enabled:false,events:[]};
 let farePasses=[], chatterAt=0, marshalSayAt=0, autoBoardAt=0, ignition=true;
 let trafficLightsState=[], elapsed=0, clock=S.clock||8, day=S.day||1;
 S.settings.weather='auto'; // weather is always automatic (migrates any old manual save)
@@ -600,7 +601,7 @@ function speedLimitKmh(x,z,infoIn){
   if(info.surf==='gravel') return 70;
   return urban?60:80;                                            // metropolitan / local
 }
-function applyFine(kind,reason){
+function applyFine(kind,reason){ reason=reason||faultReason(kind); recordEvent(telemetry,'fine',playerVehicle?.position.x||0,playerVehicle?.position.z||0);
   const amt=fineForOffence(kind); S.wallet=Math.max(0,S.wallet-amt); S.fines+=amt; S.fineCount=(S.fineCount||0)+1; S.reputation=clamp(S.reputation-4,0,100);
   audio.fine(); pulseMoney(true); shakeAmp=Math.max(shakeAmp,0.3); const b=$('fineBanner'); b.innerHTML=`<i data-lucide="siren"></i> TRAFFIC FINE<br>${reason}<br><span style="font-size:22px">-${fmtR(amt)}</span><br><small>Wallet: ${fmtR(S.wallet)}</small>`; window.lucide?.createIcons?.(); b.classList.remove('hidden'); setTimeout(()=>b.classList.add('hidden'),4500);
   toast(`Fine: ${reason} — ${fmtR(amt)} deducted`); logDispatch('Fine '+kind+' '+fmtR(amt),'alert'); saveGame(true);
@@ -1284,6 +1285,13 @@ addEventListener('keydown',e=>{
     const tips=['Tyres: OK','Oil: top up soon','Water: full']; toast('Attendant: '+tips[Math.floor(Math.random()*tips.length)]+' — R5.'); audio.click(); saveGame(true); }
   if(e.code==='KeyG'&&tipWindow>elapsed&&S.wallet>=8){ const g=SHOP_GOODS[Math.floor(Math.random()*SHOP_GOODS.length)];
     if(S.wallet>=g.price){ S.wallet-=g.price; tipWindow=0; toast(`Shop: ${g.label} bought for R${g.price}.`); audio.cash(); saveGame(true); } }
+  if(e.code==='KeyU'&&inVehicle&&Math.abs(vehicleState.speed)<1){ const cost=towCost(3);
+    if((S.fuel<=0||S.damage>85)&&S.wallet>=cost){ S.wallet-=cost; S.fuel=Math.max(S.fuel,20); S.damage=Math.min(S.damage,60); physicsRig?.repair?.();
+      toast(`Tow truck R${cost} — you are back on the road with 20L fuel and a running engine.`); audio.cash(); saveGame(true); }
+    else if(S.wallet<cost) toast(`Tow costs ${fmtR(cost)} — no cash.`); }
+  if(e.code==='KeyY'&&inVehicle&&Math.abs(vehicleState.speed)<1&&condition()<100){ const cost=Math.round(repairQuote(S.damage)*1.3);
+    if(S.wallet>=cost){ S.wallet-=cost; S.damage=0; physicsRig?.repair?.(); toast(`Quick roadside repair R${cost} — taxi roadworthy again.`); audio.cash(); saveGame(true); } }
+  if(e.code==='F9'&&built&&renderer){ try{ const a=document.createElement('a'); a.download=`mageza-${Date.now()}.png`; a.href=renderer.domElement.toDataURL('image/png'); a.click(); toast('Photo saved — check your downloads.'); }catch(err){ toast('Photo capture unavailable.'); } }
   if(e.code==='KeyT'&&tipWindow>elapsed&&S.wallet>=5){ S.wallet-=5; tipWindow=0; S.reputation=clamp((S.reputation||70)+1,0,100);
     toast('Attendant: "Kea leboga, driver!" — R5 tip, +1 reputation'); audio.cash();
     if(fuelAttendant){ fuelAttendant.userData.arms[0].rotation.x=-2.2; }
@@ -1408,6 +1416,9 @@ function updatePlayer(dt){
     driveInput.steer=ramp(driveInput.steer,rawSteer,5.0,12.0,dt);      // ~0.2s in, ~0.08s out
     driveInput.throttle=ramp(driveInput.throttle,(fwdIn&&engineOn)?1:0,3.0,6.0,dt);
     driveInput.brake=ramp(driveInput.brake,backIn?1:0,5.0,9.0,dt);
+    const rough=vehicleState.surface==='gravel'||vehicleState.surface==='offroad';
+    const dC=comfortDelta({brake:driveInput.brake,accel:driveInput.throttle,lateral:Math.abs(driveInput.steer)*Math.min(1,Math.abs(vehicleState.speed)/15),bump:rough?0.4:0,speeding:Math.abs(vehicleState.speed)*3>speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z,nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z))+15});
+    comfort=clamp(comfort+dC,0,100);
     const topUnits=spec.topKmh/3;
     const manual=S.settings.controls==='manual';
     const clutchIn=manual&&(keyDown('ShiftLeft','ShiftRight')||padInput.clutch);
@@ -1539,7 +1550,7 @@ function updatePlayer(dt){
             m4.compose(po,q,sc); skidMesh.setMatrixAt(skidIdx,m4); skidIdx=(skidIdx+1)%220; }
           skidMesh.instanceMatrix.needsUpdate=true; skidMesh.visible=true; } } }
     // fuel & damage wear
-    if(engineOn&&(fwdIn||backIn)) S.fuel=clamp(S.fuel-dt*(0.10+Math.abs(vehicleState.speed)*0.004+ (surf==='gravel'?0.03:0)),0,100);
+    if(engineOn&&(fwdIn||backIn)) S.fuel=clamp(S.fuel-dt*(0.10+Math.abs(vehicleState.speed)*0.004+ (surf==='gravel'?0.03:0))*(comfort>80?0.9:comfort<40?1.12:1),0,100);
     if(S.fuel<=0&&Math.abs(vehicleState.speed)<0.5&&fwdIn) toast('Out of fuel! Engine sputtering — coast to a petrol station or walk to one.',3000); audio.beep(120,0.5,'sawtooth',0.15);
     // collisions buildings/props
     collideWorld(dt);
@@ -1649,7 +1660,7 @@ function collideWorld(dt,pedsOnly=false){
         if(Math.abs(vehicleState.speed)>2.5&&elapsed>(collideWorld._pedCd||0)){ collideWorld._pedCd=elapsed+3; stats.collisions++; toast('Careful — you clipped a pedestrian! Slow down near people.'); if(shift) speech('Haibo! Watch the people!'); audio.beep(300,0.18,'square',0.14); }
       } } }
   if(hit&&impactVn>3&&elapsed>(collideWorld._cd||0)){ collideWorld._cd=elapsed+0.5;
-    const impact=impactVn; S.damage=clamp((S.damage||0)+impact*0.55*preset().damage,0,100);
+    const impact=impactVn; S.damage=clamp((S.damage||0)+impact*0.55*preset().damage,0,100); recordEvent(telemetry,'crash',playerVehicle.position.x,playerVehicle.position.z);
     stats.collisions++; vehicleState.speed-=impactVn*0.35; audio.beep(90,0.25,'sawtooth',0.25);
     hitStop=0.09; shakeAmp=Math.min(1.1,0.35+impact*0.02); flashHit(); vibrateGamepad(0.8,200);
     toast(`Collision! Damage ${Math.round(S.damage)}% — passengers are rattled. Repair at Garage/petrol.`);
@@ -1745,6 +1756,23 @@ function updateFuelAttendant(dt){
   fuelAttendant.position.y=worldData.heightAt(fuelAttendant.position.x,fuelAttendant.position.z);
   for(const l of u.legs) l.rotation.x=Math.sin(elapsed*8)*0.3;
   for(const a of u.arms) a.rotation.x=0.1;
+}
+function spawnDayCauses(){
+  activeCauses=[];
+  for(const c of [...scene.children]) if(c.userData?.cause) scene.remove(c);
+  const cause=causeFor(day,0); if(!cause) return;
+  // place a visible obstruction on a busy local road near a named place
+  const ids=Object.keys(PLACES); const pl=PLACES[ids[(day*7)%ids.length]];
+  const rk=rankFor(pl.id); const x=(rk?rk.x:pl.x)+16, z=(rk?rk.z:pl.z)-12;
+  const g=new THREE.Group();
+  if(cause==='accident'||cause==='breakdown'){
+    const car=buildVehicleMesh(THREE,cause==='breakdown'?'quantum':'corolla',{color:0x991b1b,plain:true}); car.position.set(0,0,0); car.rotation.y=0.4; g.add(car);
+  } else {
+    for(let i=0;i<6;i++){ const cone=new THREE.Mesh(new THREE.ConeGeometry(0.4,1,8),new THREE.MeshStandardMaterial({color:0xf97316})); cone.position.set(-4+i*1.6,0.5,0); g.add(cone); }
+  }
+  g.position.set(x,worldData.heightAt(x,z),z); g.userData.cause=true; scene.add(g);
+  activeCauses.push({type:cause,x,z,r:22});
+  toast('Road ahead: '+CAUSES[cause].label+' — expect a queue.');
 }
 function updateRankLife(dt){
   if(!built||!worldData) return;
@@ -1844,7 +1872,7 @@ function spawnAircraft(a){
   else { a.cx=px; a.cz=pz; a.ang=ang; a.mesh.position.set(px+Math.cos(ang)*55,a.alt,pz+Math.sin(ang)*55); }
 }
 function updateEnvironment(dt){
-  clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in ${currentProvince()}`); applyBusinessIncome(); }
+  clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in ${currentProvince()}`); applyBusinessIncome(); spawnDayCauses(); }
   const sky=skyAt(clock);
   const amtRain=_wxAmt('rain'), amtFog=_wxAmt('fog'), amtCloud=_wxAmt('cloudy');
   const isRain=weather.current==='rain', isFog=weather.current==='fog', isCloud=weather.current==='cloudy';
@@ -2275,6 +2303,18 @@ function drawMinimap(canvas,big=false){
 function drawBigMap(){ drawMinimap($('bigMap'),true); }
 
 // ---------- Prompt ----------
+let hintAt=0;
+function contextualHints(){
+  if(!built||!inVehicle||elapsed<hintAt) return;
+  const inf=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
+  const spd=Math.abs(vehicleState.speed)*3;
+  if(spd>12&&(inf.surf==='gravel'||inf.surf==='dirt')){ hintAt=elapsed+20; toast('Gravel ahead — ease off the throttle, grip is low.'); }
+  else if(weather.wet&&spd>60){ hintAt=elapsed+25; toast('Wet road — braking is delayed, leave a bigger gap.'); }
+  else if(S.fuel<15&&spd>5){ hintAt=elapsed+30; toast('Fuel low — find a station before you run dry.'); }
+  else if(comfort<40&&spd>15){ hintAt=elapsed+30; speech(comfortComment(comfort)); }
+  else if(!S.seenIntro&&Math.hypot(playerVehicle.position.x-PLACES.tembisa.x,playerVehicle.position.z-PLACES.tembisa.z)<60){ hintAt=elapsed+40;
+    speech('Marshal: "Welcome, driver. W/S to move, Space to stop, F at the rank, E to walk. Smooth driving keeps passengers happy."'); }
+}
 function updatePrompt(){
   if(!built){ return; }
   const px=inVehicle?playerVehicle.position.x:onFootPerson.position.x, pz=inVehicle?playerVehicle.position.z:onFootPerson.position.z;
@@ -2285,11 +2325,15 @@ function updatePrompt(){
   if(!txt){ for(const gar of worldData.garages||[]){ if(Math.hypot(gar.x-px,gar.z-pz)<18&&inVehicle&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — ${gar.name}: repair (${fmtR(repairCost())}), refuel & service`; } }
   if(!txt){ const np=nearestPlace(px,pz); const rank=worldData.ranks.find(r=>r.placeId===np.id); if(rank&&Math.hypot(rank.x-px,rank.z-pz)<24) txt=`Press F — ${np.name} Taxi Rank (choose route)`; }
   if(!txt&&!inVehicle) txt='Press E — enter your '+VEHICLES[S.vehicle].short;
+  { const cc=$('comfortChip'); if(cc){ cc.textContent=`Passenger comfort ${Math.round(comfort)}% — ${comfortComment(comfort).split(':')[1]?.trim()||''}`; cc.style.color=comfort<35?'#f87171':comfort<60?'#fbbf24':'#a7f3d0'; } }
   const el=$('prompt'); if(txt){ el.textContent=txt; el.classList.remove('hidden'); } else el.classList.add('hidden');
 }
 
 // ---------- HUD ----------
-function updateHUD(){
+function ensureComfortChip(){ if(document.getElementById('comfortChip')) return;
+  const el=document.createElement('div'); el.id='comfortChip'; el.style.cssText='position:absolute;right:14px;top:130px;background:rgba(8,18,12,.72);color:#d1fae5;padding:6px 10px;border-radius:8px;font:12px system-ui;z-index:20;pointer-events:none';
+  document.getElementById('hud').appendChild(el); }
+function updateHUD(){ ensureComfortChip();
   // Wallet feedback: count-up animation + floating delta on earn/spend (losses pulse red via deny class already applied at source)
   const dw=S.wallet-prevWallet;
   if(Math.abs(dw)>=1){ floatText((dw>0?'+':'−')+fmtR(Math.abs(dw)),dw>0?'good':'bad'); if(dw>0) pulseMoney(false); prevWallet=S.wallet; }
@@ -2351,7 +2395,7 @@ function loop(now){
       if(dP<170&&Math.abs(vehicleState.speed)*3>speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z)+15){ t.cruise=34; if(Math.random()<dt*0.5){ const nn=nearestNodeFor(world,playerVehicle.position.x,playerVehicle.position.z); t.path=shortestPath(world.graph,world.edges,nearestNodeFor(world,t.pos.x,t.pos.z),nn); t.pathIdx=1; t._wpFor=-1; } }
       else t.cruise=20;
     }
-    t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,playerVel:awarePlayerVel,playerHalfLen:(VEHICLES[S.vehicle].len||5)/2,playerHalfWid:(VEHICLES[S.vehicle].wid||2)/2,others:traffic,roadUsers:awareRoadUsers,time:simElapsed,night:(clock<6||clock>18.2),horn:hornEvent,onHonkBack:()=>{ if(simElapsed-lastHonkBack>2){ lastHonkBack=simElapsed; audio.beep(410,0.16,'square',0.07); } }});
+    t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,playerVel:awarePlayerVel,playerHalfLen:(VEHICLES[S.vehicle].len||5)/2,playerHalfWid:(VEHICLES[S.vehicle].wid||2)/2,others:traffic,causes:activeCauses,roadUsers:awareRoadUsers,time:simElapsed,night:(clock<6||clock>18.2),horn:hornEvent,onHonkBack:()=>{ if(simElapsed-lastHonkBack>2){ lastHonkBack=simElapsed; audio.beep(410,0.16,'square',0.07); } }});
   }
   for(const ped of peds) ped.update(dtSim,simElapsed,{vehicles:awareVehicles});
   for(const bk of bikes) bk.update(dtSim,simElapsed,{vehicles:awareVehicles});
@@ -2438,6 +2482,7 @@ function loop(now){
   checkOffences(dt);
   updateDust(dt);
   try{ updateEnvironment(dtSim); }catch(err){ console.error('environment',err); }
+  contextualHints();
   updateCamera(dt);
   updateCabin(dt); updateMirror(); updateDoor(dtSim);
   if(shakeAmp>0.004&&!reducedMotion){ camera.position.x+=(Math.random()-0.5)*shakeAmp; camera.position.y+=(Math.random()-0.5)*shakeAmp*0.7; shakeAmp*=Math.pow(0.0015,dt); }
@@ -2523,7 +2568,7 @@ function updateHoverTooltip(){
 // ---------- Wiring ----------
 function syncSettingsUI(){
   $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||50; $('trafficVal').textContent=S.settings.traffic||50; $('setFov').value=String(S.settings.fov||72); $('fovVal').textContent=S.settings.fov||72;
-  $('setMute').checked=!!S.settings.muted; $('setFuelGrade').value=S.settings.fuelGrade||'diesel'; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=['casual','standard','realistic'].includes(S.settings.handling)?S.settings.handling:'standard'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false; $('setRumble').checked=S.settings.rumble!==false; $('setRumbleStrength').value=String((S.settings.rumbleStrength||1)*6);
+  $('setMute').checked=!!S.settings.muted; $('setFuelGrade').value=S.settings.fuelGrade||'diesel'; $('setTelemetry').checked=!!S.settings.telemetry; telemetry.enabled=!!S.settings.telemetry; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=['casual','standard','realistic'].includes(S.settings.handling)?S.settings.handling:'standard'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false; $('setRumble').checked=S.settings.rumble!==false; $('setRumbleStrength').value=String((S.settings.rumbleStrength||1)*6);
   $('radioSelect').value=S.settings.radio||'off';
 }
 async function startPlaying(continueGame=false){
@@ -2532,6 +2577,7 @@ async function startPlaying(continueGame=false){
   if(!continueGame){ S.pos={x:-100,z:0,heading:-Math.PI/2}; /* on grid road west of Joburg CBD, facing east */ vehicleState.heading=-Math.PI/2; }
   if(!built){ try{ await buildGame(); }catch(err){ console.error(err); $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); $('hud').classList.add('hidden'); playing=false; toast('Could not build the world: '+err.message+' — check console, then try Play again.'); return; } if(!continueGame&&playerVehicle){ const sy=(worldData.heightAt?worldData.heightAt(-100,0):0)+(world.roadLiftAt?world.roadLiftAt(-100,0):0.175); playerVehicle.position.set(-100,sy,0); vehicleState.heading=-Math.PI/2; playerVehicle.rotation.y=-Math.PI/2; } }
   else if(playerVehicle){ /* keep pos */ }
+  spawnDayCauses();
   bindMouseOnce(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); if(pipOn) togglePip(true);
   if(S.settings.radio&&S.settings.radio!=='off'){ setTimeout(()=>audio.startRadio(S.settings.radio),400); }
   toast(continueGame?'Welcome back, driver! Wallet '+fmtR(S.wallet):(S.inheritedHiAce&&S.trips===0?"Uncle Sipho's white HiAce is yours. Drive to a rank and press F to choose a route.":'Shift started! Drive to the yellow TAXI RANK (F) to choose a route.'));
@@ -2570,7 +2616,7 @@ function wireUI(){
     if(S.wallet<8000){ pulseMoney(true); toast(`Sound system costs R8,000 — you have ${fmtR(S.wallet)}.`); return; }
     S.wallet-=8000; S.soundSystem=true; audio.soundBoost=true; if(audio.master) audio.master.gain.value=0.85; audio.cash(); syncCustomiseUI(); saveGame(true); toast('Sound system installed — radio thumps through the rank.'); };
   $('btnSaveSettings').onclick=()=>{
-    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; S.settings.rumble=$('setRumble').checked; S.settings.rumbleStrength=$('setRumbleStrength').value/6; S.settings.fuelGrade=$('setFuelGrade').value; if(!preset().physics) dropPhysics(); else ensurePhysics();
+    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; S.settings.rumble=$('setRumble').checked; S.settings.rumbleStrength=$('setRumbleStrength').value/6; S.settings.fuelGrade=$('setFuelGrade').value; S.settings.telemetry=$('setTelemetry').checked; telemetry.enabled=S.settings.telemetry; if(!preset().physics) dropPhysics(); else ensurePhysics();
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
     weather.mode=S.settings.weather; if(weather.mode!=='auto') weather.current=weather.mode;
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }

@@ -1,5 +1,6 @@
 import { buildVehicleMesh, VEHICLES, mergeStaticMeshes } from './vehicles.js';
 import { shortestPath, seededRandom, dist, resolvePointOBB, colliderIndexFor } from './logic.js';
+import { PERSONALITIES, personalityFor, CAUSES } from './drivefeel.js';
 import { nearestRoadInfo, curvePoints } from './world.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // Road users stand on the same lifted road surface the player does (not bare terrain).
@@ -199,6 +200,7 @@ export class TrafficCar{
     this.world=world; this.speed=0; this.heading=0; this.pos=this.mesh.position;
     this.path=[]; this.pathIdx=0; this.cruise=11+Math.random()*10; this.wait=0; this.laneOff=3.2; this._overtaking=false; this._overtakeT=0; this._blockedT=0;
     this.key=Math.random();
+    this.personality=personalityFor(Math.floor(this.key*1e6)); this.pm=PERSONALITIES[this.personality];
   }
   setPos(x,z){ this.pos.set(x,0,z); }
   pickRoute(fromNode){
@@ -231,8 +233,10 @@ export class TrafficCar{
     const ux=dx/d, uz=dz/d; const lft=leftOf(ux,uz), lx=lft.x, lz=lft.z;
     // Cruise by road class: freeways faster (N-routes fastest), gravel slower
     const ekey=[this.path[this.pathIdx-1],this.path[this.pathIdx]].sort().join('|'); const em=this.world.meta?.[ekey];
-    let cruiseEff=this.cruise;
-    if(em?.freeway) cruiseEff=Math.min(36,this.cruise*(em.cls[0]==='N'?1.55:1.3));
+    let cruiseEff=this.cruise*this.pm.cruise;
+    // visible congestion cause slows the approach to a known blockage
+    if(ctx.causes){ for(const c of ctx.causes){ const dd=Math.hypot(c.x-this.pos.x,c.z-this.pos.z); if(dd<c.r) cruiseEff*=CAUSES[c.type]?.slow||0.7; } }
+    if(em?.freeway) cruiseEff=Math.min(36,this.cruise*(em.cls[0]==='N'?1.55:1.3)*this.pm.cruise);
     else if(em?.cls==='gravel'||this.world.surface?.[ekey]==='gravel') cruiseEff=this.cruise*0.55;
     let targetSpeed=cruiseEff;
     // --- Signalised junction: stop at the line, never inside the box ---
@@ -267,7 +271,7 @@ export class TrafficCar{
       if(dot>0.35&&ahead>0&&ahead<lookahead&&Math.abs(side)<3.1){ // same lane, same direction
         if(!slowAhead||gap<slowAhead.gap) slowAhead={ahead,gap,speed:oSpeed,side,ref:o};
         const closing=Math.max(0,this.speed-oSpeed);
-        const safe=3.5+closing*0.8+this.speed*0.22;
+        const safe=(3.5+closing*0.8+this.speed*0.22)*this.pm.follow;
         if(gap<1.6) targetSpeed=0;
         else if(gap<safe) targetSpeed=Math.min(targetSpeed,Math.max(0,oSpeed*0.85));
         else targetSpeed=Math.min(targetSpeed,oSpeed+Math.max(0,gap-safe)*0.8); }
@@ -315,7 +319,7 @@ export class TrafficCar{
     this._overtakeT=Math.max(0,(this._overtakeT||0)-dt);
     if(this._overtaking&&((this._overtakeT||0)<=0||!slowAhead||slowAhead.gap<-4)) this._overtaking=false;
     const heldUp=slowAhead&&((slowAhead.speed<this.cruise*0.8&&this.speed>4&&slowAhead.gap>2&&slowAhead.gap<16)||(slowAhead.speed<3&&slowAhead.gap<9));
-    if(!this._overtaking&&heldUp&&dNode>28&&!em?.freeway){
+    if(!this._overtaking&&heldUp&&dNode>28&&!em?.freeway&&Math.random()<this.pm.overtake){
       let clear=true;
       const oncomingClear=(ox,oz)=>{ const rx=ox-this.pos.x,rz=oz-this.pos.z; const ahead=rx*fx0+rz*fz0, side=rx*lx+rz*lz;
         return !(ahead>-4&&ahead<55&&side>-9.5&&side<-2.5); };
