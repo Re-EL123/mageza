@@ -31,12 +31,12 @@ export function mergeStaticMeshes(THREE, root, keep){
 }
 
 export const VEHICLES = {
-  quantum:{id:'quantum',name:'Toyota Quantum — Mageza Edition',short:'Quantum',price:0,topKmh:150,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.6,wid:2.0,h:2.5,kind:'minibus',seats:15,sideLabel:'MAGEZA TAXI • 15 SEATER',destLabel:'MAGEZA'},
-  hiace:{id:'hiace',name:"Toyota HiAce Ses'fikile",short:"HiAce Ses'fikile",price:380000,topKmh:145,accel:13,brake:25,grip:1.0,color:0xe7e5e4,len:5.2,wid:1.9,h:2.4,kind:'minibus',seats:16,sideLabel:"HIACE SES'FIKILE • 16 SEATER",destLabel:"SES'FIKILE"},
-  nv350:{id:'nv350',name:'Nissan NV350 Impendulo',short:'NV350 Impendulo',price:410000,topKmh:142,accel:12.5,brake:25,grip:1.0,color:0xd6d3d1,len:5.3,wid:1.9,h:2.45,kind:'minibus',seats:16,sideLabel:'NV350 IMPENDULO • 16 SEATER',destLabel:'IMPENDULO'},
+  quantum:{id:'quantum',name:'Toyota Quantum — Mageza Edition',short:'Quantum',price:0,topKmh:150,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:15,sideLabel:'MAGEZA TAXI • 15 SEATER',destLabel:'MAGEZA'},
+  hiace:{id:'hiace',name:"Toyota HiAce Ses'fikile",short:"HiAce Ses'fikile",price:380000,topKmh:145,accel:13,brake:25,grip:1.0,color:0xe7e5e4,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:16,sideLabel:"HIACE SES'FIKILE • 16 SEATER",destLabel:"SES'FIKILE"},
+  nv350:{id:'nv350',name:'Nissan NV350 Impendulo',short:'NV350 Impendulo',price:410000,topKmh:142,accel:12.5,brake:25,grip:1.0,color:0xd6d3d1,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:16,sideLabel:'NV350 IMPENDULO • 16 SEATER',destLabel:'IMPENDULO'},
   foton:{id:'foton',name:'Foton Asambe 16 (2.8 Diesel)',short:'Foton Asambe',price:265000,topKmh:138,accel:11.5,brake:24,grip:0.98,color:0xffffff,len:5.4,wid:1.95,h:2.45,kind:'minibus',seats:16,note:'Budget 16-seater challenger • diesel torque',sideLabel:'FOTON ASAMBE • 16 SEATER',destLabel:'ASAMBE'},
-  sprinter:{id:'sprinter',name:'Mercedes-Benz Sprinter 22',short:'Sprinter 22',price:720000,topKmh:145,accel:10,brake:24,grip:0.95,color:0xdfe7ee,len:6.9,wid:2.15,h:2.85,kind:'minibus',seats:22,note:'22-seater • high-volume corridors & long-distance',sideLabel:'SPRINTER • 22 SEATER',destLabel:'SPRINTER 22'},
-  daily:{id:'daily',name:'Iveco Daily 22',short:'Daily 22',price:685000,topKmh:138,accel:10.5,brake:24,grip:0.95,color:0xffffff,len:6.7,wid:2.1,h:2.8,kind:'minibus',seats:22,note:'22-seater • interprovincial workhorse',sideLabel:'IVECO DAILY • 22 SEATER',destLabel:'DAILY 22'},
+  sprinter:{id:'sprinter',name:'Mercedes-Benz Sprinter 22',short:'Sprinter 22',price:720000,topKmh:145,accel:10,brake:24,grip:0.95,color:0xdfe7ee,len:7.2,wid:2.0,h:2.8,kind:'minibus',seats:22,note:'22-seater • high-volume corridors & long-distance',sideLabel:'SPRINTER • 22 SEATER',destLabel:'SPRINTER 22'},
+  daily:{id:'daily',name:'Iveco Daily 22',short:'Daily 22',price:685000,topKmh:138,accel:10.5,brake:24,grip:0.95,color:0xffffff,len:7.15,wid:2.0,h:2.9,kind:'minibus',seats:22,note:'22-seater • interprovincial workhorse',sideLabel:'IVECO DAILY • 22 SEATER',destLabel:'DAILY 22'},
   zolabudd:{id:'zolabudd',name:"Toyota HiAce 'Zola Budd' (1979)",short:'Zola Budd',price:150000,topKmh:112,accel:10,brake:22,grip:0.92,color:0xf3e9d2,len:4.7,wid:1.8,h:1.95,kind:'minibus',seats:9,retro:'zola',accent:0xdc2626,note:'The original game-changer • 9-seater, endless runner',sideLabel:'ZOLA BUDD • EST. 1979',destLabel:'ZOLA BUDD'},
   supert:{id:'supert',name:"Toyota HiAce Super T 'Mbokodo' (1992)",short:'Super T Mbokodo',price:215000,topKmh:128,accel:12,brake:24,grip:0.95,color:0xffffff,len:5.0,wid:1.9,h:2.2,kind:'minibus',seats:15,retro:'supert',note:'Chrome bumpers • Excalibur alloys • 4Y muscle',sideLabel:'SUPER T • MBOKODO',destLabel:'MBOKODO'},
   siyaya:{id:'siyaya',name:'Toyota HiAce Siyaya Super 16 (2003)',short:'Siyaya',price:185000,topKmh:122,accel:11,brake:23,grip:0.94,color:0xf8fafc,len:5.1,wid:1.9,h:2.25,kind:'minibus',seats:16,retro:'siyaya',note:"Stripped, affordable, everywhere • the people's taxi",sideLabel:'SIYAYA SUPER 16',destLabel:'SIYAYA'},
@@ -244,7 +244,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
         const rub=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.09,L*0.8),dark); rub.position.set(s*(W/2+0.03),0.9,0); g.add(rub); } // rubbing strip
     }
     // sliding-door outline (kerb side)
-    { const dx=W/2+0.055, dz=-L*0.02, dw=L*0.2, dh=1.5, dy=1.32;
+    { const dx=-(W/2+0.055), dz=-L*0.02, dw=L*0.2, dh=1.5, dy=1.32; // left side: the sliding door
       const mk=(w2,h2,x,y,z)=>{ const b=new THREE.Mesh(new THREE.BoxGeometry(0.05,h2,w2),dark); b.position.set(x,y,z); g.add(b); };
       mk(dw,0.07,dx,dy+dh/2,dz); mk(dw,0.07,dx,dy-dh/2,dz); mk(0.07,dh,dx,dy,dz-dw/2); mk(0.07,dh,dx,dy,dz+dw/2); }
     // wipers + grille + rear glass
@@ -299,6 +299,20 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
       const seatP=new THREE.Mesh(new THREE.PlaneGeometry(1.6,0.4),new THREE.MeshBasicMaterial({map:seatTex,transparent:true}));
       seatP.position.set(-(W/2+0.07),1.01,-L*0.10); seatP.rotation.y=-Math.PI/2; g.add(seatP);
     }
+    // --- wear & tear (seeded: the same taxi always looks the same) ---
+    { const wr=seed%100;
+      // lower-body grime along both sides and the tail
+      const grimeMat=new THREE.MeshBasicMaterial({color:0x2b2620,transparent:true,opacity:0.16,depthWrite:false});
+      for(const sd of [-1,1]){ const gr=new THREE.Mesh(new THREE.PlaneGeometry(L*0.85,0.34),grimeMat); gr.position.set(sd*(W/2+0.07),0.42,0.1); gr.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(gr); }
+      const grR=new THREE.Mesh(new THREE.PlaneGeometry(W*0.8,0.3),grimeMat); grR.position.set(0,0.42,L/2+0.075); g.add(grR);
+      // mismatched replacement panel (25% chance per the spec)
+      if(wr%4===0){ const panel=new THREE.Mesh(new THREE.PlaneGeometry(L*0.22,0.9),new THREE.MeshStandardMaterial({color:0xdedbd4,roughness:0.55,metalness:0.1}));
+        panel.position.set(-(W/2+0.066),1.0,-L*0.12); panel.rotation.y=-Math.PI/2; g.add(panel); }
+      // scraped sliding door
+      const scrMat=new THREE.MeshBasicMaterial({color:0xb9bec4,transparent:true,opacity:0.25,depthWrite:false});
+      for(let i=0;i<3;i++){ const scr=new THREE.Mesh(new THREE.PlaneGeometry(0.9-i*0.2,0.03),scrMat);
+        scr.position.set(-(W/2+0.069),0.85+i*0.12,-L*0.05); scr.rotation.y=-Math.PI/2; g.add(scr); }
+    }
     if(spec.kind==='bus'){
       const adTex=decalTex(THREE,'bus-ad2',1024,256,(ctx,w,h)=>{ ctx.fillStyle='#dcfce7'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#16a34a'; ctx.lineWidth=14; ctx.strokeRect(14,14,w-28,h-28); ctx.fillStyle='#111827'; ctx.font='900 92px Arial'; ctx.textAlign='center'; ctx.fillText('UBUNTU BANK',w/2,128); ctx.font='700 48px Arial'; ctx.fillStyle='#374151'; ctx.fillText('Everyday banking for SA',w/2,202); });
       for(const sd of [-1,1]){ const ad=new THREE.Mesh(new THREE.PlaneGeometry(L*0.5,0.95),new THREE.MeshBasicMaterial({map:adTex})); ad.position.set(sd*(W/2+0.05),1.05,L*0.1); ad.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(ad); }
@@ -332,10 +346,10 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   // --- Bumpers / valances ---
   const bumperMat=spec.retro==='supert'||spec.retro==='zola'?chrome:dark;
   const bumperH=spec.retro?0.44:0.3;
-  for(const s of [-1,1]){ const bump=new THREE.Mesh(new RoundedBoxGeometry(W*0.94,bumperH,0.22,2,0.07),bumperMat); bump.position.set(0,0.52,s*(L/2-0.02)); g.add(bump); }
-  if(spec.kind==='minibus'&&!opts.plain&&!spec.retro){ const sign=new THREE.Mesh(new RoundedBoxGeometry(1.5,0.3,0.16,2,0.05),new THREE.MeshStandardMaterial({color:0xfacc15,emissive:0x664d00})); sign.position.set(0,H+0.12,-L*0.1); g.add(sign);
-    const taxiTex=decalTex(THREE,'roof-taxi',512,96,(ctx,w,h)=>{ ctx.fillStyle='#facc15'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 64px Arial'; ctx.textAlign='center'; ctx.fillText('TAXI',w/2,68); });
-    for(const sd of [-1,1]){ const tp=new THREE.Mesh(new THREE.PlaneGeometry(1.44,0.27),new THREE.MeshBasicMaterial({map:taxiTex})); tp.position.set(0,H+0.12,-L*0.1+sd*0.09); if(sd<0)tp.rotation.y=Math.PI; g.add(tp); } }
+  for(const s of [-1,1]){ const bump=new THREE.Mesh(new RoundedBoxGeometry(W*0.94,bumperH,0.22,2,0.07),bumperMat);
+    if(s>0&&seed%3!==0){ bump.position.set(0.06,0.49,s*(L/2-0.02)); bump.rotation.z=0.02; bump.scale.x=0.985; } // dented rear bumper
+    else bump.position.set(0,0.52,s*(L/2-0.02));
+    g.add(bump); }
   if(spec.kind==='police'){
     const stripe=new THREE.Mesh(new THREE.BoxGeometry(W+0.06,0.32,L*0.9),new THREE.MeshStandardMaterial({color:0x2563eb,roughness:0.4})); stripe.position.y=0.95; g.add(stripe);
     const polTex=decalTex(THREE,'police-side',1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#1d4ed8'; ctx.font='900 72px Arial'; ctx.textAlign='center'; ctx.fillText('METRO POLICE',w/2,60); ctx.fillStyle='#111827'; ctx.font='700 36px Arial'; ctx.fillText('JMPD • GAUTENG',w/2,110); });
@@ -354,7 +368,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
 
   // --- Wheels: torus tyres with tread, spoke rims, dark wells ---
   const bigWheel=spec.kind==='bus'||spec.kind==='truck'||L>6.3;
-  const outerR=bigWheel?0.55:0.39, tube=bigWheel?0.17:0.125, rimR=outerR-tube-0.02;
+  const outerR=bigWheel?0.55:0.39, tube=bigWheel?0.17:0.125, rimR=outerR*(bigWheel?0.52:0.5); // 15-16in commercial rims with tall tyres, never low-profile
   const treadTex=decalTex(THREE,'tread',256,64,(ctx,w,h)=>{ ctx.fillStyle='#151515'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#262626'; for(let i=0;i<8;i++){ ctx.save(); ctx.translate(i*32+16,h/2); ctx.rotate(0.5); ctx.fillRect(-7,-h/2,14,h); ctx.restore(); } });
   treadTex.wrapS=THREE.RepeatWrapping; treadTex.repeat.set(3,1);
   const spokeKey=opts.rimStyle==='chrome'?'chrome':opts.rimStyle==='steel'?'steel':opts.rimStyle==='modern'?'modern':spec.retro==='supert'?'chrome':spec.retro?'steel':'modern';
