@@ -15,7 +15,7 @@ export function fareForDistanceKm(km, passengers=1, satisfaction=100){
 }
 export function fuelCost(litres, pricePerLitre=24.5){ return Math.round(litres*pricePerLitre*100)/100; }
 export function fineForOffence(kind){
-  return { speeding:750, redLight:1000, dangerous:1500, overload:2000, noLicence:2500, roadworthiness:1200, illegalParking:500 }[kind] ?? 500;
+  return { speeding:750, redLight:20, dangerous:1500, overload:2000, noLicence:2500, roadworthiness:1200, illegalParking:500 }[kind] ?? 500; // robots: a R20 spot fine
 }
 export function satisfactionScore({collisions=0, harshBrakes=0, speedingSecs=0, durationMins=0, expectedMins=999, missedStops=0}={}){
   let s=100 - collisions*18 - harshBrakes*6 - speedingSecs*2 - (missedStops||0)*12;
@@ -190,6 +190,9 @@ export function probeDistance(colliders, x, z, ux, uz, maxDist = 12, halfWidth =
   }
   return maxDist;
 }
+// Is (x,z) inside a pulsing stop box {x,z,r}? Used for rank bays, pickups, drop-offs and
+// traffic-officer inspections so every action has a visible place to stop.
+export function insideStopBox(box, x, z){ return !!box && Math.hypot(x-box.x, z-box.z) <= (box.r||6); }
 // Push a point out of an OBB (expanded by margin). Returns corrected {x,z} or null if clear.
 export function resolvePointOBB(x,z,o,margin=0.4){
   const [ax,az]=obbAxes(o); const dx=x-o.x, dz=z-o.z;

@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, networkSubgraph, chunkKeyAt, probeDistance, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
+import { shortestPath, twoLevelPath, insideStopBox, buildRoadLevels, makeChunkStreamer, networkSubgraph, chunkKeyAt, probeDistance, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo, terrainTypeAt } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
@@ -19,7 +19,7 @@ assert(Math.round(fareForDistanceKm(10,2,100))===Math.round(fareForDistanceKm(10
 // Fuel + fines
 assert.strictEqual(fuelCost(10,24.5),245);
 assert.strictEqual(fineForOffence('speeding'),750);
-assert.strictEqual(fineForOffence('redLight'),1000);
+assert.strictEqual(fineForOffence('redLight'),20);
 // Satisfaction punishes collisions/harsh/speeding
 assert(satisfactionScore({collisions:2})<satisfactionScore({}),'collisions reduce satisfaction');
 assert(satisfactionScore({speedingSecs:30})<70,'speeding reduces satisfaction');
@@ -325,4 +325,14 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(gradedExposure(noon,{rain:0.8})<noon.exp,'rain dims exposure');
   assert(gradeAt(25).sun===gradeAt(1).sun,'hour wraps');
   console.log(`Grade: noon exp ${noon.exp}, dusk exp ${dusk.exp}, night exp ${night.exp}`);
+}
+
+// --- Pulsing stop boxes ---
+{
+  const box={x:10,z:-5,r:6};
+  assert(insideStopBox(box,10,-5),'centre is inside');
+  assert(insideStopBox(box,13,-5),'edge is inside');
+  assert(!insideStopBox(box,10,2),'outside is rejected');
+  assert(!insideStopBox(null,0,0),'no box is never inside');
+  console.log('Stop boxes: radius test ok');
 }

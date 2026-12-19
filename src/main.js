@@ -11,7 +11,7 @@ import { PERSONALITIES, CAUSES, causeFor, comfortDelta, comfortComment, faultRea
 import { pathRealKm, fareForKm, fuelForKm, rangeKm, etaHours, fatigueAfter, waypointsFor, SCALE_NOTE, anchoredForRoute } from './scale.js';
 import { shouldShift, newOrigin, shiftDelta, toRender } from './origin.js';
 import { gradeAt, gradedExposure } from './grading.js';
-import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
+import { shortestPath, twoLevelPath, insideStopBox, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
 
@@ -399,24 +399,10 @@ function rankFor(id){ return worldData?.ranks?.find(r=>r.placeId===id); }
 function stopDist(id,x,z){ const p=PLACES[id]; let d=p?Math.hypot(p.x-x,p.z-z):1e9; const rk=rankFor(id); if(rk) d=Math.min(d,Math.hypot(rk.x-x,rk.z-z)); return d; }
 function waitingNear(x,z,maxD=14){ if(!shift) return null; let best=null,bd=maxD; for(const p of shift.passengers){ if(p.state!=='waiting') continue; const d=Math.hypot(p.x-x,p.z-z); if(d<bd){bd=d;best=p;} } return best; }
 function attachHailSign(mesh,route){
+  // A commuter hails with a raised HAND (and a wave for some routes), not a board.
   const arm=mesh.userData.armR; if(!arm||!route) return;
-  if(!attachHailSign._cache) attachHailSign._cache=new Map();
-  let tex=attachHailSign._cache.get(route.id);
-  if(!tex){ const c=document.createElement('canvas'); c.width=256; c.height=160; const g=c.getContext('2d');
-    g.fillStyle=route.signColor||'#facc15'; g.fillRect(0,0,256,160);
-    g.strokeStyle='#fff'; g.lineWidth=10; g.strokeRect(10,10,236,140);
-    g.textAlign='center'; g.fillStyle=(route.signColor==='#facc15')?'#111827':'#fff';
-    g.font='700 26px Arial'; g.fillText('TAXI',128,44);
-    const label=route.signLabel||'TAXI'; let fs=46; g.font=`900 ${fs}px Arial`;
-    while(g.measureText(label).width>214&&fs>16){ fs-=4; g.font=`900 ${fs}px Arial`; }
-    g.fillText(label,128,112);
-    tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=4; attachHailSign._cache.set(route.id,tex); }
-  const edgeM=new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.6});
-  const faceM=new THREE.MeshBasicMaterial({map:tex});
-  const board=new THREE.Mesh(new THREE.BoxGeometry(0.74,0.5,0.04),[edgeM,edgeM,edgeM,edgeM,faceM,edgeM]);
-  board.name='HailSign'; board.position.set(0,-0.88,0.06);
-  board.rotation.x=-(route.gesture?.raise||2.9);
-  arm.add(board);
+  arm.userData.hailGesture=route.gesture||{raise:2.9,wave:true};
+  arm.userData.hailing=true;
 }
 function doorWorldPos(){
   const side=new THREE.Vector3(-(VEHICLES[S.vehicle].wid/2+1.1),0,0).applyAxisAngle(new THREE.Vector3(0,1,0),vehicleState.heading); // local -X = vehicle's LEFT (kerb side in SA)
@@ -666,7 +652,7 @@ function registerVehicleInspector(mesh,meta={}){
     const rows=[['Type',spec.kind||'vehicle'],['Top speed',(spec.topKmh||'—')+' km/h'],['Speed now',speedKmh+' km/h'],['Nearest rank',np.name],['Distance from you',dPlayer+' m']];
     if(meta.player) rows.push(['Fuel',Math.round(S.fuel)+'%'],['Condition',Math.round(condition())+'%'],['Passengers',onboardCount()+'/'+capacity()]);
     return {title:(meta.player?' Your ':isPolice?' Metro Police ':meta.parked?' Parked ':'')+(spec.name||'Vehicle'), short:`${spec.short||''} • ${speedKmh} km/h`, rows,
-      note:meta.player?'Fare formula: R12 + R9/km × satisfaction multiplier. Smooth driving = bigger fares.':isPolice?'Metro Police patrols clock speeders — fines: speeding R750, red light R1,000.':'NPC traffic drives on the left and stops at red lights. Click  Focus to frame it.', gpsPlaceId:np.id, focusObj:mesh};
+      note:meta.player?'Fare formula: R12 + R9/km × satisfaction multiplier. Smooth driving = bigger fares.':isPolice?'Metro Police patrols clock speeders — fines: speeding R750, red light R20.':'NPC traffic drives on the left and stops at red lights. Click  Focus to frame it.', gpsPlaceId:np.id, focusObj:mesh};
   });
 }
 function registerPedInspector(mesh,labelFn){
@@ -1155,7 +1141,7 @@ async function buildGame(){
       note:'Drive to a pump, stop, press F to refuel. A full tank is 65 L.', gpsPlaceId:pet.placeId, focusObj:null})); }
   for(const tl of worldData.trafficLights){
     addHitProxy(tl.x,worldData.heightAt(tl.x,tl.z)+5,tl.z,14,11,14,()=>({title:' Traffic light', short:'Signal • now '+lightState(tl,simElapsed).toUpperCase(),
-      rows:[['State (axis 1)',lightState(tl,simElapsed,0).toUpperCase()],['Phases',(tl.groups||1)+' road axes alternate'],['Cycle','green 8s • amber 2s per axis']], note:'Every approach has its own signal: obey the head over YOUR lane. Running a red = R1,000 fine. NPC traffic stops here too.', gpsPlaceId:nearestPlace(tl.x,tl.z).id, focusObj:null})); }
+      rows:[['State (axis 1)',lightState(tl,simElapsed,0).toUpperCase()],['Phases',(tl.groups||1)+' road axes alternate'],['Cycle','green 8s • amber 2s per axis']], note:'Every approach has its own signal: obey the head over YOUR lane. Running a red = R20 spot fine. NPC traffic stops here too.', gpsPlaceId:nearestPlace(tl.x,tl.z).id, focusObj:null})); }
   for(const cam of worldData.cameras){
     addHitProxy(cam.x,worldData.heightAt(cam.x,cam.z)+4,cam.z,3,8,3,()=>({title:' Speed camera', short:'Limit '+cam.limitKmh+' km/h',
       rows:[['Limit',cam.limitKmh+' km/h'],['Fine','R750 speeding']], note:'Over the limit +12 km/h through the beam triggers the fine.', gpsPlaceId:nearestPlace(cam.x,cam.z).id, focusObj:null})); }
@@ -1824,6 +1810,85 @@ function spawnDayCauses(){
   g.position.set(x,worldData.heightAt(x,z),z); g.userData.cause=true; worldRoot.add(g);
   activeCauses.push({type:cause,x,z,r:22});
   toast('Road ahead: '+CAUSES[cause].label+' — expect a queue.');
+}
+// ---------- Pulsing stop boxes: every action has a visible place to stop and align ----------
+const stopBoxes=new Map();
+let rankBoxCool=0, officer=null, nextOfficerAt=110;
+function stopBox(kind,color){
+  let b=stopBoxes.get(kind); if(b) return b;
+  const grp=new THREE.Group();
+  const ring=new THREE.Mesh(new THREE.RingGeometry(0.86,1.0,40),new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.5,side:THREE.DoubleSide,depthWrite:false}));
+  ring.rotation.x=-Math.PI/2; ring.position.y=0.07; grp.add(ring);
+  for(let i=0;i<4;i++){ const tick=new THREE.Mesh(new THREE.PlaneGeometry(0.30,0.07),new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.8,side:THREE.DoubleSide,depthWrite:false}));
+    tick.rotation.x=-Math.PI/2; tick.rotation.z=i*Math.PI/2; tick.position.set(Math.cos(i*Math.PI/2)*0.92,0.075,Math.sin(i*Math.PI/2)*0.92); grp.add(tick); }
+  const arrow=new THREE.Mesh(new THREE.ConeGeometry(0.28,0.7,4),new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.85}));
+  arrow.rotation.x=Math.PI; arrow.position.y=1.7; grp.add(arrow);
+  grp.visible=false; worldRoot.add(grp);
+  b={grp,ring,arrow,x:0,z:0,r:8,active:false}; stopBoxes.set(kind,b); return b;
+}
+function setStopBox(kind,x,z,r,color=0x22c55e){ const b=stopBox(kind,color); b.x=x;b.z=z;b.r=r;b.active=true; b.grp.visible=true;
+  const gy=(worldData?.heightAt?worldData.heightAt(x,z):0)+(world?.roadLiftAt?world.roadLiftAt(x,z):0.175);
+  b.grp.position.set(x,gy+0.04,z); }
+function clearStopBox(kind){ const b=stopBoxes.get(kind); if(b){ b.active=false; b.grp.visible=false; } }
+function updateStopBoxes(dt){
+  if(!built||!playerVehicle) return;
+  const px=playerVehicle.position.x,pz=playerVehicle.position.z,spd=Math.abs(vehicleState.speed);
+  // Rank bay: drive into the pulsing box to open the route board (F still works too).
+  if(inShiftFree()&&inVehicle){
+    let best=null,bd=1e9; for(const rk of worldData.ranks){ const d=Math.hypot(rk.x-px,rk.z-pz); if(d<bd){bd=d;best=rk;} }
+    if(best&&bd<70){ setStopBox('rank',best.x,best.z,9,0xfacc15);
+      if(bd<9&&spd<3&&elapsed>rankBoxCool){ rankBoxCool=elapsed+6; interact(); } }
+    else clearStopBox('rank');
+  } else clearStopBox('rank');
+  if(shift){
+    // Pickup box at the nearest waiting commuter.
+    const wp=waitingNear(px,pz,60);
+    if(wp){ setStopBox('board',wp.hailX??wp.x,wp.hailZ??wp.z,5,0x22c55e);
+      if(insideStopBox({x:wp.hailX??wp.x,z:wp.hailZ??wp.z,r:5},px,pz)&&spd<1.5) boardPassenger(wp); }
+    else clearStopBox('board');
+    // Drop-off box at the next onboard passenger's destination.
+    let drop=null,dd=1e9; for(const q of shift.passengers.filter(q=>q.state==='onboard')){ const d=stopDist(q.destId,px,pz); if(d<dd){dd=d;drop=q;} }
+    if(drop&&dd<80){ const pl=PLACES[drop.destId], rk=rankFor(drop.destId); setStopBox('dropoff',rk?rk.x:pl.x,rk?rk.z:pl.z,10,0x38bdf8); }
+    else clearStopBox('dropoff');
+  } else { clearStopBox('board'); clearStopBox('dropoff'); }
+  updateTrafficStop(dt);
+  // pulse
+  for(const b of stopBoxes.values()){ if(!b.active) continue;
+    const k=1+0.06*Math.sin(elapsed*4.2); b.grp.scale.setScalar(k);
+    b.ring.material.opacity=0.35+0.2*Math.sin(elapsed*4.2); b.arrow.position.y=1.6+0.22*Math.sin(elapsed*3.1); b.grp.rotation.y+=dt*0.5; }
+}
+function inShiftFree(){ return !shift; }
+// Traffic officer: sometimes stops you and directs you to the side of the road.
+function updateTrafficStop(){
+  if(!inVehicle||!playerVehicle) return;
+  const px=playerVehicle.position.x,pz=playerVehicle.position.z;
+  if(!officer&&elapsed>nextOfficerAt){
+    nextOfficerAt=elapsed+160+Math.random()*160;
+    const h=vehicleState.heading, fx=-Math.sin(h), fz=-Math.cos(h);
+    const x=px+fx*38-fz*13, z=pz+fz*38+fx*13; // left verge, ahead
+    const inf=nearestRoadInfo(world,x,z); if(inf.dist<7) return;
+    const grp=new THREE.Group();
+    const per=makePerson(THREE,4242); per.rotation.y=Math.atan2(px-x,pz-z); grp.add(per);
+    const paddle=new THREE.Mesh(new THREE.PlaneGeometry(0.45,0.55),new THREE.MeshBasicMaterial({color:0xdc2626,side:THREE.DoubleSide}));
+    paddle.position.set(0,1.5,0.35); grp.add(paddle);
+    const vest=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.6,0.32),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.7}));
+    vest.position.set(0,1.15,0); grp.add(vest);
+    grp.position.set(x,worldData.heightAt(x,z),z); worldRoot.add(grp);
+    officer={grp,x,z,state:'waiting',t0:elapsed};
+    toast('Traffic officer ahead — pull over into the red box.');
+  }
+  if(!officer) return;
+  if(officer.state==='waiting'){
+    setStopBox('inspect',officer.x,officer.z,6,0xef4444);
+    if(insideStopBox({x:officer.x,z:officer.z,r:6},px,pz)&&Math.abs(vehicleState.speed)<1.5){
+      officer.state='done'; officer.leaveAt=elapsed+2.5;
+      const bad=[]; if((S.damage||0)>50) bad.push('vehicle condition'); if(onboardCount()>capacity()) bad.push('overloading');
+      if(bad.length){ applyFine('roadworthiness','Officer inspection: '+bad.join(', ')); }
+      else { S.reputation=clamp((S.reputation||70)+1,0,100); toast('Officer: "Licence and permit in order — drive safe, driver." +1 reputation'); audio.beep(660,0.1,'sine',0.1); }
+    } else if(Math.hypot(px-officer.x,pz-officer.z)>75){
+      officer.state='done'; officer.leaveAt=elapsed+2.5; applyFine('illegalParking','You failed to stop for a traffic officer');
+    }
+  } else if(elapsed>officer.leaveAt){ clearStopBox('inspect'); worldRoot.remove(officer.grp); officer=null; }
 }
 function updateRankLife(dt){
   if(!built||!worldData) return;
@@ -2559,7 +2624,7 @@ function loop(now){
   for(let i=leavingPax.length-1;i>=0;i--){ const lp=leavingPax[i]; lp.mesh.position.x+=Math.sin(lp.dir)*lp.speed*dtSim; lp.mesh.position.z+=Math.cos(lp.dir)*lp.speed*dtSim;
     lp.mesh.position.y=worldData?.heightAt?worldData.heightAt(lp.mesh.position.x,lp.mesh.position.z):0; lp.mesh.rotation.y=lp.dir; animatePerson(lp.mesh,elapsed,1);
     if(elapsed-lp.t0>2.2){ scene.remove(lp.mesh); leavingPax.splice(i,1); } }
-  updateRefuelChannel(dtSim); updateFuelAttendant(dtSim); updateRankLife(dtSim);
+  updateRefuelChannel(dtSim); updateFuelAttendant(dtSim); updateRankLife(dtSim); updateStopBoxes(dtSim);
   // parking sensors: probe behind the taxi while reversing (beep rate rises as the gap closes)
   if(inVehicle&&playerVehicle&&worldData?.colliders&&elapsed-parkAt>0.15){ parkAt=elapsed;
     const reversing=vehicleState.speed<-0.3||vehicleState.gear===-1;
