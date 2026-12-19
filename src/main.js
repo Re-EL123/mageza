@@ -6,7 +6,7 @@ import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, neares
 import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, buildAnimalMesh, buildAircraftMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } from './regions.js';
-import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange } from './ranks.js';
+import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS } from './ranks.js';
 import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -212,7 +212,9 @@ function selectVehicle(id,announce=true){ const changed=S.vehicle!==id; S.vehicl
   rebuildPlayerVehicle(); renderGarage(); saveGame(true); if(announce) toast('Vehicle ready: '+VEHICLES[id].name); updateCapacityLabel(); }
 function repairCost(){ return Math.round((100-Math.max(0,100-S.damage)) * 22 / 10)*10; } // damage field is 0..100 accumulated; condition=100-damage
 function condition(){ return clamp(100-(S.damage||0),0,100); }
-function refuelCostFull(){ const need=clamp(100-S.fuel,0,100); const litres=need/100*65; return {cost:fuelCost(litres),litres}; }
+function refuelCostFull(){ const need=clamp(100-S.fuel,0,100); const litres=need/100*65;
+  const price=fuelPrice(day)*(FUEL_GRADES.find(g=>g.id===(S.settings.fuelGrade||'diesel'))?.mul||1);
+  return {cost:Math.round(litres*price*100)/100,litres,price}; }
 function doRepair(){ const c=repairCost(); if(S.damage<=0.5){ toast('Vehicle is already in good condition.'); return; } if(S.wallet<c){ toast(`Repair costs ${fmtR(c)} — you have ${fmtR(S.wallet)}.`); return; } S.wallet-=c; S.damage=0; physicsRig?.repair?.(); toast(`Fully repaired for ${fmtR(c)}. Roadworthy again.`); audio.cash(); saveGame(true); }
 function doRefuel(){ const {cost,litres}=refuelCostFull(); if(S.fuel>97){ toast('Tank is already full.'); return; } if(S.wallet<cost){ toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; } S.wallet-=cost; S.fuel=100; toast(`Filled ${litres.toFixed(1)}L for ${fmtR(cost)} @ R24.50/L`); audio.cash(); saveGame(true); }
 
@@ -320,12 +322,14 @@ function startShift(route){
     }
     scene.add(mesh);
     attachHailSign(mesh,route);
-    passengers.push({id:i,name:pickName(),destId,destName:PLACES[destId].name,pickupId,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,hailX,hailZ,fareKm:routeKmBetween(pickupId,destId),phrase:randomPhrase(),urgent:Math.random()<0.16});
+    const kind=commuterKind(i*37+Math.floor(Math.random()*500)), lug=luggageFor(kind);
+    passengers.push({id:i,name:pickName(),destId,destName:PLACES[destId].name,pickupId,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,hailX,hailZ,fareKm:routeKmBetween(pickupId,destId),phrase:randomPhrase(),urgent:Math.random()<0.16,kind,luggage:lug.kg,boardTime:lug.board});
     { const px2=passengers[passengers.length-1]; registerPedInspector(mesh,()=>px2.state==='waiting'?('Waiting → '+px2.destName):px2.state==='onboard'?'On board your taxi':'Delivered'); }
   }
   shift={route,passengers,origin,dest,stops,startedAt:elapsed};
   closeModal('routeModal'); paused=false; // opening the rank board paused the sim; starting the shift must resume it
   setGps(dest.id);
+  { const hk=worldData.ranks.find(r=>r.placeId===route.from)?.hawkers||[]; if(hk.length) speech('Rank: '+hk.map(h=>h.label).slice(0,2).join(' & ')+' — hawkers calling around the queue.'); }
   toast(`Shift started: ${route.name}. Collect ${n} passengers — rank queue and stops along the way board automatically when you stop; everyone hops off at their own stop.`);
   const ph=passengers[0]?.phrase; if(ph) speech(`${ph.text} (${passengers[0].name})`);
   updateObjective(); saveGame(true);
@@ -1251,6 +1255,11 @@ addEventListener('keydown',e=>{
       for(const ped of peds){ const d=Math.hypot(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); if(d<26){ ped.startle=1; ped.startleDir=Math.atan2(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); } }
       for(const rp of rankPeds){ const d=Math.hypot(rp.position.x-hornEvent.x,rp.position.z-hornEvent.z); if(d<16) rp.rotation.y=Math.atan2(rp.position.x-hornEvent.x,rp.position.z-hornEvent.z); } } }
   if(e.code==='KeyM'&&!e.repeat) toggleMap();
+  if(e.code==='KeyJ'&&tipWindow>elapsed&&S.wallet>=10){ S.wallet-=10; tipWindow=0; toast('Attendant washed the windscreen — R10. View restored.'); audio.beep(880,0.12,'sine',0.1); saveGame(true); }
+  if(e.code==='KeyK'&&tipWindow>elapsed&&S.wallet>=5){ S.wallet-=5; tipWindow=0;
+    const tips=['Tyres: OK','Oil: top up soon','Water: full']; toast('Attendant: '+tips[Math.floor(Math.random()*tips.length)]+' — R5.'); audio.click(); saveGame(true); }
+  if(e.code==='KeyG'&&tipWindow>elapsed&&S.wallet>=8){ const g=SHOP_GOODS[Math.floor(Math.random()*SHOP_GOODS.length)];
+    if(S.wallet>=g.price){ S.wallet-=g.price; tipWindow=0; toast(`Shop: ${g.label} bought for R${g.price}.`); audio.cash(); saveGame(true); } }
   if(e.code==='KeyT'&&tipWindow>elapsed&&S.wallet>=5){ S.wallet-=5; tipWindow=0; S.reputation=clamp((S.reputation||70)+1,0,100);
     toast('Attendant: "Kea leboga, driver!" — R5 tip, +1 reputation'); audio.cash();
     if(fuelAttendant){ fuelAttendant.userData.arms[0].rotation.x=-2.2; }
@@ -1507,7 +1516,7 @@ function updatePlayer(dt){
           skidMesh.instanceMatrix.needsUpdate=true; skidMesh.visible=true; } } }
     // fuel & damage wear
     if(engineOn&&(fwdIn||backIn)) S.fuel=clamp(S.fuel-dt*(0.10+Math.abs(vehicleState.speed)*0.004+ (surf==='gravel'?0.03:0)),0,100);
-    if(S.fuel<=0&&Math.abs(vehicleState.speed)<0.5&&fwdIn) toast('Out of fuel! Roll to a petrol station or open Garage (repair/refuel) — walking is thirsty work.',3000);
+    if(S.fuel<=0&&Math.abs(vehicleState.speed)<0.5&&fwdIn) toast('Out of fuel! Engine sputtering — coast to a petrol station or walk to one.',3000); audio.beep(120,0.5,'sawtooth',0.15);
     // collisions buildings/props
     collideWorld(dt);
     // audio engine
@@ -1661,7 +1670,10 @@ function startRefuelChannel(){
   if(refuelChannel) return;
   const px=playerVehicle?.position.x||0, pz=playerVehicle?.position.z||0;
   if(ignition){ toast('Turn the ignition OFF before refuelling — press I. Fuel vapour and sparks do not mix!'); audio.beep(220,0.2,'square',0.15); logDispatch('Refuel refused: ignition on','alert'); return; }
-  const {cost,litres}=refuelCostFull();
+  const grade=S.settings.fuelGrade||'diesel';
+  if(wrongFuel(grade,VEHICLES[S.vehicle].kind)&&Math.random()<0.7){ S.damage=clamp((S.damage||0)+8,0,100); physicsRig?.repair?.();
+    toast(`Wrong fuel! ${VEHICLES[S.vehicle].short} needs ${VEHICLES[S.vehicle].kind==='minibus'?'diesel':'petrol'} — engine damage +8%.`); audio.fine(); }
+  const {cost,litres,price}=refuelCostFull();
   if(S.fuel>97){ toast('Tank is already full.'); return; }
   if(S.wallet<cost){ pulseMoney(true); toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; }
   refuelChannel={t:0,dur:2.4,from:S.fuel,to:100,cost};
@@ -1693,7 +1705,7 @@ function updateRefuelChannel(dtSim){
     if(pr>=1&&!u.greeted){ u.greeted=true; audio.beep(660,0.08,'square',0.05); } }
   if(pr>=1){
     S.wallet-=ch.cost; refuelChannel=null; $('channelBar').classList.add('hidden');
-    toast(`Filled to full for ${fmtR(ch.cost)} @ R24.50/L — tip your attendant with T (R5)`);
+    toast(`Filled ${litres.toFixed(0)}L for ${fmtR(ch.cost)} @ R${price.toFixed(2)}/L — tip with T (R5), wash J, checks K`);
     tipWindow=elapsed+8; audio.cash(); saveGame(true);
     if(fuelAttendant){ const u=fuelAttendant.userData; u.returnT=0; }
   }
@@ -1709,6 +1721,26 @@ function updateFuelAttendant(dt){
   fuelAttendant.position.y=worldData.heightAt(fuelAttendant.position.x,fuelAttendant.position.z);
   for(const l of u.legs) l.rotation.x=Math.sin(elapsed*8)*0.3;
   for(const a of u.arms) a.rotation.x=0.1;
+}
+function updateRankLife(dt){
+  if(!built||!worldData) return;
+  const raining=_wxAmt('rain')>0.3;
+  const dark=loadshedding(clock,day,0)&&(clock<6||clock>18.2);
+  for(const rk of worldData.ranks){
+    for(const um of (rk.umbrellas||[])){ if(um.visible!==raining) um.visible=raining; }
+    for(const h of (rk.hawkers||[])){
+      // hawkers pack up their canopy in heavy rain; idle wave otherwise
+      if(h.stall){ const storm=raining&&_wxAmt('rain')>0.6; h.stall.visible=!storm; if(h.vendor) h.vendor.visible=!storm; }
+      if(h.arm&&h.vendor) h.arm.rotation.x=Math.sin(elapsed*1.7+h.x)*0.35;
+    }
+    if(rk.guard&&rk.guard.visible!==false) rk.guard.rotation.y=Math.sin(elapsed*0.4+rk.x)*0.25;
+  }
+  // Loadshedding: forecourt and street lighting dies, stations run dark.
+  if(dark&&worldData.lampMaterial){ worldData.lampMaterial.emissiveIntensity=0; worldData.lampMaterial.emissive.setHex(0x000000); }
+  for(const pt of worldData.petrols||[]){ if(pt.seller) pt.seller.rotation.y=Math.sin(elapsed*0.5+pt.x)*0.2;
+    if(pt.guard&&!dark) pt.guard.rotation.y=Math.sin(elapsed*0.3+pt.z)*0.25; }
+  if(dark&&!updateRankLife._warned){ updateRankLife._warned=true; toast('Loadshedding — lights out at the rank and pumps. Taxi: be careful.'); }
+  if(!dark) updateRankLife._warned=false;
 }
 function updateDust(dt){
   if(!dustPoints||!inVehicle||!playerVehicle) { if(dustPoints) dustPoints.visible=false; if(smokePoints) smokePoints.visible=false; return; }
@@ -2343,6 +2375,7 @@ function loop(now){
       if(dd<45&&Math.abs(vehicleState.speed)>3&&!p.missedStop){ p.missedStop=true; stats.missedStops=(stats.missedStops||0)+1; speech(`Haibo! ${p.destName} was my stop! (${p.name})`); logDispatch(`${p.name} missed their stop at ${p.destName}`,'alert'); } }
     if(p.state==='boarding'&&p.mesh){ const dp=doorWorldPos(); const dx=dp.x-p.mesh.position.x,dz=dp.z-p.mesh.position.z,d=Math.hypot(dx,dz);
       if(d>1.6&&elapsed-p.boardT0<0.9){ const step=Math.min(d,9*dtSim); p.mesh.position.x+=dx/d*step; p.mesh.position.z+=dz/d*step; p.mesh.rotation.y=Math.atan2(dx,dz); p.x=p.mesh.position.x; p.z=p.mesh.position.z; animatePerson(p.mesh,elapsed,1); }
+      else if(elapsed-p.boardT0 < 0.9+(p.boardTime||0)+0.6) { /* luggage loads slower */ }
       else finalizeBoarding(p); }
   }
   // Rank etiquette: full taxis leave first (bonus); leaving early draws the marshal's call
@@ -2360,7 +2393,7 @@ function loop(now){
   for(let i=leavingPax.length-1;i>=0;i--){ const lp=leavingPax[i]; lp.mesh.position.x+=Math.sin(lp.dir)*lp.speed*dtSim; lp.mesh.position.z+=Math.cos(lp.dir)*lp.speed*dtSim;
     lp.mesh.position.y=worldData?.heightAt?worldData.heightAt(lp.mesh.position.x,lp.mesh.position.z):0; lp.mesh.rotation.y=lp.dir; animatePerson(lp.mesh,elapsed,1);
     if(elapsed-lp.t0>2.2){ scene.remove(lp.mesh); leavingPax.splice(i,1); } }
-  updateRefuelChannel(dtSim); updateFuelAttendant(dtSim);
+  updateRefuelChannel(dtSim); updateFuelAttendant(dtSim); updateRankLife(dtSim);
   // parking sensors: probe behind the taxi while reversing (beep rate rises as the gap closes)
   if(inVehicle&&playerVehicle&&worldData?.colliders&&elapsed-parkAt>0.15){ parkAt=elapsed;
     const reversing=vehicleState.speed<-0.3||vehicleState.gear===-1;
@@ -2455,7 +2488,7 @@ function updateHoverTooltip(){
 // ---------- Wiring ----------
 function syncSettingsUI(){
   $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||50; $('trafficVal').textContent=S.settings.traffic||50; $('setFov').value=String(S.settings.fov||72); $('fovVal').textContent=S.settings.fov||72;
-  $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=['casual','standard','realistic'].includes(S.settings.handling)?S.settings.handling:'standard'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false; $('setRumble').checked=S.settings.rumble!==false; $('setRumbleStrength').value=String((S.settings.rumbleStrength||1)*6);
+  $('setMute').checked=!!S.settings.muted; $('setFuelGrade').value=S.settings.fuelGrade||'diesel'; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=['casual','standard','realistic'].includes(S.settings.handling)?S.settings.handling:'standard'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false; $('setRumble').checked=S.settings.rumble!==false; $('setRumbleStrength').value=String((S.settings.rumbleStrength||1)*6);
   $('radioSelect').value=S.settings.radio||'off';
 }
 async function startPlaying(continueGame=false){
@@ -2502,7 +2535,7 @@ function wireUI(){
     if(S.wallet<8000){ pulseMoney(true); toast(`Sound system costs R8,000 — you have ${fmtR(S.wallet)}.`); return; }
     S.wallet-=8000; S.soundSystem=true; audio.soundBoost=true; if(audio.master) audio.master.gain.value=0.85; audio.cash(); syncCustomiseUI(); saveGame(true); toast('Sound system installed — radio thumps through the rank.'); };
   $('btnSaveSettings').onclick=()=>{
-    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; S.settings.rumble=$('setRumble').checked; S.settings.rumbleStrength=$('setRumbleStrength').value/6; if(!preset().physics) dropPhysics(); else ensurePhysics();
+    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; S.settings.rumble=$('setRumble').checked; S.settings.rumbleStrength=$('setRumbleStrength').value/6; S.settings.fuelGrade=$('setFuelGrade').value; if(!preset().physics) dropPhysics(); else ensurePhysics();
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
     weather.mode=S.settings.weather; if(weather.mode!=='auto') weather.current=weather.mode;
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }

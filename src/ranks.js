@@ -57,3 +57,65 @@ export function repChange({ missedStops = 0, collisions = 0, fullLoad = false, o
   let d = 1 + (fullLoad ? 1 : 0) - missedStops * 2 - collisions * 2 - (onTime ? 0 : 1);
   return Math.max(-4, Math.min(4, d));
 }
+
+// --- Rank and forecourt life ---------------------------------------------------------------
+export const HAWKERS = [
+  { id: 'fruit', label: 'Fruit & veg', colors: [0xf97316, 0xdc2626, 0x84cc16], price: 8 },
+  { id: 'airtime', label: 'Airtime & data', colors: [0x1d4ed8, 0x2563eb, 0x0ea5e9], price: 10 },
+  { id: 'snacks', label: 'Vetkoek & snacks', colors: [0xf59e0b, 0x92400e, 0xfbbf24], price: 6 },
+  { id: 'drinks', label: 'Cold drinks', colors: [0xdc2626, 0x16a34a, 0xfacc15], price: 7 },
+  { id: 'charger', label: 'Phone charging', colors: [0x374151, 0x0ea5e9, 0x111827], price: 5 },
+  { id: 'shoes', label: 'Shoes & SIM cards', colors: [0x1f2937, 0x7c3aed, 0x111827], price: 15 },
+  { id: 'braai', label: 'Braai & grill', colors: [0xdc2626, 0xf97316, 0x78350f], price: 20 },
+  { id: 'barber', label: 'Container barber', colors: [0x38bdf8, 0xef4444, 0x1e3a8a], price: 25 },
+];
+export const LUGGAGE = [
+  { id: 'none', label: 'hand bag', kg: 0, board: 0 },
+  { id: 'school', label: 'school bag', kg: 4, board: 0.3 },
+  { id: 'work', label: 'laptop bag', kg: 3, board: 0.2 },
+  { id: 'trader', label: 'trading bags', kg: 16, board: 1.1 },
+  { id: 'groceries', label: 'groceries', kg: 9, board: 0.7 },
+  { id: 'elderly', label: 'small parcel', kg: 2, board: 0.5 },
+  { id: 'child', label: 'child & pram', kg: 11, board: 0.9 },
+];
+export const commuterKind = (seed) => {
+  const r = Math.abs(Math.floor(seed)) % 100;
+  if (r < 22) return 'school';
+  if (r < 48) return 'work';
+  if (r < 68) return 'trader';
+  if (r < 82) return 'groceries';
+  if (r < 92) return 'elderly';
+  return 'child';
+};
+export const luggageFor = (kind) => LUGGAGE.find(l => l.id === kind) || LUGGAGE[0];
+
+// Loadshedding: 4 blocks of 2.5h off per day on a rotating schedule by area id.
+export function loadshedding(hour, day = 1, area = 0) {
+  const h = ((hour % 24) + 24) % 24;
+  const slot = Math.floor(h / 2.5);
+  const stage = ((day - 1 + area) % 3); // 0 = no shedding today for this area
+  if (stage === 0) return false;
+  const offset = (area + day) % 4;
+  return ((slot + offset) % 3) < stage;
+}
+
+// Monthly regulated fuel price (rand/litre), announced on the radio on day 1.
+export function fuelPrice(day = 1) {
+  const month = Math.floor(((day - 1) % 360) / 30);
+  const cycle = [23.4, 24.5, 25.1, 24.2, 26.0, 25.4, 24.8, 25.9, 26.4, 25.2, 24.6, 25.7];
+  return cycle[month % cycle.length];
+}
+export const FUEL_GRADES = [
+  { id: '93', label: 'Unleaded 93', mul: 1.0 },
+  { id: '95', label: 'Unleaded 95', mul: 1.08 },
+  { id: 'diesel', label: 'Diesel', mul: 1.02 },
+];
+export function wrongFuel(grade, vehicleKind) {
+  const diesel = vehicleKind === 'minibus' || vehicleKind === 'bus' || vehicleKind === 'truck' || vehicleKind === 'bakkie';
+  return (diesel && grade !== 'diesel') || (!diesel && grade === 'diesel');
+}
+export const SHOP_GOODS = [
+  { id: 'drink', label: 'Cold drink', price: 8, stamina: 12 },
+  { id: 'snack', label: 'Vetkoek & coffee', price: 15, stamina: 24 },
+  { id: 'airtime', label: 'Airtime R20', price: 20, goodwill: 6 },
+];

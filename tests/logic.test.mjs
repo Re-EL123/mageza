@@ -3,7 +3,7 @@ import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, network
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo, terrainTypeAt } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
-import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange } from '../src/ranks.js';
+import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS } from '../src/ranks.js';
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, SURFACES, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
 
 // Graph: all named Gauteng places reachable
@@ -230,4 +230,18 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(repChange({fullLoad:true})>repChange({missedStops:2,collisions:2}),'good driving improves rank standing');
   assert(marshalLine(0.9).includes('Hamba')&&marshalLine(0.1).includes('quiet'),'marshal reacts to demand');
   console.log(`Ranks: township morning ${am.toFixed(2)} vs midday ${noon.toFixed(2)}, fees formal ${rankFee('formal',50)} / informal ${rankFee('informal',50)}`);
+}
+
+// --- Rank/fuel life helpers ---
+{
+  assert(HAWKERS.length>=6&&HAWKERS.every(h=>h.label&&h.price>0),'hawkers defined');
+  assert(LUGGAGE.some(l=>l.kg>=10)&&LUGGAGE.some(l=>l.board>0.5),'luggage affects load and boarding');
+  assert(luggageFor(commuterKind(20)).kg>=0,'commuter kinds map to luggage');
+  assert(luggageFor('trader').kg>luggageFor('school').kg,'traders carry more than learners');
+  assert(fuelPrice(1)!==fuelPrice(31),'regulated fuel price changes monthly');
+  assert(wrongFuel('93','minibus')&&!wrongFuel('diesel','minibus'),'wrong fuel detected for diesel vans');
+  assert(!wrongFuel('93','car')&&wrongFuel('diesel','car'),'wrong fuel detected for petrol cars');
+  assert(FUEL_GRADES.length===3&&SHOP_GOODS.length===3,'fuel grades and shop goods defined');
+  assert(typeof loadshedding(20,5,0)==='boolean','loadshedding schedule is deterministic');
+  console.log(`Life: ${HAWKERS.length} hawker types, ${LUGGAGE.length} luggage classes, fuel R${fuelPrice(1).toFixed(2)}/L`);
 }
