@@ -1,5 +1,5 @@
 import { seededRandom, dist, buildRoadLevels, makeChunkStreamer, roadLevelOf, chunkKeyAt } from './logic.js';
-import { buildVehicleMesh, mergeStaticMeshes } from './vehicles.js';
+import { buildVehicleMesh, mergeStaticMeshes, buildAircraftMesh } from './vehicles.js';
 import { OSM_CORRIDORS } from './osm_corridors.js';
 import { HAWKERS } from './ranks.js';
 import { provinceAt } from './regions.js';
@@ -152,6 +152,11 @@ export function buildGraph(){
     ['joburg','mbombela','highway','N4',true,'N4 East'],
     ['rustenburg','mahikeng','main','R503',false,'R503'],
     ['joburg','kimberley','highway','N12',true,'N12'],
+    // --- scenic mountain passes (high roads over the major ranges) ---
+    ['capeTown','khayelitsha','main','M3',false,'M3 Ou Kaapse Weg'],
+    ['polokwane','mbombela','main','R37',false,'R37 Magoebaskloof Pass'],
+    ['pietermaritzburg','bloemfontein','main','R74',false,'R74 Oliviershoek Pass'],
+    ['gqeberha','mthatha','main','R61',false,'R61 Wild Coast'],
     ['kimberley','bloemfontein','main','R64',false,'R64'],
     ['kimberley','upington','main','N8',false,'N8'],
     ['capeTown','khayelitsha','main','local',false,''],
@@ -262,6 +267,24 @@ export function nearestRoadInfo(world,x,z){
 // --- Topography: Highveld rolling terrain + Magaliesberg ridge north of Pretoria ---
 export const MINE_DUMPS=[[-300,-60,95,7.5],[-120,95,85,6],[85,-265,75,5.5],[-435,55,80,6.5],[-40,300,70,5]];
 export const KOPJES=[[-720,-760,125,10],[420,-990,115,9],[-180,660,135,8],[905,700,145,10],[-980,180,110,8]];
+// Major SA mountain ranges as elongated ridges: [x, z, radiusX, radiusZ, height, sharpness].
+// Anchored to real geography of the compressed map: Drakensberg between KZN and the Free State,
+// Table Mountain south of Cape Town, Cederberg to the north-west, the Southern Cape ranges,
+// Soutpansberg behind Musina, Pilanesberg by Rustenburg and Karoo escarpments inland.
+export const MOUNTAINS=[
+  [-50,1250,360,130,55,1.9],   // uKhahlamba-Drakensberg ampitheatre
+  [300,1080,220,110,42,1.8],   // northern Berg
+  [430,1390,190,100,32,1.7],   // southern Berg
+  [650,-720,200,110,34,1.6],   // Mpumalanga escarpment below Mbombela
+  [-3350,2850,170,110,48,2.0], // Table Mountain
+  [-3500,2100,160,130,30,1.4], // Cederberg
+  [-2500,2750,210,150,27,1.4], // Outeniqua
+  [-1550,2850,180,130,23,1.4], // Tsitsikamma
+  [-150,-1400,230,120,32,1.6], // Soutpansberg
+  [-950,-700,190,140,24,1.4],  // Pilanesberg
+  [-500,700,250,180,20,1.3],   // Free State sandstone (Golden Gate direction)
+  [-2100,900,230,160,21,1.3],  // Karoo escarpment
+];
 export const VLEIS=[[-520,-310,155],[185,-125,175],[625,305,165],[-240,520,140]];
 export function terrainTypeAt(x,z){
   for(const [mx,mz,mr] of MINE_DUMPS) if(Math.hypot(x-mx,z-mz)<mr*1.25) return 'mine-dump';
@@ -292,6 +315,11 @@ export function rawTerrainHeight(x,z){
   { const ct=smoothstep(1020,1760,x); h=h*(1-ct*0.92)+(0.5)*ct*0.92; } // coastal land stays ABOVE sea level (-0.6)
   // Bushveld beyond the Magaliesberg gentles out
   if(z<-950) h*=0.82;
+  // Major mountain ranges (Drakensberg, Table Mountain, Cederberg, Soutpansberg, ...).
+  for(const [mx,mz,rx,rz,mh,sh] of MOUNTAINS){
+    const dx=(x-mx)/rx, dz=(z-mz)/rz, d2=dx*dx+dz*dz;
+    if(d2<4) h+=mh*Math.exp(-Math.pow(d2,sh))*(0.86+0.14*Math.sin(x*0.011+z*0.013));
+  }
   // Drakensberg wall along the N3 descent into KZN (segment 250,850 -> 560,1260)
   { const vx=310,vz=410,L2=vx*vx+vz*vz,T=Math.max(0,Math.min(1,((x-250)*vx+(z-850)*vz)/L2)); const dx=x-(250+vx*T),dz=z-(850+vz*T); const dd=Math.hypot(dx,dz)/185; h+=Math.exp(-dd*dd)*11*(0.8+0.2*Math.sin(x*0.01)); }
   return h;
@@ -1365,7 +1393,7 @@ export function buildWorld(THREE, scene){
     g.rotation.y=yaw;
     const cs=Math.cos(yaw), sn=Math.sin(yaw);
     const toW=(lx,lz)=>({x:rank.x+lx*cs+lz*sn, z:rank.z-lx*sn+lz*cs});
-    const gY=(lx,lz)=>heightAt(rank.x+lx,rank.z+lz)-rgy;
+    const gY=(lx,lz)=>heightAt(rank.x+lx*cs+lz*sn,rank.z-lx*sn+lz*cs)-rgy;
     const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
     const cyl=(r,h,s=8)=>new THREE.CylinderGeometry(r,r,h,s);
     const put=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
@@ -1917,7 +1945,9 @@ export function buildWorld(THREE, scene){
     const key=body+'|'+sub+'|'+bg+'|'+fg;
     let m=mallTextMats.get(key);
     if(!m){ const tex=canvasTexture(512,128,(c,cw,ch)=>{ c.fillStyle=bg; c.fillRect(0,0,cw,ch);
-      c.fillStyle=fg; c.textAlign='center'; c.font='900 64px Arial'; c.fillText(body,cw/2,sub?74:88);
+      c.fillStyle=fg; c.textAlign='center'; let fs=64; c.font='900 '+fs+'px Arial';
+      while(c.measureText(body).width>cw-40&&fs>18){ fs-=2; c.font='900 '+fs+'px Arial'; }
+      c.fillText(body,cw/2,sub?74:88);
       if(sub){ c.font='700 26px Arial'; c.fillStyle='#facc15'; c.fillText(sub,cw/2,110); } });
       m=new THREE.MeshBasicMaterial({map:tex}); mallTextMats.set(key,m); }
     return new THREE.Mesh(new THREE.PlaneGeometry(w,h),m);
@@ -1929,7 +1959,7 @@ export function buildWorld(THREE, scene){
     g.rotation.y=yaw;
     const cs=Math.cos(yaw), sn=Math.sin(yaw);
     const toW=(lx,lz)=>({x:s.x+lx*cs+lz*sn,z:s.z-lx*sn+lz*cs});
-    const gY=(lx,lz)=>heightAt(s.x+lx,s.z+lz)-gy;
+    const gY=(lx,lz)=>heightAt(s.x+lx*cs+lz*sn,s.z-lx*sn+lz*cs)-gy;
     const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
     const put=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
     const coll=(lx,lz,w,d)=>{ const c=toW(lx,lz); addColliders(c.x,c.z,w,d,yaw); };
@@ -2047,6 +2077,199 @@ export function buildWorld(THREE, scene){
     mallAvoid.push({x:s.x,z:s.z,r:36});
     worldBits.pois.push({kind:'Shopping mall',name:md.name,x:s.x,z:s.z,w:56,h:15,d:64,yaw,note:'Glazed frontage, anchor stores, parking garage, landscaped plaza and a full parking lot.'});
   }
+  // --- Airports, hospitals and churches ---
+  // Big facilities share one avoid list so nothing builds into anything else.
+  const bigSpot=(p,dx,dz,hx,hz,seed)=>{
+    const s=findSpotRect(p.x+dx,p.z+dz,hx,hz,{prefer:74,roadGap:26,seed,rings:30,avoid:mallAvoid});
+    mallAvoid.push({x:s.x,z:s.z,r:Math.max(hx,hz)+10});
+    return {x:s.x,z:s.z,gy:heightAt(s.x,s.z)};
+  };
+  const rwyTex=canvasTexture(1024,128,(g,w,h)=>{
+    g.fillStyle='#2b2e31'; g.fillRect(0,0,w,h);
+    g.fillStyle='#e5e7eb'; g.fillRect(0,6,w,4); g.fillRect(0,h-10,w,4);
+    for(let x=20;x<w-20;x+=28) g.fillRect(x,h/2-2,16,4);
+    for(let k=0;k<8;k++){ g.fillRect(12+k*10,20,6,h-40); g.fillRect(w-18-k*10,20,6,h-40); }
+    g.fillStyle='#f8fafc'; g.font='900 44px Arial'; g.textAlign='center';
+    g.save(); g.translate(64,h/2); g.rotate(Math.PI/2); g.fillText('01',0,0); g.restore();
+    g.save(); g.translate(w-64,h/2); g.rotate(-Math.PI/2); g.fillText('19',0,0); g.restore();
+  });
+  function buildAirport(name,code,s,gy,seed){
+    const M=mallMat, g=new THREE.Group(); g.position.set(s.x,gy,s.z); scene.add(g);
+    const inf=nearestRoadInfo(world,s.x,s.z), yaw=Math.atan2(inf.px-s.x,inf.pz-s.z)||0; g.rotation.y=yaw;
+    const cs=Math.cos(yaw), sn=Math.sin(yaw);
+    const toW=(lx,lz)=>({x:s.x+lx*cs+lz*sn,z:s.z-lx*sn+lz*cs});
+    const gY=(lx,lz)=>heightAt(s.x+lx*cs+lz*sn,s.z-lx*sn+lz*cs)-gy;
+    const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+    const put=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
+    const coll=(lx,lz,w,d)=>{ const c=toW(lx,lz); addColliders(c.x,c.z,w,d,yaw); };
+    const rr=seededRandom(seed*41+5);
+    // apron, taxiway and runway (each follows the ground)
+    { const geo=new THREE.PlaneGeometry(34,16,8,4); geo.rotateX(-Math.PI/2); const pa=geo.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i))+0.04); geo.computeVertexNormals();
+      const ap=new THREE.Mesh(geo,M.concrete); ap.position.z=1; ap.receiveShadow=true; g.add(ap); }
+    { const geo=new THREE.PlaneGeometry(110,3,22,1); geo.rotateX(-Math.PI/2); const pa=geo.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i)-10)+0.05); geo.computeVertexNormals();
+      const tw=new THREE.Mesh(geo,M.asphalt); tw.position.z=-10; tw.receiveShadow=true; g.add(tw);
+      for(let x=-52;x<=52;x+=6) put(bx(2.0,0.02,0.12),M.yellow,x,gY(x,-10)+0.07,-10); }
+    { const geo=new THREE.PlaneGeometry(112,8,24,2); geo.rotateX(-Math.PI/2); const pa=geo.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i)-20)+0.06); geo.computeVertexNormals();
+      const rw=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:rwyTex,roughness:0.95})); rw.position.z=-20; rw.receiveShadow=true; g.add(rw); }
+    // runway edge lights and PAPI
+    for(let x=-54;x<=54;x+=6){ for(const sd of [-1,1]) put(bx(0.18,0.12,0.18),M.light,x,gY(x,-20)+0.12,-20+sd*4.1); }
+    for(let i=0;i<4;i++) put(bx(0.5,0.35,0.5),i<2?M.light:M.red,-54+i*2,gY(-54+i*2,-24)+0.2,-24);
+    // terminal with glass front, canopy and name
+    put(bx(18,6,10),M.white,0,3,9); coll(0,9,18,10);
+    put(bx(18.4,0.5,10.4),M.concrete,0,6.2,9);
+    put(bx(16,2.6,0.2),M.glass,0,2.2,14.05);
+    put(bx(17,0.5,3.2),M.dark,0,4.6,15.4);
+    for(const x of [-7,7]) put(bx(0.25,4.4,0.25),M.metal,x,2.2,15.8);
+    { const tp=mallTextPanel(name,code+' • ARRIVALS • DEPARTURES',20,1.6,'#0f172a','#f8fafc'); tp.position.set(0,6.8,14.1); g.add(tp); }
+    // control tower
+    put(new THREE.CylinderGeometry(1.1,1.4,12,10),M.white,20,6,7); coll(20,7,3,3);
+    put(new THREE.CylinderGeometry(2.2,1.8,2.2,10),M.glassLight,20,13.1,7);
+    put(new THREE.CylinderGeometry(2.4,2.4,0.3,10),M.dark,20,14.3,7);
+    put(new THREE.CylinderGeometry(0.05,0.05,4,5),M.metal,20,16.2,7);
+    // hangars with arched roofs
+    for(const hx of [-25,-36]){ put(bx(10,4,8),M.white,hx,2,9); coll(hx,9,10,8);
+      const arch=new THREE.Mesh(new THREE.CylinderGeometry(4.2,4.2,10,14,1,false,0,Math.PI),M.metal); arch.rotation.z=Math.PI/2; arch.position.set(hx,4,9); g.add(arch);
+      put(bx(6,3.4,0.2),M.dark,hx,1.7,13.05); }
+    // fuel tanks, windsock, fence
+    for(const tx of [10,13]) put(new THREE.CylinderGeometry(1.3,1.3,3,12),M.white,tx,1.5,-2);
+    { const wx=-8, wz=-8; put(new THREE.CylinderGeometry(0.05,0.05,5,5),M.metal,wx,2.5,wz);
+      const sock=new THREE.Mesh(new THREE.ConeGeometry(0.5,1.6,8),M.yellow); sock.rotation.z=Math.PI/2; sock.position.set(wx+1,4.6,wz); g.add(sock); }
+    for(let x=-56;x<=56;x+=8){ for(const z of [-26,18]) put(new THREE.CylinderGeometry(0.06,0.06,1.8,5),M.metal,x,0.9,z); }
+    // parked aircraft on the apron
+    for(let i=0;i<2;i++){ const ac=buildAircraftMesh(THREE,'prop'); mergeStaticMeshes(THREE,ac); const lx=-8+i*13, lz=-1;
+      ac.position.set(lx,gY(lx,lz)+0.05,lz); ac.rotation.y=i?0.4:-0.3; g.add(ac); coll(lx,lz,8,8); }
+    // pylon at the road
+    { const px=26, pz=22, py=gY(px,pz);
+      put(bx(1.0,4.5,0.9),M.dark,px,py+2.25,pz); put(bx(3.6,1.8,0.5),M.blue,px,py+5.4,pz);
+      const tp=mallTextPanel(name,code,3.6,1.8,'#1d4ed8','#ffffff'); tp.position.set(px,py+5.4,pz+0.27); g.add(tp);
+      const c=toW(px,pz); addCircleCollider(c.x,c.z,0.8); }
+    const keep=new Set(); g.traverse(o=>{ if(o.isMesh&&(Array.isArray(o.material)||o.material.transparent)) keep.add(o); });
+    mergeStaticMeshes(THREE,g,keep);
+    return {name,code,x:s.x,z:s.z,y:gy,yaw,kind:'Airport'};
+  }
+
+  function buildHospital(name,s,gy,seed){
+    const M=mallMat, g=new THREE.Group(); g.position.set(s.x,gy,s.z); scene.add(g);
+    const inf=nearestRoadInfo(world,s.x,s.z), yaw=Math.atan2(inf.px-s.x,inf.pz-s.z)||0; g.rotation.y=yaw;
+    const cs=Math.cos(yaw), sn=Math.sin(yaw);
+    const toW=(lx,lz)=>({x:s.x+lx*cs+lz*sn,z:s.z-lx*sn+lz*cs});
+    const gY=(lx,lz)=>heightAt(s.x+lx*cs+lz*sn,s.z-lx*sn+lz*cs)-gy;
+    const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+    const put=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
+    const coll=(lx,lz,w,d)=>{ const c=toW(lx,lz); addColliders(c.x,c.z,w,d,yaw); };
+    // campus slab
+    { const geo=new THREE.PlaneGeometry(46,36,8,6); geo.rotateX(-Math.PI/2); const pa=geo.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i))+0.03); geo.computeVertexNormals();
+      const slab=new THREE.Mesh(geo,M.concrete); slab.receiveShadow=true; g.add(slab); }
+    // main ward blocks with window bands
+    const block=(lx,lz,w,d,h,mat)=>{ const py=gY(lx,lz); put(bx(w,h,d),mat,lx,py+h/2,lz); coll(lx,lz,w,d);
+      for(let y2=1.6;y2<h-1;y2+=2.2){ put(bx(w+0.1,0.7,d+0.1),M.glassLight,lx,py+y2,lz); }
+      put(bx(w+0.4,0.4,d+0.4),M.dark,lx,py+h+0.2,lz); };
+    block(0,-7,20,11,12,M.white);
+    block(-15,4,11,9,9,M.white);
+    block(12,-10,10,8,7,M.white);
+    // emergency wing with red canopy
+    { const lx=11, lz=6, py=gY(lx,lz);
+      put(bx(16,5,6),M.white,lx,py+2.5,lz); coll(lx,lz,16,6);
+      put(bx(16.4,0.5,4.0),M.red,lx,py+5.1,lz+3.2);
+      const ep=mallTextPanel('EMERGENCY','24 HOURS',12,1.2,'#b91c1c','#ffffff'); ep.position.set(lx,py+4.5,lz+3.1); g.add(ep);
+      put(bx(8,0.15,4),M.concrete,lx,py+0.1,lz+5.2); }
+    // ambulance bay with two ambulances
+    for(let i=0;i<2;i++){ const lx=8+i*5, lz=11, py=gY(lx,lz);
+      put(bx(4.6,1.8,2.0),M.white,lx,py+1.0,lz);
+      put(bx(1.8,1.0,2.0),M.white,lx-1.4,py+1.0,lz);
+      put(bx(4.6,0.35,2.02),M.red,lx,py+1.35,lz);
+      put(bx(0.8,0.3,1.4),M.red,lx-0.4,py+2.05,lz);
+      for(const wx of [-1.5,1.5]) for(const sd of [-1,1]) put(new THREE.CylinderGeometry(0.34,0.34,0.2,12),M.black,lx+wx,py+0.34,lz+sd*1.0); }
+    // helipad
+    { const lx=17, lz=-16, py=gY(lx,lz);
+      put(new THREE.CircleGeometry(7,24),M.dark,lx,py+0.05,lz).rotation.x=-Math.PI/2;
+      put(bx(1.0,0.06,4.2),M.white,lx-1.4,py+0.08,lz); put(bx(1.0,0.06,4.2),M.white,lx+1.4,py+0.08,lz); put(bx(2.8,0.06,1.0),M.white,lx,py+0.08,lz); }
+    // parking rows
+    for(let x=-18;x<=18;x+=3) put(bx(0.08,0.02,10),M.line,x,gY(x,15)+0.06,15);
+    // pylon with a red H
+    { const lx=-20, lz=14, py=gY(lx,lz);
+      put(bx(0.9,5.0,0.8),M.dark,lx,py+2.5,lz);
+      put(bx(3.6,2.4,0.5),M.white,lx,py+6.2,lz);
+      put(bx(0.5,1.7,0.05),M.red,lx-0.8,py+6.2,lz+0.27); put(bx(0.5,1.7,0.05),M.red,lx+0.8,py+6.2,lz+0.27); put(bx(1.3,0.5,0.05),M.red,lx,py+6.2,lz+0.27);
+      const tp=mallTextPanel(name,'HOSPITAL',10,1.2,'#111827','#f8fafc'); tp.position.set(lx,py+8.0,lz+0.27); g.add(tp);
+      const c=toW(lx,lz); addCircleCollider(c.x,c.z,0.7); }
+    const keep=new Set(); g.traverse(o=>{ if(o.isMesh&&(Array.isArray(o.material)||o.material.transparent)) keep.add(o); });
+    mergeStaticMeshes(THREE,g,keep);
+    return {name,x:s.x,z:s.z,y:gy,yaw,kind:'Hospital'};
+  }
+
+  function buildChurch(name,s,gy,style,seed){
+    const M=mallMat, g=new THREE.Group(); g.position.set(s.x,gy,s.z); scene.add(g);
+    const inf=nearestRoadInfo(world,s.x,s.z), yaw=Math.atan2(inf.px-s.x,inf.pz-s.z)||0; g.rotation.y=yaw;
+    const cs=Math.cos(yaw), sn=Math.sin(yaw);
+    const toW=(lx,lz)=>({x:s.x+lx*cs+lz*sn,z:s.z-lx*sn+lz*cs});
+    const gY=(lx,lz)=>heightAt(s.x+lx*cs+lz*sn,s.z-lx*sn+lz*cs)-gy;
+    const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+    const put=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
+    const coll=(lx,lz,w,d)=>{ const c=toW(lx,lz); addColliders(c.x,c.z,w,d,yaw); };
+    const cross=(lx,ly,lz,sc=1)=>{ put(bx(0.18*sc,2.0*sc,0.18*sc),M.white,lx,ly,lz); put(bx(1.1*sc,0.18*sc,0.18*sc),M.white,lx,ly+0.35*sc,lz); };
+    { const geo=new THREE.PlaneGeometry(30,26,6,6); geo.rotateX(-Math.PI/2); const pa=geo.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i))+0.03); geo.computeVertexNormals();
+      const slab=new THREE.Mesh(geo,M.concrete); slab.receiveShadow=true; g.add(slab); }
+    if(style==='cathedral'){
+      // nave, pitched roof, tower, spire, arched windows, buttresses
+      put(bx(10,8,20),M.white,0,4,-2); coll(0,-2,10,20);
+      // proper gable roof over the nave
+      for(const sd of [-1,1]){ const r=put(bx(6.1,0.3,20.6),M.dark,sd*2.55,9.35,-2); r.rotation.z=-sd*0.52; }
+      put(bx(0.5,0.4,20.6),M.white,0,10.9,-2);
+      for(const sd of [-1,1]) for(let z=-10;z<=6;z+=4) put(bx(0.9,2.6,1.0),M.white,sd*5.3,1.3,z);
+      for(const sd of [-1,1]) for(const z of [-8,-3,2]){ put(bx(0.1,3.0,1.2),M.glassLight,sd*5.05,4.5,z);
+        put(new THREE.CircleGeometry(0.6,10),M.glassLight,sd*5.06,6.2,z).rotation.y=sd*Math.PI/2; }
+      put(bx(5,14,5),M.white,0,7,9); coll(0,9,5,5);
+      put(new THREE.ConeGeometry(3.4,7,4),M.dark,0,17.5,9);
+      cross(0,21.6,9,1.2);
+      // tower front: arched doorway, rose window and side lancets
+      put(bx(2.2,3.2,0.12),M.dark,0,1.6,11.55); put(new THREE.CircleGeometry(1.1,14),M.dark,0,3.2,11.56);
+      put(new THREE.CircleGeometry(1.05,16),M.glassLight,0,8.0,11.56); put(new THREE.TorusGeometry(1.1,0.08,6,18),M.white,0,8.0,11.6);
+      for(const sd of [-1,1]) put(bx(0.12,2.4,0.9),M.glassLight,sd*2.53,5.6,9);
+      cross(0,11.4,11.62,0.7);
+      put(bx(8,0.3,4),M.pale,0,0.15,13); put(bx(7,0.3,3),M.pale,0,0.45,12); put(bx(6,0.3,2),M.pale,0,0.75,11);
+      put(new THREE.CircleGeometry(1.6,16),M.glassLight,0,10.3,11.55);
+    } else if(style==='mega'){
+      // big auditorium with a curved roof, glazed entrance, tall cross
+      put(bx(26,10,14),M.white,0,5,-4); coll(0,-4,26,14);
+      { const roof=new THREE.Mesh(new THREE.CylinderGeometry(7.2,7.2,26,16,1,false,0,Math.PI),M.metal); roof.rotation.z=Math.PI/2; roof.position.set(0,10,-4); g.add(roof); }
+      put(bx(18,4.5,0.3),M.glass,0,2.8,3.1);
+      put(bx(20,0.6,4),M.dark,0,5.6,4.4);
+      for(const x of [-8,-4,0,4,8]) put(bx(0.2,5.2,0.2),M.metal,x,2.6,5.6);
+      cross(0,14.5,2.4,1.6);
+      for(let x=-20;x<=20;x+=3) put(bx(0.08,0.02,8),M.line,x,gY(x,12)+0.05,12);
+    } else {
+      // shrine / open-air church: white hall, colonnade, plaza and a big cross
+      put(bx(22,7,10),M.white,0,3.5,-6); coll(0,-6,22,10);
+      put(bx(23,0.5,11),M.dark,0,7.2,-6);
+      for(let x=-10;x<=10;x+=5) put(bx(0.6,5,0.6),M.white,x,2.5,1);
+      put(bx(23,0.6,4),M.white,0,5.2,2);
+      put(bx(9,1.0,9),M.pale,0,0.5,10);
+      cross(0,9,10,2.4);
+    }
+    const sp=mallTextPanel(name,style==='mega'?'CHURCH':'CATHEDRAL',8,1.2,'#111827','#facc15'); sp.position.set(0,style==='mega'?7.2:5.4,style==='cathedral'?11.7:style==='mega'?3.4:2.3); g.add(sp);
+    const keep=new Set(); g.traverse(o=>{ if(o.isMesh&&(Array.isArray(o.material)||o.material.transparent)) keep.add(o); });
+    mergeStaticMeshes(THREE,g,keep);
+    return {name,x:s.x,z:s.z,y:gy,yaw,kind:'Church'};
+  }
+
+  const airportDefs=[['joburg','OR Tambo International Airport','JNB',95,-45],['durban','King Shaka International Airport','DUR',65,-55],['capeTown','Cape Town International Airport','CPT',85,35],['bloemfontein','Bram Fischer International Airport','BFN',55,55],['gqeberha','Chief Dawid Stuurman International Airport','PLZ',-75,45],['polokwane','Polokwane International Airport','PTG',65,-35]];
+  const facilityBits=[];
+  for(let i=0;i<airportDefs.length;i++){ const [pid,name,code,dx,dz]=airportDefs[i]; const p=PLACES[pid]; if(!p) continue;
+    const s=bigSpot(p,dx,dz,58,30,i*2.3); facilityBits.push(buildAirport(name,code,s,s.gy,i)); }
+  const hospitalDefs=[['joburg','Charlotte Maxeke Johannesburg Academic Hospital',30,20],['soweto','Chris Hani Baragwanath Hospital',40,-20],['pretoria','Steve Biko Academic Hospital',20,30],['durban','Inkosi Albert Luthuli Central Hospital',-30,20],['capeTown','Groote Schuur Hospital',40,-20],['bloemfontein','Universitas Academic Hospital',30,20],['gqeberha','Livingstone Hospital',20,-20],['polokwane','Polokwane Provincial Hospital',20,20],['kimberley','Kimberley Hospital',30,-10],['mbombela','Rob Ferreira Hospital',20,-20]];
+  for(let i=0;i<hospitalDefs.length;i++){ const [pid,name,dx,dz]=hospitalDefs[i]; const p=PLACES[pid]; if(!p) continue;
+    const s=bigSpot(p,dx,dz,23,18,100+i*1.7); facilityBits.push(buildHospital(name,s,s.gy,i)); }
+  const churchDefs=[['soweto','Regina Mundi Cathedral','cathedral'],['capeTown',"St George's Cathedral",'cathedral'],['randburg','Rhema Bible Church','mega'],['polokwane','ZCC Moria Church','shrine'],['durban','Shembe Ekuphakameni','shrine']];
+  for(let i=0;i<churchDefs.length;i++){ const [pid,name,style]=churchDefs[i]; const p=PLACES[pid]; if(!p) continue;
+    const s=bigSpot(p,60+i*7,-45,16,14,200+i*2.1); facilityBits.push(buildChurch(name,s,s.gy,style,i)); }
+  worldBits.pois.push(...facilityBits.map(f=>({kind:f.kind,name:f.name,x:f.x,z:f.z,w:f.kind==='Airport'?116:46,h:f.kind==='Airport'?18:14,d:f.kind==='Airport'?60:36,yaw:f.yaw,note:f.kind==='Airport'?'Runway, taxiway, apron, terminal, control tower and hangars.':f.kind==='Hospital'?'Wards, emergency department, ambulance bay and helipad.':'Place of worship.'})));
+
   // Parks: lawns, paths, trees, benches, playground, lamps (ponds at two)
   const parkDefs=[{name:'Riverside Park',near:'sandton'},{name:'Gold Reef Park',near:'joburg'},{name:'Jacques Park',near:'pretoria'},{name:'Willow Park',near:'alberton'},{name:'Kruger Park (mini)',near:'randburg',pond:true},{name:'Emfuleni Park',near:'kempton',pond:true}];
   { const trunkGeoP=new THREE.CylinderGeometry(0.18,0.3,2.8,6), canGeoP=new THREE.SphereGeometry(1.9,8,6), canGeoP2=new THREE.SphereGeometry(1.35,8,6);
