@@ -1,5 +1,5 @@
 import { seededRandom, dist, buildRoadLevels, makeChunkStreamer, roadLevelOf, chunkKeyAt } from './logic.js';
-import { buildVehicleMesh } from './vehicles.js';
+import { buildVehicleMesh, mergeStaticMeshes } from './vehicles.js';
 import { OSM_CORRIDORS } from './osm_corridors.js';
 import { HAWKERS } from './ranks.js';
 import { provinceAt } from './regions.js';
@@ -1467,49 +1467,222 @@ export function buildWorld(THREE, scene){
     const ss=signPlane(sec.name.toUpperCase(), sec.kind==='informal'?'INFORMAL EXT • GRAVEL TRACKS':sec.kind==='rdp'?'RDP EXTENSION • TAXI ROUTE':'OLD SECTION • TAXI ROUTE',18,4.2,'#7c2d12','#ffffff');
     ss.position.set(spot.x,sgy+5,spot.z); ss.rotation.y=Math.atan2(sec.x-spot.x,sec.z-spot.z); scene.add(ss); worldBits.signs.push(ss);
     addSignPosts(spot.x,spot.z,ss.rotation.y,18,5); }
-  const petrolDefs=[['joburg',-40],['germiston',30],['soweto',20],['pretoria',-30],['tembisa',10],['sandton',15],['katlehong',-15],
-    ['capeTown',20],['gqeberha',-20],['eastLondon',15],['mthatha',-10],['bloemfontein',25],['kimberley',-25],['polokwane',20],['mbombela',-15],['rustenburg',15],['mahikeng',-20],['upington',10],['khayelitsha',-15],['musina',20]];
-  // Real SA fuel majors, each with its own forecourt colours (names used descriptively).
+  // --- Fuel stations: full-service SA forecourts ---
+  // Structure follows a real SA forecourt: a canopy with a branded fascia over raised
+  // pump islands, a tall price pylon facing the road, a glass-fronted shop, air/water,
+  // toilets, bins, bollards, a car wash and hawkers where they belong, and a worn slab
+  // with oil stains. Brands are named descriptively and use their real colour identities.
+  worldBits.petrols=[];
   const FUEL_BRANDS=[
-    {name:'ENGEN',color:0xe30613,accent:0xffffff},
-    {name:'SHELL',color:0xfacc15,accent:0xd71920},
-    {name:'BP',color:0x0a7d38,accent:0xfacc15},
-    {name:'TOTAL',color:0xe30613,accent:0x1d4ed8},
-    {name:'SASOL',color:0x0b4ea2,accent:0xfacc15},
-    {name:'CALTEX',color:0xd71920,accent:0x1d4ed8}];
-  let petrolSeed=0;
-  for(const [pid,off] of petrolDefs){ const p=PLACES[pid];
-    const brand=FUEL_BRANDS[petrolSeed%FUEL_BRANDS.length];
-    // Forecourt is a 24x18 footprint: find clear ground beside the road (never on it), away from the rank
-    const pf=findSpotRect(p.x,p.z,12,9,{prefer:52,roadGap:17,seed:petrolSeed++*1.3,avoid:rankAvoid});
-    const x=pf.x,z=pf.z,gy=heightAt(x,z);
-    const can=new THREE.Mesh(new THREE.BoxGeometry(20,0.6,12),new THREE.MeshStandardMaterial({color:brand.color,roughness:0.6})); can.position.set(x,gy+5,z); can.castShadow=true; scene.add(can);
-    const ps=signPlane(brand.name,'PETROL • DIESEL • LPG • 24H',18,4,'#'+brand.color.toString(16).padStart(6,'0')); ps.position.set(x,gy+6.8,z-6.2); scene.add(ps);
-    for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:brand.color,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.2,0.9); }
-    for(const [dx,dz] of [[-9,-5],[9,-5],[-9,5],[9,5]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,6),steelMat); pole.position.set(x+dx,gy+2.5,z+dz); scene.add(pole); addCircleCollider(x+dx,z+dz,0.45); }
-    // Air & water station and a small shop block make the forecourt a place, not just a pump.
-    const air=new THREE.Mesh(new THREE.BoxGeometry(0.8,1.3,0.6),new THREE.MeshStandardMaterial({color:0x374151,metalness:0.4,roughness:0.5})); air.position.set(x-8,gy+0.65,z+4); scene.add(air);
-    const shop=new THREE.Mesh(new THREE.BoxGeometry(8,3.4,6),new THREE.MeshStandardMaterial({color:0xe5e7eb,roughness:0.8})); shop.position.set(x,gy+1.7,z-9); shop.castShadow=true; scene.add(shop); addColliders(x,z-9,8,6);
-    const shopSign=signPlane(brand.name+' SHOP','COLD DRINKS • AIRTIME • SNACKS',8,2,'#'+brand.color.toString(16).padStart(6,'0')); shopSign.position.set(x,gy+4.2,z-5.9); scene.add(shopSign);
-    // Full-service attendant (SA norm): hi-vis vest, uniform, waiting by the pump island.
+    {name:'ENGEN',primary:0xe30613,accent:0xffffff},
+    {name:'SHELL',primary:0xf5c518,accent:0xd71920},
+    {name:'BP',primary:0x0a7d38,accent:0xf5c518},
+    {name:'TOTAL',primary:0xe30613,accent:0x1d4ed8},
+    {name:'SASOL',primary:0x0b4ea2,accent:0xf5c518},
+    {name:'CALTEX',primary:0xd71920,accent:0x1d4ed8}];
+  // The same components at different scales: township stop, city forecourt, mall site,
+  // highway service centre, truck stop and rural farm stop.
+  const FUEL_TYPES={
+    township_small:{canopy:[14,9],clearance:4.8,islands:2,per:1,shop:[9,5,3.2],pylon:6,wash:true,bars:true,hawker:true,toilets:false},
+    urban_standard:{canopy:[22,12],clearance:5.0,islands:3,per:2,shop:[14,7,3.5],pylon:8,wash:false,bars:false,hawker:false,toilets:true},
+    mall_forecourt:{canopy:[20,12],clearance:5.0,islands:3,per:2,shop:[14,8,3.6],pylon:8,wash:true,bars:false,hawker:false,toilets:false},
+    highway_service_centre:{canopy:[40,16],clearance:5.4,islands:4,per:3,shop:[20,10,4.0],pylon:14,wash:false,bars:false,hawker:false,toilets:true},
+    truck_stop:{canopy:[30,18],clearance:5.8,islands:3,per:3,shop:[12,8,3.6],pylon:16,wash:false,bars:false,hawker:false,toilets:true},
+    rural_farm_stop:{canopy:[9,7],clearance:4.6,islands:1,per:2,shop:[9,6,3.2],pylon:5,wash:false,bars:true,hawker:false,toilets:false}};
+  const FUEL_TYPE_OVERRIDE={musina:'highway_service_centre',upington:'rural_farm_stop',mthatha:'urban_standard'};
+  const fuelTypeFor=p=>FUEL_TYPE_OVERRIDE[p.id]||(p.district==='township'?'township_small':p.district==='suburban'?'mall_forecourt':p.district==='industrial'?'truck_stop':'urban_standard');
+  const fuelLayout=T=>{ const cw=T.canopy[0],cd=T.canopy[1],shopW=T.shop[0],shopD=T.shop[1];
+    const zFront=cd/2+7, shopZ=-cd/2-2-shopD/2, zBack=shopZ-shopD/2-2;
+    return {cw,cd,shopW,shopD,zFront,shopZ,zBack,padW:Math.max(cw,shopW)+8,padD:zFront-zBack}; };
+  const fuelMatCache=new Map();
+  const fuelMat=(col,extra)=>{ const key=col+'|'+JSON.stringify(extra||{}); let m=fuelMatCache.get(key);
+    if(!m){ m=new THREE.MeshStandardMaterial({color:col,...(extra||{})}); fuelMatCache.set(key,m); } return m; };
+  const fuelGlass=new THREE.MeshStandardMaterial({color:0x8cafbe,roughness:0.05,metalness:0.1,transparent:true,opacity:0.35});
+  const fuelStain=new THREE.MeshBasicMaterial({color:0x0f0f0f,transparent:true,opacity:0.32,depthWrite:false});
+  const fuelPriceTex=new Map();
+  const priceTex=b=>{ if(fuelPriceTex.has(b.name)) return fuelPriceTex.get(b.name);
+    const base=22.4+([...b.name].reduce((a,c)=>a+c.charCodeAt(0),0)%9)/10;
+    const t=canvasTexture(256,384,(g,w,h)=>{
+      g.fillStyle='#'+b.primary.toString(16).padStart(6,'0'); g.fillRect(0,0,w,h);
+      g.fillStyle='#fff'; g.textAlign='center'; g.font='900 54px Arial'; g.fillText(b.name,w/2,66);
+      g.fillStyle='#111827'; g.fillRect(12,84,w-24,h-116);
+      [['ULP 93',base],['ULP 95',base+0.14],['DIESEL 50',base-0.55]].forEach(([lab,pr],i)=>{ const y=150+i*84;
+        g.fillStyle='#f8fafc'; g.textAlign='left'; g.font='700 28px Arial'; g.fillText(lab,24,y);
+        g.textAlign='right'; g.fillStyle='#fbbf24'; g.font='900 38px Arial'; g.fillText(pr.toFixed(2),w-24,y); });
+      g.fillStyle='#9ca3af'; g.textAlign='center'; g.font='700 18px Arial'; g.fillText('PER LITRE • INCL.',w/2,h-22);
+    });
+    fuelPriceTex.set(b.name,t); return t; };
+
+  function buildFuelStation(cx,cz,brand,T,seed){
+    const L=fuelLayout(T), cw=L.cw, cd=L.cd, zFront=L.zFront, shopZ=L.shopZ, padW=L.padW, padD=L.padD;
+    const shopW=T.shop[0], shopD=T.shop[1], shopH=T.shop[2];
+    const padZ=(zFront+L.zBack)/2;
+    const gy=heightAt(cx,cz);
+    // terrain-following forecourt: the slab is cut and filled like a real pad, so cars and
+    // buildings sit on the same surface as the ground they drive on (no floating platform)
+    const gY=(lx,lz)=>heightAt(cx+lx,cz+lz)-gy;
+    const rnd2=seededRandom(seed*97+13);
+    const st=new THREE.Group(); st.position.set(cx,gy,cz); scene.add(st);
+    const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+    const cyl=(r,h,s=8)=>new THREE.CylinderGeometry(r,r,h,s);
+    const put=(geo,mat,x,y,z,ry=0)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); if(ry) m.rotation.y=ry; m.castShadow=true; m.receiveShadow=true; st.add(m); return m; };
+    const mBrand=fuelMat(brand.primary,{roughness:0.45});
+    const mAccent=fuelMat(brand.accent,{roughness:0.5});
+    const mConc=fuelMat(0x96948e,{roughness:0.95});
+    const mConcD=fuelMat(0x5f5e5a,{roughness:0.95});
+    const mWhite=fuelMat(0xebebe6,{roughness:0.6});
+    const mSteel=fuelMat(0x787c80,{roughness:0.5,metalness:0.8});
+    const mDark=fuelMat(0x19191c,{roughness:0.7});
+    const mYellow=fuelMat(0xebbe1e,{roughness:0.6});
+    const mLight=fuelMat(0xfff4d6,{emissive:0xfff4d6,emissiveIntensity:1.4,roughness:0.3});
+    const mDisp=fuelMat(0x1e1e1e,{emissive:0xffbe46,emissiveIntensity:0.9,roughness:0.3});
+    const mShopLight=fuelMat(0xfff7e0,{emissive:0xfff0c8,emissiveIntensity:0.9,roughness:0.6});
+
+    // --- forecourt slab (follows the ground), apron, kerbed driveway openings ---
+    { const g=new THREE.PlaneGeometry(padW,padD,10,10); g.rotateX(-Math.PI/2);
+      const pa=g.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i))+0.04);
+      g.computeVertexNormals();
+      const pad=new THREE.Mesh(g,mConc); pad.position.z=padZ; pad.receiveShadow=true; st.add(pad); }
+    { const g=new THREE.PlaneGeometry(cw+5,cd+5,8,8); g.rotateX(-Math.PI/2);
+      const pa=g.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i))+0.06);
+      g.computeVertexNormals();
+      const ap=new THREE.Mesh(g,mConcD); ap.receiveShadow=true; st.add(ap); }
+    const driveIn=-cw/2+3, driveOut=cw/2-3;
+    for(let i=0;i<10;i++){ const kx=-padW/2+(i+0.5)*padW/10;
+      if(Math.abs(kx-driveIn)<5||Math.abs(kx-driveOut)<5) continue;
+      const ky=gY(kx,zFront);
+      put(bx(padW/10-0.15,0.22,0.25),mConcD,kx,ky+0.09,zFront);
+      put(bx(padW/10-0.25,0.05,0.12),mYellow,kx,ky+0.22,zFront+0.02); }
+    for(let i=-1;i<=1;i++){ const lx=i*(cw/3); put(bx(0.14,0.02,cd+4),mWhite,lx,gY(lx,0.5)+0.05,0.5); }
+    { const ax=driveIn, az=zFront-3, ay=gY(ax,az);
+      put(bx(0.25,0.02,2.2),mWhite,ax,ay+0.05,az);
+      put(bx(0.25,0.02,1.2),mWhite,ax-0.5,ay+0.05,az-1.2,Math.PI/4);
+      put(bx(0.25,0.02,1.2),mWhite,ax+0.5,ay+0.05,az-1.2,-Math.PI/4);
+      put(bx(0.25,0.02,2.2),mWhite,driveOut,ay+0.05,az);
+      put(bx(0.25,0.02,1.2),mWhite,driveOut-0.5,ay+0.05,az+1.2,Math.PI/4);
+      put(bx(0.25,0.02,1.2),mWhite,driveOut+0.5,ay+0.05,az+1.2,-Math.PI/4); }
+
+    // --- canopy: roof slab, branded fascia all round, accent stripe, columns with guards ---
+    put(bx(cw,0.5,cd),mWhite,0,T.clearance+0.25,0);
+    put(bx(cw+0.3,0.9,0.16),mBrand,0,T.clearance+0.4,cd/2+0.08);
+    put(bx(cw+0.3,0.9,0.16),mBrand,0,T.clearance+0.4,-cd/2-0.08);
+    put(bx(0.16,0.9,cd+0.3),mBrand,-cw/2-0.08,T.clearance+0.4,0);
+    put(bx(0.16,0.9,cd+0.3),mBrand,cw/2+0.08,T.clearance+0.4,0);
+    put(bx(cw+0.34,0.14,0.02),mAccent,0,T.clearance+0.12,cd/2+0.17);
+    put(bx(cw+0.34,0.14,0.02),mAccent,0,T.clearance+0.12,-cd/2-0.17);
+    const nx=Math.max(2,Math.ceil(cw/7)+1), colZ=cd/2-0.7;
+    for(let i=0;i<nx;i++){ const px=-cw/2+0.7+i*(cw-1.4)/(nx-1);
+      for(const pz of [colZ,-colZ]){ const by=gY(px,pz), h=T.clearance-by;
+        put(cyl(0.2,h,10),mSteel,px,by+h/2,pz); put(cyl(0.32,0.9,10),mYellow,px,by+0.45,pz); addCircleCollider(cx+px,cz+pz,0.45); } }
+
+    // --- pump islands with pumps, bollards, canopy lights and stains ---
+    const rows=Math.max(1,Math.min(T.islands,Math.floor((cd-3.8)/5)));
+    const cols=Math.ceil(T.islands/rows);
+    const islandLen=Math.max(3.4,Math.min(T.per*3+1.4,cw/cols-3));
+    for(let i=0;i<T.islands;i++){
+      const r=i%rows, c=Math.floor(i/rows);
+      const ix=(c-(cols-1)/2)*(islandLen+3), iz=(r-(rows-1)/2)*5, iy=gY(ix,iz);
+      put(bx(islandLen,0.18,1.2),mConc,ix,iy+0.09,iz);
+      put(bx(0.18,0.02,1.2),mYellow,ix-islandLen/2+0.1,iy+0.19,iz);
+      put(bx(0.18,0.02,1.2),mYellow,ix+islandLen/2-0.1,iy+0.19,iz);
+      for(const s of [-1,1]) put(cyl(0.12,0.9,8),mYellow,ix+s*(islandLen/2-0.2),iy+0.63,iz);
+      for(let u=0;u<T.per;u++){
+        const px=ix+(u-(T.per-1)/2)*3;
+        put(bx(0.55,1.65,0.42),mWhite,px,iy+1.005,iz);
+        put(bx(0.62,0.4,0.5),mBrand,px,iy+1.63,iz);
+        put(bx(0.62,0.1,0.5),mSteel,px,iy+0.23,iz);
+        for(const s of [-1,1]){
+          put(bx(0.32,0.2,0.02),mDisp,px,iy+1.38,iz+s*0.215);
+          put(bx(0.14,0.3,0.1),mDark,px,iy+1.13,iz+s*0.24);
+          put(cyl(0.025,0.7,6),mDark,px,iy+0.73,iz+s*0.27); }
+      }
+      addColliders(cx+ix,cz+iz,islandLen,1.2);
+      for(let s=0;s<3;s++){ const stn=put(new THREE.PlaneGeometry(0.4+rnd2()*1.0,0.3+rnd2()*0.7),fuelStain,ix+(rnd2()-0.5)*islandLen,iy+0.045,iz+(rnd2()<0.5?-1:1)*(1.2+rnd2()*0.8)); stn.rotation.x=-Math.PI/2; stn.castShadow=false; }
+    }
+    for(let r=0;r<rows;r++){ const iz=(r-(rows-1)/2)*5; put(bx(cw-2,0.05,0.45),mLight,0,T.clearance-0.06,iz); }
+
+    // --- price pylon at the road ---
+    const ph=T.pylon, px=cw/2+3, pz=cd/2+5, py=gY(px,pz);
+    put(cyl(0.16,ph,8),mSteel,px,py+ph/2,pz);
+    put(bx(2.4,1.4,0.35),mBrand,px,py+ph-0.7,pz);
+    put(bx(2.4,0.18,0.02),mAccent,px,py+ph-1.25,pz+0.18);
+    { const sideMat=fuelMat(0x1e293b,{roughness:0.6}), boardMat=new THREE.MeshBasicMaterial({map:priceTex(brand)});
+      const bh=2.0, bz=py+ph-1.4-bh/2-0.1;
+      const bm=new THREE.Mesh(bx(2.0,bh,0.3),[sideMat,sideMat,sideMat,sideMat,boardMat,boardMat]);
+      bm.position.set(px,bz,pz); st.add(bm); }
+    addCircleCollider(cx+px,cz+pz,0.5);
+
+    // --- shop: glass front, lit interior, fridges, burglar bars, fascia ---
+    const sy=gY(0,shopZ);
+    put(bx(shopW,shopH,shopD),mWhite,0,sy+shopH/2,shopZ);
+    put(bx(shopW+0.5,0.3,shopD+0.5),mConcD,0,sy+shopH+0.15,shopZ);
+    const frontZ=shopZ+shopD/2;
+    put(bx(shopW+0.2,0.9,0.22),mBrand,0,sy+shopH-0.45,frontZ+0.12);
+    put(bx(shopW+0.2,0.12,0.02),mAccent,0,sy+shopH-0.95,frontZ+0.24);
+    const glW=shopW-2;
+    put(bx(glW,2.1,0.06),fuelGlass,0,sy+1.35,frontZ+0.03);
+    put(bx(glW-0.6,1.9,0.04),mShopLight,0,sy+1.3,frontZ-0.25);
+    for(let f=0;f<3;f++){ const fx=-glW/2+1.0+f*(glW-2)/2;
+      put(bx(0.8,1.7,0.5),mDark,fx,sy+0.95,frontZ-0.6);
+      put(bx(0.7,1.5,0.02),fuelMat(0xdbeafe,{emissive:0x93c5fd,emissiveIntensity:0.5}),fx,sy+0.95,frontZ-0.34); }
+    put(bx(1.2,2.2,0.08),mSteel,-glW/4,sy+1.1,frontZ+0.06);
+    if(T.bars){ const nb=Math.max(2,Math.floor(glW/0.18)); for(let b=0;b<nb;b++) put(cyl(0.012,2.1,6),mDark,-glW/2+b*glW/(nb-1),sy+1.35,frontZ+0.14); }
+    addColliders(cx,cz+shopZ,shopW,shopD);
+    const shopSign=signPlane(brand.name+' SHOP','AIRTIME • ATM • COLD DRINKS',shopW+2,2.4,'#'+brand.primary.toString(16).padStart(6,'0'));
+    shopSign.position.set(0,sy+shopH+0.8,frontZ+0.2); st.add(shopSign);
+
+    // --- toilets, bins, air/water, car wash, hawkers ---
+    if(T.toilets){ const tx=shopW/2+2.6, ty=gY(tx,shopZ);
+      put(bx(3,2.6,2.6),mWhite,tx,ty+1.3,shopZ);
+      put(bx(3.3,0.2,2.9),mConcD,tx,ty+2.7,shopZ);
+      for(const s of [-0.7,0.7]) put(bx(0.8,2.0,0.06),mDark,tx+s,ty+1.0,shopZ+1.33);
+      addColliders(cx+tx,cz+shopZ,3,2.6); }
+    for(const bxp of [shopW/2-0.8,-shopW/2+0.8]) put(cyl(0.26,0.9,10),mDark,bxp,gY(bxp,frontZ+0.7)+0.45,frontZ+0.7);
+    { const ax=-cw/2-1.5, az=cd/2-2, ay=gY(ax,az);
+      put(cyl(0.07,1.2,8),mSteel,ax,ay+0.6,az); put(bx(0.35,0.3,0.25),mBrand,ax,ay+1.3,az);
+      put(cyl(0.02,1.0,5),mDark,ax+0.1,ay+0.7,az); addCircleCollider(cx+ax,cz+az,0.2); }
+    if(T.wash){ const wx=-cw/2-4, wz=0, wy=gY(wx,wz);
+      put(bx(6,0.06,5),mConcD,wx,wy+0.03,wz); put(bx(6.4,0.2,5.4),mConcD,wx,wy+3.2,wz);
+      for(const s of [-2.8,2.8]) for(const q of [-2.3,2.3]) put(cyl(0.1,3.2,6),mSteel,wx+s,wy+1.6,wz+q); }
+    if(T.hawker){ for(let i=0;i<2;i++){ const hx=-padW/2+3+i*2.6, hz=zFront-1.5, hy=gY(hx,hz);
+      put(bx(1.8,0.9,0.8),mDark,hx,hy+0.45,hz); put(cyl(0.03,2.2,6),mSteel,hx,hy+1.1,hz);
+      const um=new THREE.Mesh(new THREE.ConeGeometry(1.1,0.35,8),i?mAccent:mBrand); um.position.set(hx,hy+2.3,hz); st.add(um); } }
+
+    // --- full-service attendant (SA norm), car guard and informal seller ---
     const att=new THREE.Group();
-    const vest=new THREE.Mesh(new THREE.CapsuleGeometry(0.22,0.6,4,8),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.8})); vest.position.y=1.15; att.add(vest);
-    const stripe=new THREE.Mesh(new THREE.BoxGeometry(0.46,0.08,0.44),new THREE.MeshStandardMaterial({color:0xf9fafb,roughness:0.7})); stripe.position.y=1.25; att.add(stripe);
-    const face=new THREE.Mesh(new THREE.SphereGeometry(0.19,10,8),new THREE.MeshStandardMaterial({color:[0x5c3317,0x7a4a21,0x3d2314,0xa0714f][petrolSeed%4],roughness:0.7})); face.position.y=1.72; att.add(face);
-    const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,0.12,10),new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.7})); cap.position.y=1.88; att.add(cap);
-    const arms=[]; for(const s of [-1,1]){ const a=new THREE.Mesh(new THREE.CapsuleGeometry(0.06,0.5,3,6),new THREE.MeshStandardMaterial({color:0x374151,roughness:0.9})); a.position.set(s*0.28,1.15,0); a.rotation.z=s*0.12; att.add(a); arms.push(a); }
-    const legs=[]; for(const s of [-1,1]){ const l=new THREE.Mesh(new THREE.CapsuleGeometry(0.08,0.6,3,6),new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.9})); l.position.set(s*0.11,0.42,0); att.add(l); legs.push(l); }
-    att.position.set(x+5,gy,z+2); att.userData={home:{x:x+5,z:z+2},arms,legs,face}; scene.add(att);
-    // Car guard near the exit and an informal seller with airtime/phone accessories.
+    const vest=new THREE.Mesh(new THREE.CapsuleGeometry(0.22,0.6,4,8),fuelMat(brand.primary,{roughness:0.8})); vest.position.y=1.15; att.add(vest);
+    const stripe=new THREE.Mesh(bx(0.46,0.08,0.44),fuelMat(brand.accent,{roughness:0.7})); stripe.position.y=1.25; att.add(stripe);
+    const face=new THREE.Mesh(new THREE.SphereGeometry(0.19,10,8),new THREE.MeshStandardMaterial({color:[0x5c3317,0x7a4a21,0x3d2314,0xa0714f][seed%4],roughness:0.7})); face.position.y=1.72; att.add(face);
+    const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,0.12,10),fuelMat(brand.primary,{roughness:0.7})); cap.position.y=1.88; att.add(cap);
+    const arms=[]; for(const s of [-1,1]){ const a=new THREE.Mesh(new THREE.CapsuleGeometry(0.06,0.5,3,6),fuelMat(0x374151,{roughness:0.9})); a.position.set(s*0.28,1.15,0); a.rotation.z=s*0.12; att.add(a); arms.push(a); }
+    const legs=[]; for(const s of [-1,1]){ const l=new THREE.Mesh(new THREE.CapsuleGeometry(0.08,0.6,3,6),fuelMat(0x1f2937,{roughness:0.9})); l.position.set(s*0.11,0.42,0); att.add(l); legs.push(l); }
+    const attX=cw*0.22, attZ=2;
+    att.position.set(cx+attX,gy+gY(attX,attZ),cz+attZ); att.userData={home:{x:cx+attX,z:cz+attZ},arms,legs,face}; scene.add(att);
     const guard=new THREE.Group();
-    const gb=new THREE.Mesh(new THREE.CapsuleGeometry(0.2,0.6,4,8),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.85})); gb.position.y=1.05; guard.add(gb);
-    const gh=new THREE.Mesh(new THREE.SphereGeometry(0.18,10,8),new THREE.MeshStandardMaterial({color:0x3d2314,roughness:0.7})); gh.position.y=1.72; guard.add(gh);
-    guard.position.set(x-9,heightAt(x-9,z+7),z+7); scene.add(guard);
+    const gb=new THREE.Mesh(new THREE.CapsuleGeometry(0.2,0.6,4,8),fuelMat(0xfacc15,{roughness:0.85})); gb.position.y=1.05; guard.add(gb);
+    const gh=new THREE.Mesh(new THREE.SphereGeometry(0.18,10,8),fuelMat(0x3d2314,{roughness:0.7})); gh.position.y=1.72; guard.add(gh);
+    guard.position.set(cx-cw/2-1,gy+gY(-cw/2-1,zFront-2),cz+zFront-2); scene.add(guard);
     const seller=new THREE.Group();
-    const sb=new THREE.Mesh(new THREE.BoxGeometry(1.2,0.7,0.8),new THREE.MeshStandardMaterial({color:0x2563eb,roughness:0.8})); sb.position.y=0.4; seller.add(sb);
-    const small=new THREE.Mesh(new THREE.SphereGeometry(0.16,7,6),new THREE.MeshStandardMaterial({color:0x111827,roughness:0.7})); small.position.y=0.9; seller.add(small);
-    seller.position.set(x+9,heightAt(x+9,z+7),z+7); scene.add(seller);
-    worldBits.petrols.push({placeId:pid,name:brand.name+' '+p.name,brand:brand.name,x,z,y:gy,attendant:att,guard,seller}); }
+    const sb=new THREE.Mesh(bx(1.2,0.7,0.8),fuelMat(0x2563eb,{roughness:0.8})); sb.position.y=0.4; seller.add(sb);
+    const small=new THREE.Mesh(new THREE.SphereGeometry(0.16,7,6),fuelMat(0x111827,{roughness:0.7})); small.position.y=0.9; seller.add(small);
+    seller.position.set(cx+cw/2+2,gy+gY(cw/2+2,zFront-3),cz+zFront-3); scene.add(seller);
+
+    // Merge the static forecourt by material; keep transparent and multi-material parts.
+    const keep=new Set();
+    st.traverse(o=>{ if(o.isMesh&&(Array.isArray(o.material)||o.material===fuelGlass||o.material===fuelStain)) keep.add(o); });
+    mergeStaticMeshes(THREE,st,keep);
+    return {x:cx,z:cz,y:gy,attendant:att,guard,seller};
+  }
+
+  const petrolPlaces=['joburg','germiston','soweto','pretoria','tembisa','sandton','katlehong',
+    'capeTown','gqeberha','eastLondon','mthatha','bloemfontein','kimberley','polokwane','mbombela','rustenburg','mahikeng','upington','khayelitsha','musina'];
+  for(let si=0;si<petrolPlaces.length;si++){ const p=PLACES[petrolPlaces[si]]; if(!p) continue;
+    const brand=FUEL_BRANDS[si%FUEL_BRANDS.length], T=FUEL_TYPES[fuelTypeFor(p)], L=fuelLayout(T);
+    const pf=findSpotRect(p.x,p.z,L.padW/2,L.padD/2,{prefer:58,roadGap:17,seed:si*1.3,avoid:rankAvoid,rings:22});
+    const built=buildFuelStation(pf.x,pf.z,brand,T,si);
+    worldBits.petrols.push({placeId:p.id,name:brand.name+' '+p.name,brand:brand.name,type:fuelTypeFor(p),x:built.x,z:built.z,y:built.y,attendant:built.attendant,guard:built.guard,seller:built.seller}); }
   // --- Garages / workshops: drive-in service bays with a shed, canopy, lift and sign ---
   worldBits.garages=[];
   { const garageDefs=[['joburg',-90],['pretoria',70],['tembisa',-60],['soweto',60],['katlehong',40],['durban',-50],['capeTown',-40],['gqeberha',30],['bloemfontein',-30],['polokwane',40]];
@@ -1519,7 +1692,8 @@ export function buildWorld(THREE, scene){
     const padMat=new THREE.MeshStandardMaterial({color:0x8a8f94,roughness:0.95});
     const doorMat=new THREE.MeshStandardMaterial({color:0x2b3036,roughness:0.6,metalness:0.4});
     for(const [pid] of garageDefs){ const p=PLACES[pid]; if(!p) continue;
-      const gs=findSpotRect(p.x,p.z,15,13,{prefer:66,roadGap:17,seed:gSeed++*1.7,avoid:rankAvoid}); // pad + shed footprint stays clear of roads
+      // keep clear of ranks and of the petrol stations already placed, so facilities never build into each other
+      const gs=findSpotRect(p.x,p.z,15,13,{prefer:66,roadGap:17,seed:gSeed++*1.7,avoid:[...rankAvoid,...worldBits.petrols.map(pt=>({x:pt.x,z:pt.z,r:24}))]}); // pad + shed footprint stays clear of roads
       const x=gs.x,z=gs.z,gy=heightAt(x,z);
       const pad=new THREE.Mesh(new THREE.BoxGeometry(30,0.08,22),padMat); pad.position.set(x,gy+0.04,z); pad.receiveShadow=true; scene.add(pad);
       const shed=new THREE.Mesh(new THREE.BoxGeometry(22,6.4,12),shedMat); shed.position.set(x,gy+3.2,z-10); shed.castShadow=true; scene.add(shed);
