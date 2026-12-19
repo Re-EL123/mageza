@@ -274,6 +274,31 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     const sideLabel=opts.association||spec.sideLabel||'MAGEZA TAXI';
     const sideTex=decalTex(THREE,'side-'+typeId+'-'+sideLabel,1024,128,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 56px Arial'; ctx.textAlign='center'; ctx.fillText(sideLabel,w/2,58); ctx.fillStyle='#b45309'; ctx.font='700 38px Arial'; ctx.fillText('GP • RANK ROUTES DAILY',w/2,108); });
     for(const sd of [-1,1]){ const sp=new THREE.Mesh(new THREE.PlaneGeometry(L*0.7,0.48),new THREE.MeshBasicMaterial({map:sideTex,transparent:true})); sp.position.set(sd*(W/2+0.06),0.74,0.4); sp.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(sp); }
+    // --- SA taxi identity: the details you actually recognise on the street ---
+    { // two-tone lower band in the same livery colour as the waist stripe
+      const bandMat=new THREE.MeshStandardMaterial({color:stripeCol,roughness:0.5,metalness:0.2,envMap,envMapIntensity:envMap?0.6:0});
+      const amberMat=new THREE.MeshBasicMaterial({color:0xffaa22});
+      for(const sd of [-1,1]){ const band=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.20,L*0.9),bandMat); band.position.set(sd*(W/2+0.012),0.60,0); g.add(band);
+        // side repeater indicator on the front fender
+        const rep2=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.08,0.14),amberMat); rep2.position.set(sd*(W/2+0.02),0.98,-L*0.40); g.add(rep2); }
+      // five amber roof marker lights over the windscreen (very common on SA taxis)
+      for(let i=-2;i<=2;i++){ const mk=new THREE.Mesh(new THREE.SphereGeometry(0.05,6,5),amberMat); mk.position.set(i*0.22,H+0.02,(meta?.roofFrontZ??-L*0.3)+0.35); g.add(mk); }
+      // roof rack on some taxis
+      if(seed%3===0){ const rackMat=new THREE.MeshStandardMaterial({color:0x3a3f45,roughness:0.5,metalness:0.6});
+        for(const sd of [-1,1]){ const rail=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.07,L*0.5),rackMat); rail.position.set(sd*W*0.32,H+0.12,0.2); g.add(rail); }
+        for(const dz of [-L*0.15,L*0.15]){ const bar=new THREE.Mesh(new THREE.BoxGeometry(W*0.6,0.05,0.06),rackMat); bar.position.set(0,H+0.16,dz); g.add(bar); } }
+      // rear decal: the classic full-house / blessing / association combo
+      const rearTex=decalTex(THREE,'taxi-rear-'+sideLabel,1024,192,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h);
+        ctx.fillStyle='#facc15'; ctx.font='900 64px Arial'; ctx.textAlign='center'; ctx.fillText('FULL HOUSE',w/2,64);
+        ctx.fillStyle='#ffffff'; ctx.font='700 40px Arial'; ctx.fillText('In God we trust • '+sideLabel.slice(0,22),w/2,120);
+        ctx.fillStyle='#f87171'; ctx.font='700 30px Arial'; ctx.fillText('GP • MAGEZA UNITED',w/2,164); });
+      const rear=new THREE.Mesh(new THREE.PlaneGeometry(W*0.72,0.34),new THREE.MeshBasicMaterial({map:rearTex,transparent:true}));
+      rear.position.set(0,1.02,L/2+0.07); g.add(rear);
+      // seat count by the sliding door
+      const seatTex=decalTex(THREE,'taxi-seats-'+spec.id,256,64,(ctx,w,h)=>{ ctx.clearRect(0,0,w,h); ctx.fillStyle='#111827'; ctx.font='900 40px Arial'; ctx.textAlign='center'; ctx.fillText((spec.seats||16)+' SEATER',w/2,44); });
+      const seatP=new THREE.Mesh(new THREE.PlaneGeometry(1.6,0.4),new THREE.MeshBasicMaterial({map:seatTex,transparent:true}));
+      seatP.position.set(-(W/2+0.07),1.01,-L*0.10); seatP.rotation.y=-Math.PI/2; g.add(seatP);
+    }
     if(spec.kind==='bus'){
       const adTex=decalTex(THREE,'bus-ad2',1024,256,(ctx,w,h)=>{ ctx.fillStyle='#dcfce7'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#16a34a'; ctx.lineWidth=14; ctx.strokeRect(14,14,w-28,h-28); ctx.fillStyle='#111827'; ctx.font='900 92px Arial'; ctx.textAlign='center'; ctx.fillText('UBUNTU BANK',w/2,128); ctx.font='700 48px Arial'; ctx.fillStyle='#374151'; ctx.fillText('Everyday banking for SA',w/2,202); });
       for(const sd of [-1,1]){ const ad=new THREE.Mesh(new THREE.PlaneGeometry(L*0.5,0.95),new THREE.MeshBasicMaterial({map:adTex})); ad.position.set(sd*(W/2+0.05),1.05,L*0.1); ad.rotation.y=sd>0?Math.PI/2:-Math.PI/2; g.add(ad); }
