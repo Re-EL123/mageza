@@ -1,7 +1,9 @@
-import { buildVehicleMesh, VEHICLES } from './vehicles.js';
+import { buildVehicleMesh, VEHICLES, mergeStaticMeshes } from './vehicles.js';
 import { shortestPath, seededRandom, dist, resolvePointOBB, colliderIndexFor } from './logic.js';
 import { nearestRoadInfo, curvePoints } from './world.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+// Road users stand on the same lifted road surface the player does (not bare terrain).
+const groundY=(world,x,z)=>(world.heightAt?world.heightAt(x,z):0)+(world.roadLiftAt?world.roadLiftAt(x,z):0);
 
 export const PHRASES = [
   {lang:'isiZulu',text:'Sawubona! Ngicela ukuya phambili, ngijahile.'},
@@ -106,6 +108,9 @@ export function makePerson(THREE,seed=1){
     sway:0.028+rnd()*0.028, shoulder:0.035+rnd()*0.035, bob:0.02+rnd()*0.02,
     lean:0.025+rnd()*0.05, posture:(rnd()-0.5)*0.07, fidgetSeed:rnd()*100,
     turnRate:5.5+rnd()*3.5};
+  // Merge static face/hair/shoe detail by material; keep every animated pivot.
+  { const keep=new Set(Object.values(g.userData).filter(v=>v&&v.isObject3D));
+    keep.add(body); mergeStaticMeshes(THREE,g,keep); }
   g.traverse(o=>{if(o.isMesh){ o.geometry.computeBoundingSphere(); o.castShadow=(o.geometry.boundingSphere?.radius||0)>0.16; }});
   return g;
 }
@@ -352,8 +357,8 @@ export class TrafficCar{
       colliderIndexFor(this.world.colliders).query(this.pos.x,this.pos.z,margin+2,c=>{ if(c.circle) return false;
         if(c.y0!==undefined&&(this.pos.y+(specO?.h||2.4))<c.y0) return false; // elevated platform overhead: drive under freely
         const rp=resolvePointOBB(this.pos.x,this.pos.z,c,margin); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.speed*=0.7; return true; } return false; }); }
-    const hAt=this.world.heightAt;
-    if(hAt){ const fx=Math.sin(this.heading),fz=Math.cos(this.heading); const hC=hAt(this.pos.x,this.pos.z), hF=hAt(this.pos.x+fx*2.2,this.pos.z+fz*2.2), hB=hAt(this.pos.x-fx*2.2,this.pos.z-fz*2.2);
+    if(this.world.heightAt){ const fx=Math.sin(this.heading),fz=Math.cos(this.heading);
+      const hC=groundY(this.world,this.pos.x,this.pos.z), hF=groundY(this.world,this.pos.x+fx*2.2,this.pos.z+fz*2.2), hB=groundY(this.world,this.pos.x-fx*2.2,this.pos.z-fz*2.2);
       this.pos.y=hC; this.mesh.rotation.x=Math.atan2(hF-hB,4.4)*0.8; this.mesh.rotation.z=clamp(-diff*Math.abs(this.speed)*0.004,-0.06,0.06); }
     else this.pos.y=0;
     this.mesh.rotation.y=this.heading+Math.PI; // vehicle model front is -Z
@@ -414,7 +419,7 @@ export class Pedestrian{
     this.mesh.rotation.y=this.visHeading; }
   update(dt,t,ctx){
     if(this.startle>0){ this.startle=Math.max(0,this.startle-dt*1.5); this.heading=this.startleDir; this.turnTo(this.heading,dt);
-      const hop=Math.sin((1-this.startle)*Math.PI)*0.22; this.pos.y=(this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0)+hop;
+      const hop=Math.sin((1-this.startle)*Math.PI)*0.22; this.pos.y=groundY(this.world,this.pos.x,this.pos.z)+hop;
       animatePerson(this.mesh,t,0.25); this.waitTime=Math.max(this.waitTime,0.3); return; }
     // Aware of traffic: if a vehicle's swept path will pass within 4u of me in <1.8 s, step clear
     if(ctx?.vehicles){ const th=threatAt(ctx.vehicles,this.pos.x,this.pos.z,1.8,4.0);
@@ -424,18 +429,18 @@ export class Pedestrian{
     if((this._dodgeT||0)>0){ this._dodgeT-=dt; const dsp=this.speed*2.3;
       this.pos.x+=this._dodgeX*dsp*dt; this.pos.z+=this._dodgeZ*dsp*dt;
       this.heading=Math.atan2(this._dodgeX,this._dodgeZ); this.turnTo(this.heading,dt);
-      this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
+      this.pos.y=groundY(this.world,this.pos.x,this.pos.z);
       this.target=null; animatePerson(this.mesh,t,1.5); return; }
     // Never loiter in a carriageway: drift to the verge while waiting (checked at 2 Hz)
     if(t-(this._vergeT||0)>0.5){ this._vergeT=t; const info=nearestRoadInfo(this.world,this.pos.x,this.pos.z); const half=roadHalfFor(info);
       if(info.dist<half+0.8&&this.waitTime>0){ const sx=this.pos.x-info.px, sz=this.pos.z-info.pz, sl=Math.hypot(sx,sz)||1;
         const step=Math.min(2.5,half+2-info.dist);
-        this.pos.x+=sx/sl*step; this.pos.z+=sz/sl*step; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0; } }
+        this.pos.x+=sx/sl*step; this.pos.z+=sz/sl*step; this.pos.y=groundY(this.world,this.pos.x,this.pos.z); } }
     if(this.waitTime>0){ this.waitTime-=dt; animatePerson(this.mesh,t,0.15); return; }
     // Freeways are no-pedestrian zones: step off the carriageway immediately (checked at 2.5 Hz)
     if(t-(this._fwT||0)>0.4){ this._fwT=t; const info=nearestRoadInfo(this.world,this.pos.x,this.pos.z);
       if(info.freeway&&info.dist<13){ const sx=this.pos.x-info.px, sz=this.pos.z-info.pz, sl=Math.hypot(sx,sz)||1;
-        this.pos.x+=sx/sl*7*dt; this.pos.z+=sz/sl*7*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
+        this.pos.x+=sx/sl*7*dt; this.pos.z+=sz/sl*7*dt; this.pos.y=groundY(this.world,this.pos.x,this.pos.z);
         this.turnTo(Math.atan2(sx,sz),dt); this.target=null; animatePerson(this.mesh,t,1); return; } }
     // Look before stepping off the pavement into a live lane
     if(ctx?.vehicles){ const npx=this.pos.x+Math.sin(this.heading)*2.4, npz=this.pos.z+Math.cos(this.heading)*2.4;
@@ -446,12 +451,12 @@ export class Pedestrian{
     const dx=this.target.x-this.pos.x, dz=this.target.z-this.pos.z, d=Math.hypot(dx,dz);
     if(d<2){ this.pickTarget(); this.waitTime=Math.random()*2; return; }
     this.heading=Math.atan2(dx,dz);
-    this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt; this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
+    this.pos.x+=Math.sin(this.heading)*this.speed*dt; this.pos.z+=Math.cos(this.heading)*this.speed*dt; this.pos.y=groundY(this.world,this.pos.x,this.pos.z);
     this.turnTo(this.heading,dt);
     // Buildings are solid for pedestrians too
     if(this.world.colliders){ colliderIndexFor(this.world.colliders).query(this.pos.x,this.pos.z,2.5,c=>{ if(c.circle) return false;
       if(c.y0!==undefined&&(this.pos.y+1.8)<c.y0) return false; // elevated platform overhead: walk under freely
-      const rp=resolvePointOBB(this.pos.x,this.pos.z,c,0.45); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.pos.y=this.world.heightAt?this.world.heightAt(rp.x,rp.z):0; return true; } return false; }); }
+      const rp=resolvePointOBB(this.pos.x,this.pos.z,c,0.45); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.pos.y=groundY(this.world,rp.x,rp.z); return true; } return false; }); }
     animatePerson(this.mesh,t,1);
   }
 }
@@ -512,7 +517,7 @@ export class Bicycle{
         if(dd<rr){ const s=rr/(dd||1); this.pos.x=c.x+(this.pos.x-c.x)*s; this.pos.z=c.z+(this.pos.z-c.z)*s; this.speed*=0.7; } return false; }
       if(c.y0!==undefined&&(this.pos.y+1.8)<c.y0) return false; // under an elevated deck
       const rp=resolvePointOBB(this.pos.x,this.pos.z,c,0.5); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.speed*=0.65; return true; } return false; }); }
-    this.pos.y=this.world.heightAt?this.world.heightAt(this.pos.x,this.pos.z):0;
+    this.pos.y=groundY(this.world,this.pos.x,this.pos.z);
     this.mesh.rotation.y=this.heading+Math.PI;
     this.mesh.rotation.z=clamp(-normAngle(this.heading-(this._ph||0))*1.4,-0.18,0.18); this._ph=this.heading;
     for(const w of this.mesh.userData.wheels) w.rotation.x+=this.speed*dt/0.34;

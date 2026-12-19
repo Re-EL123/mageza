@@ -23,7 +23,7 @@ let S=loadSave(); // save state
 if(!S.seenIntro&&(S.xp>0||S.trips>0)) S.seenIntro=true; // existing drivers skip the origin intro
 if(!S.settings.trafficV2){ S.settings.trafficV2=24; if((S.settings.traffic||0)<24) S.settings.traffic=24; }
 if(!S.settings.trafficV3){ S.settings.trafficV3=36; if((S.settings.traffic||0)<36) S.settings.traffic=36; } // busier streets (was trafficV2=24)
-if(!S.settings.trafficV4){ S.settings.trafficV4=110; if((S.settings.traffic||0)<110) S.settings.traffic=110; } // SA-class volumes: freeways/arterials carry most traffic (was V3=36)
+if(!S.settings.trafficV4){ S.settings.trafficV4=50; if((S.settings.traffic||0)>120) S.settings.traffic=50; } // SA-class volumes: freeways/arterials carry most traffic (was V3=36)
 let audio=new AudioEngine(); audio.muted=!!S.settings.muted; audio.soundBoost=!!S.soundSystem;
 let scene,camera,renderer,sun,hemi,worldData,world=null;
 let playerVehicle=null, playerMesh=null, onFootPerson=null;
@@ -906,7 +906,8 @@ async function buildGame(){
   // Player vehicle at saved pos or Joburg rank
   const start=S.pos&&S.pos.x?S.pos:{x:-90,z:20,heading:0};
   playerVehicle=buildVehicleMesh(THREE,S.vehicle||'quantum',playerVehicleOpts());
-  playerVehicle.position.set(start.x,0,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
+  const sy=(worldData.heightAt?worldData.heightAt(start.x,start.z):0)+(world.roadLiftAt?world.roadLiftAt(start.x,start.z):0.175);
+  playerVehicle.position.set(start.x,sy,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();
   registerVehicleInspector(playerVehicle,{player:true});
   ensureCabin(); ensurePhysics();
@@ -922,11 +923,11 @@ async function buildGame(){
   spawnTrains();
   pipCam=new THREE.PerspectiveCamera(66,270/158,0.1,600);
   // Police cars
-  for(let i=0;i<2;i++){ const pc=new TrafficCar(THREE,world,scene,'police',0xffffff); const node=Object.values(world.graph)[Math.floor(Math.random()*40)]; pc.setPos(node.x,node.z); pc.pos.y=0; pc.cruise=26; pc.pickRoute(node.id); traffic.push(pc); policeCars.push(pc); registerVehicleInspector(pc.mesh,{}); }
+  for(let i=0;i<2;i++){ const pc=new TrafficCar(THREE,world,scene,'police',0xffffff); const node=Object.values(world.graph)[Math.floor(Math.random()*40)]; pc.setPos(node.x,node.z); pc.pos.y=0; pc.cruise=26; pc.pickRoute(node.id); traffic.push(pc); policeCars.push(pc); registerVehicleInspector(pc.mesh,{}); markLodSmall(pc.mesh); }
   // Parked NPC taxis at ranks (varied liveries)
   const taxiPalette=[0xffffff,0xf5f5f4,0xe7e5e4,0xfacc15,0xd6d3d1];
   const rankTypes=['quantum','quantum','hiace','nv350','foton','siyaya','supert','zolabudd','sprinter'];
-  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,rankTypes[Math.floor(Math.random()*rankTypes.length)],{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true,envMap:envTex}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); parkedMeshes.push(t); registerVehicleInspector(t,{parked:true}); worldData.colliders.push({x:t.position.x,z:t.position.z,hw:t.userData.spec.wid/2,hd:t.userData.spec.len/2,rot:t.rotation.y}); }
+  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,rankTypes[Math.floor(Math.random()*rankTypes.length)],{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true,envMap:envTex}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); parkedMeshes.push(t); markLodSmall(t); registerVehicleInspector(t,{parked:true}); worldData.colliders.push({x:t.position.x,z:t.position.z,hw:t.userData.spec.wid/2,hd:t.userData.spec.len/2,rot:t.rotation.y}); }
   // Parked street cars in suburbs / near places (off the carriageway)
   { const carTypes=['corolla','polo','golf','hilux','ranger','quantum']; const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0x16a34a,0xfacc15,0x7c3aed];
     let parked=0;
@@ -939,14 +940,14 @@ async function buildGame(){
       const nx=-uz,nz=ux; const off=11+(Math.random()*3);
       const sgn=Math.random()<0.5?-1:1; const px=mx+nx*off*sgn,pz=mz+nz*off*sgn;
       const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true,envMap:envTex});
-      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(sgn>0?Math.PI:0); /* left side faces A->B, right side faces B->A */ scene.add(car); parkedMeshes.push(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
+      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(sgn>0?Math.PI:0); /* left side faces A->B, right side faces B->A */ scene.add(car); parkedMeshes.push(car); markLodSmall(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
   // Pedestrians: walking + rank queues
-  for(let i=0;i<64;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
+  for(let i=0;i<36;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); markLodSmall(ped.mesh); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
   // Bicycles on local/gravel roads in townships (never freeways)
   { const townships=Object.values(PLACES).filter(p=>p.district==='township');
-    for(let i=0;i<10;i++){ const pl=townships[i%townships.length]; const bk=new Bicycle(THREE,world,scene,pl.x+(Math.random()*30-15),pl.z+(Math.random()*30-15)); bikes.push(bk);
+    for(let i=0;i<10;i++){ const pl=townships[i%townships.length]; const bk=new Bicycle(THREE,world,scene,pl.x+(Math.random()*30-15),pl.z+(Math.random()*30-15)); bikes.push(bk); markLodSmall(bk.mesh);
       registerInspectable(bk.mesh,()=>({title:'Cyclist',short:'Bicycle • local roads only',rows:[['Mode','Bicycle'],['Roads','Local / gravel (no freeways)'],['Area',nearestPlace(bk.pos.x,bk.pos.z).name]],note:'Bicycles are prohibited on SA freeways — these riders stick to township streets.',gpsPlaceId:nearestPlace(bk.pos.x,bk.pos.z).id,focusObj:bk.mesh})); } }
-  for(const rank of worldData.ranks){ for(let i=0;i<6;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-9+i*3.2,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
+  for(const rank of worldData.ranks){ for(let i=0;i<3;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-9+i*3.2,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); markLodSmall(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
   // Queue marshals: hi-vis, arm raised calling the route at each rank
   for(const rank of worldData.ranks){ const m=makePerson(THREE,9000+Math.floor(Math.random()*900));
     const vest=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.34,0.44,10,1,true),new THREE.MeshStandardMaterial({color:0xf97316,roughness:0.85,side:THREE.DoubleSide}));
@@ -1000,13 +1001,13 @@ async function buildGame(){
   // Tavern patrons gathered outside
   for(const tv of worldData.taverns||[]){ const fx=Math.sin(tv.ry),fz=Math.cos(tv.ry),px=Math.cos(tv.ry),pz=-Math.sin(tv.ry);
     for(let i=0;i<5;i++){ const p=makePerson(THREE,Math.floor(Math.random()*99999)); const of=5.8+Math.random()*3.4, ox=Math.random()*10-5;
-      p.position.set(tv.x+fx*of+px*ox,worldData.heightAt(tv.x+fx*of+px*ox,tv.z+fz*of+pz*ox),tv.z+fz*of+pz*ox); p.rotation.y=tv.ry+(Math.random()*1.4-0.7); scene.add(p); rankPeds.push(p); registerPedInspector(p,()=>'At '+tv.name); } }
+      p.position.set(tv.x+fx*of+px*ox,worldData.heightAt(tv.x+fx*of+px*ox,tv.z+fz*of+pz*ox),tv.z+fz*of+pz*ox); p.rotation.y=tv.ry+(Math.random()*1.4-0.7); scene.add(p); rankPeds.push(p); markLodSmall(p); registerPedInspector(p,()=>'At '+tv.name); } }
   // Hero taxi: Blender/BlendRelay-modelled Quantum showcased at the Joburg CBD rank
   try{ const gltf=await new GLTFLoader().loadAsync('assets/quantum-hero.glb'); const hero=gltf.scene;
     const jr=worldData.ranks.find(r=>r.placeId==='joburg');
     hero.position.set(jr.x+17,(jr.y||0),jr.z+11); hero.rotation.y=Math.PI/2+0.35;
     hero.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
-    scene.add(hero);
+    scene.add(hero); (window.__heroMeshes=window.__heroMeshes||[]).push(hero);
     const hb=new THREE.Box3().setFromObject(hero); const hsize=new THREE.Vector3(); hb.getSize(hsize);
     worldData.colliders.push({x:hero.position.x,z:hero.position.z,hw:hsize.z/2,hd:hsize.x/2,rot:hero.rotation.y+Math.PI/2});
     registerInspectable(hero,()=>({title:'Toyota Quantum — Hero Taxi',short:'BlendRelay showcase minibus • Mageza United',
@@ -1019,7 +1020,7 @@ async function buildGame(){
     try{ const gltf=await new GLTFLoader().loadAsync(file); const m=gltf.scene;
       m.position.set(x,worldData.heightAt(x,z),z); m.rotation.y=rotY;
       m.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
-      scene.add(m);
+      scene.add(m); (window.__heroMeshes=window.__heroMeshes||[]).push(m);
       const bb=new THREE.Box3().setFromObject(m); const sz=new THREE.Vector3(); bb.getSize(sz);
       worldData.colliders.push({x,z,hw:sz.z/2,hd:sz.x/2,rot:rotY+Math.PI/2});
       registerInspectable(m,()=>({title,short:note.split('.')[0],rows:[['Model',title],['Length',sz.x.toFixed(1)+' m'],['Width',sz.z.toFixed(1)+' m']],note,gpsPlaceId:placeId,focusObj:m}));
@@ -1194,10 +1195,10 @@ function spawnTrafficCar(){
   const car=new TrafficCar(THREE,world,scene,type,col);
   car.cruise=wgt>=4.5?16+Math.random()*12:11+Math.random()*11;
   car.setPos(node.x+(Math.random()*12-6),node.z+(Math.random()*12-6)); car.pickRoute(node.id);
-  traffic.push(car); registerVehicleInspector(car.mesh,{}); return car;
+  traffic.push(car); markLodSmall(car.mesh); registerVehicleInspector(car.mesh,{}); return car;
 }
 function syncTrafficDensity(){
-  const want=clamp(parseInt(S.settings.traffic||110),0,260);
+  const want=clamp(parseInt(S.settings.traffic||50),0,160);
   const npc=traffic.filter(t=>!policeCars.includes(t));
   if(npc.length<want){ for(let i=npc.length;i<want;i++) spawnTrafficCar(); }
   else if(npc.length>want){ for(let i=0;i<npc.length-want;i++){ const car=npc[i]; scene.remove(car.mesh); traffic=traffic.filter(t=>t!==car); } }
@@ -2360,15 +2361,32 @@ function stepDownQuality(fps){
 function updateVisibilityCulling(){
   if(!playerVehicle) return; const px=playerVehicle.position.x, pz=playerVehicle.position.z;
   if(world?.streamer){ world.streamer.update(px,pz,inVehicle?vehicleState.heading:null); if(world.streamChunkMeshes) world.streamChunkMeshes(world.streamer.active); }
-  const vis=(m,range)=>{ if(!m) return; const dx=m.position.x-px, dz=m.position.z-pz; m.visible=(dx*dx+dz*dz)<range*range; };
-  for(const ped of peds) vis(ped.mesh,340);
-  for(const t of traffic) vis(t.mesh,380);
-  for(const m of parkedMeshes) vis(m,380);
-  for(const bk of bikes) vis(bk.mesh,340);
-  for(const rp of rankPeds) vis(rp,300);
-  for(const m of marshals) vis(m,300);
-  for(const h of hailers) vis(h,300);
-  if(shift) for(const p of shift.passengers) if(p.state==='waiting'&&p.mesh) vis(p.mesh,420);
+  // Culling radii shrink as the adaptive quality governor steps down.
+  const q=1-(perfLevel||0)*0.18;
+  const vis=(m,range)=>{ if(!m) return; const dx=m.position.x-px, dz=m.position.z-pz; const d=Math.hypot(dx,dz); m.visible=d<range*q;
+    // distance LOD: hide small detail meshes (grille, handles, lamps, plates, mirrors) far away.
+    if(m.visible&&d>90&&m.userData?.lodSmall){ for(const o of m.userData.lodSmall) o.visible=false; }
+    else if(m.userData?.lodSmall){ for(const o of m.userData.lodSmall) o.visible=true; } };
+  for(const ped of peds) vis(ped.mesh,140);
+  for(const t of traffic) vis(t.mesh,170);
+  for(const m of parkedMeshes) vis(m,200);
+  for(const bk of bikes) vis(bk.mesh,200);
+  for(const rp of rankPeds) vis(rp,170);
+  for(const m of marshals) vis(m,170);
+  // Trains and hero GLBs are hundreds of meshes each: cull whole vehicles by distance.
+  for(const tr of trains) vis(tr.root,260);
+  for(const h of (window.__heroMeshes||[])) vis(h,320);
+  for(const h of hailers) vis(h,170);
+  if(shift) for(const p of shift.passengers) if(p.state==='waiting'&&p.mesh) vis(p.mesh,260);
+}
+// Record small meshes on a vehicle/person mesh once, so the culling LOD can hide them cheaply.
+function markLodSmall(root){
+  if(!root||root.userData?.lodSmall) return;
+  const keep=new Set();
+  if(root.userData?.body) keep.add(root.userData.body);
+  for(const w of (root.userData?.wheels||[])){ if(w.mesh) w.mesh.traverse(o=>{if(o.isMesh)keep.add(o);}); }
+  const small=[]; root.traverse(o=>{ if(o.isMesh&&!keep.has(o)) small.push(o); }); // hide ALL details far away, keep body+wheels
+  root.userData.lodSmall=small;
 }
 function updateHoverTooltip(){
   const tip=$('entityTooltip');
@@ -2381,7 +2399,7 @@ function updateHoverTooltip(){
 
 // ---------- Wiring ----------
 function syncSettingsUI(){
-  $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||110; $('trafficVal').textContent=S.settings.traffic||110; $('setFov').value=String(S.settings.fov||72); $('fovVal').textContent=S.settings.fov||72;
+  $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||50; $('trafficVal').textContent=S.settings.traffic||50; $('setFov').value=String(S.settings.fov||72); $('fovVal').textContent=S.settings.fov||72;
   $('setMute').checked=!!S.settings.muted; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=['casual','standard','realistic'].includes(S.settings.handling)?S.settings.handling:'standard'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false; $('setRumble').checked=S.settings.rumble!==false; $('setRumbleStrength').value=String((S.settings.rumbleStrength||1)*6);
   $('radioSelect').value=S.settings.radio||'off';
 }
@@ -2389,7 +2407,7 @@ async function startPlaying(continueGame=false){
   audio.init();
   $('menu').classList.add('hidden'); $('hud').classList.remove('hidden'); playing=true; paused=false;
   if(!continueGame){ S.pos={x:-100,z:0,heading:-Math.PI/2}; /* on grid road west of Joburg CBD, facing east */ vehicleState.heading=-Math.PI/2; }
-  if(!built){ try{ await buildGame(); }catch(err){ console.error(err); $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); $('hud').classList.add('hidden'); playing=false; toast('Could not build the world: '+err.message+' — check console, then try Play again.'); return; } if(!continueGame&&playerVehicle){ playerVehicle.position.set(-100,0,0); vehicleState.heading=-Math.PI/2; playerVehicle.rotation.y=-Math.PI/2; } }
+  if(!built){ try{ await buildGame(); }catch(err){ console.error(err); $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); $('hud').classList.add('hidden'); playing=false; toast('Could not build the world: '+err.message+' — check console, then try Play again.'); return; } if(!continueGame&&playerVehicle){ const sy=(worldData.heightAt?worldData.heightAt(-100,0):0)+(world.roadLiftAt?world.roadLiftAt(-100,0):0.175); playerVehicle.position.set(-100,sy,0); vehicleState.heading=-Math.PI/2; playerVehicle.rotation.y=-Math.PI/2; } }
   else if(playerVehicle){ /* keep pos */ }
   bindMouseOnce(); syncSettingsUI(); setGameSpeed(gameSpeed,true); setOverlay(overlayMode); if(pipOn) togglePip(true);
   if(S.settings.radio&&S.settings.radio!=='off'){ setTimeout(()=>audio.startRadio(S.settings.radio),400); }

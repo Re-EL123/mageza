@@ -367,7 +367,7 @@ export function buildWorld(THREE, scene){
     for(let i=0;i<SAMP.length;i++){ const p0=SAMP[Math.max(0,i-1)],p1=SAMP[Math.min(SAMP.length-1,i+1)];
       let dx=p1.x-p0.x,dz=p1.z-p0.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
       const oo=w/2+1.7;
-      SAMP[i].nx=-dz; SAMP[i].nz=dx; SAMP[i].y=Math.max(smH[i],rawH[i])+0.12; // smooth crown, but never below the terrain
+      SAMP[i].nx=-dz; SAMP[i].nz=dx; SAMP[i].y=rawH[i]+0.12; // ribbon sits at exactly heightAt+lift, the same surface vehicles ride (max(smH,rawH) lifted it above them on hills)
       { // superelevation: bank the surface into the bend like a real road (inside edge lower)
         const pa2=SAMP[Math.max(0,i-1)], pb2=SAMP[i], pc2=SAMP[Math.min(SAMP.length-1,i+1)];
         let ax=pb2.x-pa2.x, az=pb2.z-pa2.z; const al=Math.hypot(ax,az)||1; ax/=al; az/=al;
@@ -377,7 +377,9 @@ export function buildWorld(THREE, scene){
       SAMP[i].oyP=heightAt(SAMP[i].x+SAMP[i].nx*oo,SAMP[i].z+SAMP[i].nz*oo)+0.03;
       SAMP[i].oyM=heightAt(SAMP[i].x-SAMP[i].nx*oo,SAMP[i].z-SAMP[i].nz*oo)+0.03; }
     const crownAt=off=>{ const a=Math.min(1,Math.abs(off)/(w/2)); return a<=0.36?0.055:0.055*(1-(a-0.36)/0.64); };
-    const surfY=(i,off)=>SAMP[i].y+crownAt(off)+off*(SAMP[i].bank||0);
+    // sample terrain at the vertex's own XZ: on a cross-slope the edge is metres from the
+    // centreline, so using the centreline height buried vehicles in the crossing road.
+    const surfY=(i,off)=>heightAt(SAMP[i].x+SAMP[i].nx*off,SAMP[i].z+SAMP[i].nz*off)+0.12+crownAt(off); // no banking: it would lift one edge 0.65u above where vehicles ride
     const emitStrip=(arrP,arrC,arrI,uvArr,cols,colr,yFn)=>{
       const base=arrP.length/3;
       for(let i=0;i<SAMP.length;i++) for(const c of cols){

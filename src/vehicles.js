@@ -1,5 +1,34 @@
 // Original procedural vehicles: extruded side-profile bodies with bevels (no copied assets).
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// Merge static submeshes by material into a handful of draw calls. Used for traffic/parked
+// vehicles and pedestrians (hundreds of them); animated/lit parts are kept via `keep`.
+export function mergeStaticMeshes(THREE, root, keep){
+  if(!root||root.userData._merged) return;
+  root.updateMatrixWorld(true);
+  const inv=new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const groups=new Map(), originals=[];
+  root.traverse(o=>{
+    if(!o.isMesh||Array.isArray(o.material)||keep?.has(o)||o.isInstancedMesh) return;
+    let g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
+    g.applyMatrix4(inv.clone().multiply(o.matrixWorld));
+    const pa=g.attributes.position, vc=pa.count;
+    const clean=new THREE.BufferGeometry();
+    clean.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(pa.array),3));
+    clean.setAttribute('normal',new THREE.Float32BufferAttribute(g.attributes.normal?new Float32Array(g.attributes.normal.array):new Float32Array(vc*3),3));
+    if(!g.attributes.normal){ for(let i=0;i<vc;i++) clean.attributes.normal.setXYZ(i,0,1,0); }
+    clean.setAttribute('uv',new THREE.Float32BufferAttribute(g.attributes.uv?new Float32Array(g.attributes.uv.array):new Float32Array(vc*2),2));
+    let a=groups.get(o.material); if(!a){a=[];groups.set(o.material,a);} a.push({g:clean,owner:o}); originals.push(o);
+  });
+  for(const [mat,list] of groups){
+    if(list.length<2){ list.forEach(x=>x.g.dispose()); continue; }
+    const g=mergeGeometries(list.map(x=>x.g),false);
+    if(g){ const m=new THREE.Mesh(g,mat); m.castShadow=true; root.add(m); list.forEach(x=>x.owner.removeFromParent()); }
+    list.forEach(x=>x.g.dispose());
+  }
+  root.userData._merged=true;
+}
 
 export const VEHICLES = {
   quantum:{id:'quantum',name:'Toyota Quantum — Mageza Edition',short:'Quantum',price:0,topKmh:150,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.6,wid:2.0,h:2.5,kind:'minibus',seats:15,sideLabel:'MAGEZA TAXI • 15 SEATER',destLabel:'MAGEZA'},
@@ -360,6 +389,11 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const wheelT=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.04,6,16),trimMat); wheelT.position.set(W*0.23,(meta?.beltY||1)+0.22,dashZ+0.28); wheelT.rotation.x=0.55; g.add(wheelT);
   g.userData={spec,wheels,wipers,headLamps:[headL,headR],brakeLamps:[brakeL,brakeR],indicators:{FL:indFL,FR:indFR,RL:indRL,RR:indRR},dash,steeringWheel:wheelT,body:bodyMesh,policeLights};
   g.traverse(o=>{ if(o.isMesh){ o.geometry.computeBoundingSphere(); o.castShadow=(o.geometry.boundingSphere?.radius||0)>0.22; } });
+  if(opts.plain){
+    const keep=new Set([...wheels.map(w=>w.mesh),dash,wheelT,bodyMesh,...wipers,headL,headR,brakeL,brakeR,
+      ...(policeLights||[]),indFL,indFR,indRL,indRR]);
+    mergeStaticMeshes(THREE,g,keep);
+  }
   return g;
 }
 // --- Trains: Gautrain EMU / PRASA Metrorail EMU / Shosholoza Meyl loco + coaches ---
