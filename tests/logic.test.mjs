@@ -7,6 +7,7 @@ import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, SURFACES, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
 import { PERSONALITIES, personalityFor, CAUSES, causeFor, comfortDelta, comfortComment, faultReason, repairQuote, towCost, loanOffer, recordEvent } from '../src/drivefeel.js';
 import { REAL_KM, anchoredForRoute, compressionFor, pathRealKm, fareForKm, fuelForKm, rangeKm, etaHours, fatigueAfter, waypointsFor, SCALE_NOTE } from '../src/scale.js';
+import { shouldShift, newOrigin, shiftDelta, toRender } from '../src/origin.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges,meta}=buildGraph();
@@ -298,4 +299,15 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(waypointsFor('job-dur').includes('Harrismith')&&waypointsFor('job-cpt').includes('Beaufort West'),'waypoint towns');
   assert(SCALE_NOTE.includes('condensed'),'scale is disclosed to player');
   console.log(`Scale: Joburg-Durban anchored ${anchoredForRoute('job-dur')} km, diesel ${fuelForKm(560)} L, ETA ${etaHours(560)}h, ${waypointsFor('job-dur').length} waypoints`);
+}
+
+// --- Floating origin ---
+{
+  assert(!shouldShift(3000,2000),'current small map never shifts');
+  assert(shouldShift(50000,0),'large coordinates trigger a shift');
+  assert(shouldShift(0,-50000),'negative coordinates trigger a shift');
+  const o=newOrigin(123456,-98765); assert(o.x===123000&&o.z===-99000,'origin snaps to 1000u grid');
+  const d=shiftDelta({x:0,z:0},o); assert(d.x===123000&&d.z===-99000,'delta matches');
+  const r=toRender(123456,-98765,o); assert(Math.abs(r.x)<1000&&Math.abs(r.z)<1000,'render coords stay near origin');
+  console.log(`Origin: dormant under ${40000}u, shifts to ${JSON.stringify(o)} and renders within 1000u`);
 }

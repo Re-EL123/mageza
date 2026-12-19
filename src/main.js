@@ -9,6 +9,7 @@ import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } f
 import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS, routePermit, isRouteUnlocked, schoolTerm, publicHoliday, disruption, queueJump, passengerPatience, stationIncome, stationStockNeed } from './ranks.js';
 import { PERSONALITIES, CAUSES, causeFor, comfortDelta, comfortComment, faultReason, repairQuote, towCost, loanOffer, recordEvent } from './drivefeel.js';
 import { pathRealKm, fareForKm, fuelForKm, rangeKm, etaHours, fatigueAfter, waypointsFor, SCALE_NOTE, anchoredForRoute } from './scale.js';
+import { shouldShift, newOrigin, shiftDelta, toRender } from './origin.js';
 import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -28,7 +29,7 @@ if(!S.settings.trafficV2){ S.settings.trafficV2=24; if((S.settings.traffic||0)<2
 if(!S.settings.trafficV3){ S.settings.trafficV3=36; if((S.settings.traffic||0)<36) S.settings.traffic=36; } // busier streets (was trafficV2=24)
 if(!S.settings.trafficV4){ S.settings.trafficV4=50; if((S.settings.traffic||0)>120) S.settings.traffic=50; } // SA-class volumes: freeways/arterials carry most traffic (was V3=36)
 let audio=new AudioEngine(); audio.muted=!!S.settings.muted; audio.soundBoost=!!S.soundSystem;
-let scene,camera,renderer,sun,hemi,worldData,world=null;
+let scene,camera,renderer,sun,hemi,worldData,world=null,worldRoot=null,worldOrigin={x:0,z:0};
 let playerVehicle=null, playerMesh=null, onFootPerson=null;
 let inVehicle=true, vehicleState={speed:0,steering:0,heading:0,throttle:0,brakeLight:false};
 let keys={}, touch={};
@@ -86,7 +87,7 @@ function initMultiplayer(){
     mpWs=new WebSocket(wsBase.replace(/\/$/,'')+'/room/'+encodeURIComponent(room));
     mpWs.onmessage=(e)=>{ try{ const m=JSON.parse(e.data); if(m.type!=='peer'||!m.id) return;
       let peer=mpPeers.get(m.id);
-      if(!peer){ const mesh=buildVehicleMesh(THREE,'quantum',{color:0x38bdf8,plain:true,envMap:envTex}); scene.add(mesh); peer={mesh,tx:m.x,tz:m.z,th:m.heading||0}; mpPeers.set(m.id,peer); logDispatch('Another driver joined the room','good'); }
+      if(!peer){ const mesh=buildVehicleMesh(THREE,'quantum',{color:0x38bdf8,plain:true,envMap:envTex}); worldRoot.add(mesh); peer={mesh,tx:m.x,tz:m.z,th:m.heading||0}; mpPeers.set(m.id,peer); logDispatch('Another driver joined the room','good'); }
       peer.tx=m.x; peer.tz=m.z; peer.th=m.heading||0; }catch(err){} };
     mpWs.onopen=()=>{ logDispatch('Multiplayer room joined: '+room,'good'); toast('Multiplayer room joined — other drivers will appear as blue taxis.'); };
     mpWs.onerror=()=>{ logDispatch('Multiplayer connection failed','alert'); };
@@ -199,7 +200,7 @@ function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=play
   const onboardPax=shift?shift.passengers.filter(q=>q.state==='onboard'&&q.seatIdx!==undefined):[];
   for(const q of onboardPax){ if(q.seatMesh){ q.seatMesh.parent?.remove(q.seatMesh); q.seatMesh=null; } }
   farePasses=[];
-  _glassKey=''; scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
+  _glassKey=''; scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; worldRoot.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
   const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } }
   ensureCabin(); dropPhysics(); if(preset().physics) ensurePhysics(); }
 function syncCustomiseUI(){
@@ -346,7 +347,7 @@ function startShift(route){
       mesh.position.set(qx, worldData?.heightAt?worldData.heightAt(qx,qz):0, qz);
       mesh.rotation.y=Math.atan2(bx-qx,bz-qz);
     }
-    scene.add(mesh);
+    worldRoot.add(mesh);
     attachHailSign(mesh,route);
     const kind=commuterKind(i*37+Math.floor(Math.random()*500)), lug=luggageFor(kind);
     passengers.push({id:i,name:pickName(),destId,destName:PLACES[destId].name,pickupId,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,hailX,hailZ,fareKm:routeKmBetween(pickupId,destId),phrase:randomPhrase(),urgent:Math.random()<0.16,kind,luggage:lug.kg,boardTime:lug.board});
@@ -655,7 +656,7 @@ function registerPedInspector(mesh,labelFn){
 }
 function addHitProxy(x,y,z,w,h,d,get){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({visible:false}));
-  m.position.set(x,y,z); m.visible=false; scene.add(m); return registerInspectable(m,get);
+  m.position.set(x,y,z); m.visible=false; worldRoot.add(m); return registerInspectable(m,get);
 }
 function pickEntity(){
   if(!built||!camera) return null;
@@ -824,6 +825,7 @@ async function buildGame(){
   renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05; renderer.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene(); scene.background=new THREE.Color(0x87b5d9); scene.fog=new THREE.Fog(0xcfe8f5,300,2600); // sunny Highveld: see across the metro, rain/mist still closes in
+  worldRoot=new THREE.Group(); scene.add(worldRoot);
   camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,1.2,4200); camera.position.set(-90,20,80); // near plane is set per camera mode in updateCamera
   // Image-based lighting for paint/glass/chrome reflections
   try{ const pmrem=new THREE.PMREMGenerator(renderer); envTex=pmrem.fromScene(new RoomEnvironment(),0.04).texture; scene.environment=envTex; scene.environmentIntensity=0.5; }catch(err){ console.error('env',err); }
@@ -850,32 +852,32 @@ async function buildGame(){
   const cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1,transparent:true,opacity:0.85,flatShading:true});
   cloudMatRef=cloudMat;
   const rnd=seededRandom(42);
-  for(let i=0;i<28;i++){ const cl=new THREE.Group(); for(let j=0;j<4;j++){ const s=new THREE.Mesh(new THREE.SphereGeometry(14+rnd()*22,7,6),cloudMat); s.position.set(j*18-27,rnd()*6,rnd()*16-8); s.scale.y=0.42; cl.add(s);} const cy=150+rnd()*90; cl.position.set(-1400+rnd()*2800,cy,-1400+rnd()*2600); cl.userData.baseY=cy; scene.add(cl); clouds.push(cl); }
+  for(let i=0;i<28;i++){ const cl=new THREE.Group(); for(let j=0;j<4;j++){ const s=new THREE.Mesh(new THREE.SphereGeometry(14+rnd()*22,7,6),cloudMat); s.position.set(j*18-27,rnd()*6,rnd()*16-8); s.scale.y=0.42; cl.add(s);} const cy=150+rnd()*90; cl.position.set(-1400+rnd()*2800,cy,-1400+rnd()*2600); cl.userData.baseY=cy; worldRoot.add(cl); clouds.push(cl); }
   // rain
   const rainGeo=new THREE.BufferGeometry(); const rp=new Float32Array(1500*3);
   for(let i=0;i<1500;i++){ rp[i*3]=Math.random()*120-60; rp[i*3+1]=Math.random()*60; rp[i*3+2]=Math.random()*120-60; }
   rainGeo.setAttribute('position',new THREE.BufferAttribute(rp,3));
   rainPoints=new THREE.Points(rainGeo,new THREE.PointsMaterial({color:0xaed6f1,size:0.95,transparent:true,opacity:0.9}));
-  rainPoints.visible=false; scene.add(rainPoints);
+  rainPoints.visible=false; worldRoot.add(rainPoints);
   // Dust kicked up on gravel/dirt
   { const dg=new THREE.BufferGeometry(); const dp=new Float32Array(240*3); dg.setAttribute('position',new THREE.BufferAttribute(dp,3));
     dustData=[]; for(let i=0;i<240;i++) dustData.push({life:0,vx:0,vy:0,vz:0});
     const dustCanvas=document.createElement('canvas'); dustCanvas.width=dustCanvas.height=64; { const g2=dustCanvas.getContext('2d'); const rg=g2.createRadialGradient(32,32,2,32,32,30); rg.addColorStop(0,'rgba(255,255,255,0.85)'); rg.addColorStop(1,'rgba(255,255,255,0)'); g2.fillStyle=rg; g2.fillRect(0,0,64,64); }
     const dustTex=new THREE.CanvasTexture(dustCanvas);
     dustPoints=new THREE.Points(dg,new THREE.PointsMaterial({color:0xc2a878,size:3.2,map:dustTex,transparent:true,opacity:0.3,depthWrite:false}));
-    dustPoints.visible=false; dustPoints.frustumCulled=false; scene.add(dustPoints);
+    dustPoints.visible=false; dustPoints.frustumCulled=false; worldRoot.add(dustPoints);
     const sg=new THREE.BufferGeometry(); const sp2=new Float32Array(120*3); sg.setAttribute('position',new THREE.BufferAttribute(sp2,3));
     smokeData=[]; for(let i=0;i<120;i++) smokeData.push({life:0,vx:0,vy:0,vz:0});
     smokePoints=new THREE.Points(sg,new THREE.PointsMaterial({color:0x9aa0a6,size:2.0,map:dustTex,transparent:true,opacity:0.4,depthWrite:false}));
-    smokePoints.visible=false; smokePoints.frustumCulled=false; scene.add(smokePoints); }
+    smokePoints.visible=false; smokePoints.frustumCulled=false; worldRoot.add(smokePoints); }
   // Rain ripples on the road surface: instanced expanding rings
   { const mat=new THREE.MeshBasicMaterial({color:0xcfe4f2,transparent:true,opacity:0,depthWrite:false});
     rainRipples=new THREE.InstancedMesh(new THREE.RingGeometry(0.3,0.42,14),mat,80);
-    rainRipples.frustumCulled=false; rainRipples.instanceMatrix.setUsage(THREE.DynamicDrawUsage); rainRipples.visible=false; scene.add(rainRipples);
+    rainRipples.frustumCulled=false; rainRipples.instanceMatrix.setUsage(THREE.DynamicDrawUsage); rainRipples.visible=false; worldRoot.add(rainRipples);
     for(let i=0;i<80;i++) rippleData.push({x:0,z:0,y:0,t:Math.random(),life:0.45+Math.random()*0.5}); }
   // Drifting cloud shadows: big soft discs that slide across the veld
   { const cm=new THREE.MeshBasicMaterial({color:0x0b1a12,transparent:true,opacity:0.06,depthWrite:false});
-    for(let i=0;i<7;i++){ const p=new THREE.Mesh(new THREE.CircleGeometry(90+rnd()*70,16),cm); p.rotation.x=-Math.PI/2; p.position.set(-1400+rnd()*2800,58,-1400+rnd()*2600); scene.add(p); cloudShadows.push(p); } }
+    for(let i=0;i<7;i++){ const p=new THREE.Mesh(new THREE.CircleGeometry(90+rnd()*70,16),cm); p.rotation.x=-Math.PI/2; p.position.set(-1400+rnd()*2800,58,-1400+rnd()*2600); worldRoot.add(p); cloudShadows.push(p); } }
   // Birds overhead, by species: wheeling pigeons, commuting hadedas in a V, soaring raptors
   { const birdGeo=new THREE.BufferGeometry();
     birdGeo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,-0.35, -0.95,0.28,0.08, 0,0,0.42,  0,0,-0.35, 0,0,0.42, 0.95,0.28,0.08],3));
@@ -887,16 +889,16 @@ async function buildGame(){
     flockStates=flockDefs.map((f,i)=>({kind:f.kind,x:0,z:0,heading:i*2.1,ang:0}));
     for(const [fi,f] of flockDefs.entries()){
       const bm=new THREE.MeshBasicMaterial({color:f.col,side:THREE.DoubleSide});
-      for(let i=0;i<f.n;i++){ const b=new THREE.Mesh(birdGeo,bm); b.scale.set(f.size,f.size,f.size); scene.add(b);
+      for(let i=0;i<f.n;i++){ const b=new THREE.Mesh(birdGeo,bm); b.scale.set(f.size,f.size,f.size); worldRoot.add(b);
         birdData.push({mesh:b,kind:f.kind,fi,slot:i,ph:rnd()*6.28,ox:(rnd()-0.5)*20,oz:(rnd()-0.5)*16,oy:rnd()*5,cx:0,cz:0}); } } }
   // Plastic bags tumbling along the verges
   { ambientBagMat=new THREE.MeshStandardMaterial({color:0xdfe6ea,roughness:0.75,side:THREE.DoubleSide});
-    for(let i=0;i<10;i++){ const b=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.5),ambientBagMat); scene.add(b);
+    for(let i=0;i<10;i++){ const b=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.5),ambientBagMat); worldRoot.add(b);
       bagData.push({mesh:b,x:0,z:0,h:2+Math.random()*5,vy:0.15+Math.random()*0.4,spin:Math.random()*3,ph:Math.random()*6}); } }
   // Skid marks: a pooled ring of dark quads laid under the rear wheels when they lock or spin
   { const mat=new THREE.MeshBasicMaterial({color:0x141414,transparent:true,opacity:0.42,depthWrite:false});
     skidMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.3,0.85),mat,220);
-    skidMesh.frustumCulled=false; skidMesh.visible=false; scene.add(skidMesh);
+    skidMesh.frustumCulled=false; skidMesh.visible=false; worldRoot.add(skidMesh);
     const zero=new THREE.Matrix4().makeScale(0,0,0); for(let i=0;i<220;i++) skidMesh.setMatrixAt(i,zero); }
   // Rain on the windscreen (dashboard view): procedural beads + streaks running down the glass
   { rainGlassMat=new THREE.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false,
@@ -924,14 +926,14 @@ async function buildGame(){
     rg.addColorStop(0,'rgba(255,255,255,0.75)'); rg.addColorStop(1,'rgba(255,255,255,0)'); g2.fillStyle=rg; g2.fillRect(0,0,64,64);
     const tex=new THREE.CanvasTexture(c);
     fireSmoke=new THREE.Points(geo,new THREE.PointsMaterial({color:0x8b8f93,size:2.6,map:tex,transparent:true,opacity:0.22,depthWrite:false}));
-    fireSmoke.frustumCulled=false; scene.add(fireSmoke);
+    fireSmoke.frustumCulled=false; worldRoot.add(fireSmoke);
     for(let i=0;i<72;i++) fireData.push({life:0,vx:0,vy:0,vz:0});
     for(const tv of (worldData?.taverns||[]).slice(0,4)) fireEmitters.push({x:tv.x+5,z:tv.z+7});
     if(!fireEmitters.length) for(const pl of Object.values(PLACES).slice(0,4)) fireEmitters.push({x:pl.x+30,z:pl.z+30}); }
 
   $('loadText').textContent='Building townships, CBD towers & taxi ranks…';
   await new Promise(r=>setTimeout(r,30));
-  worldData=buildWorld(THREE,scene); world=worldData.world;
+  worldData=buildWorld(THREE,worldRoot); world=worldData.world;
   if(envTex){ world.envMap=envTex; scene.traverse(o=>{ if(o.isMesh&&o.material&&o.material.isMeshStandardMaterial) o.material.envMapIntensity=0.12; }); }
   // Street animals: township dogs and cats that wander their home streets
   { const homes=['katlehong','soweto','tembisa','alexandra','umlazi','germiston','joburg','pretoria'];
@@ -939,13 +941,13 @@ async function buildGame(){
       const home=PLACES[homes[hi%homes.length]]; const a={mesh:buildAnimalMesh(THREE,kind),kind,home:{x:home.x,z:home.z},tx:home.x,tz:home.z,yaw:Math.random()*6.28,phase:Math.random()*6,pause:Math.random()*2,speed:kind==='cat'?1.3:2.4};
       a.mesh.position.set(home.x+(Math.random()-0.5)*50,0,home.z+(Math.random()-0.5)*50);
       a.mesh.position.y=worldData.heightAt(a.mesh.position.x,a.mesh.position.z);
-      scene.add(a.mesh); animalData.push(a); pickAnimalTarget(a); };
+      worldRoot.add(a.mesh); animalData.push(a); pickAnimalTarget(a); };
     for(let i=0;i<12;i++) mkAnimal('dog',i);
     for(let i=0;i<7;i++) mkAnimal('cat',i+3); }
   // Aircraft: airliner crossing high overhead, a light plane between towns, a police/traffic helicopter
   { const mkAircraft=(kind)=>{
       const a={mesh:buildAircraftMesh(THREE,kind),kind,heading:Math.random()*6.28,speed:kind==='jet'?135:kind==='prop'?27:13,alt:kind==='jet'?230:kind==='prop'?80:28,tx:0,tz:0,cx:0,cz:0,ang:Math.random()*6.28,ph:Math.random()*6};
-      scene.add(a.mesh); aircraftData.push(a); spawnAircraft(a); };
+      worldRoot.add(a.mesh); aircraftData.push(a); spawnAircraft(a); };
     mkAircraft('jet'); mkAircraft('jet'); mkAircraft('prop'); mkAircraft('heli'); }
 
   $('loadText').textContent='Spawning traffic, pedestrians & Metro Police…';
@@ -954,7 +956,7 @@ async function buildGame(){
   const start=S.pos&&S.pos.x?S.pos:{x:-90,z:20,heading:0};
   playerVehicle=buildVehicleMesh(THREE,S.vehicle||'quantum',playerVehicleOpts());
   const sy=(worldData.heightAt?worldData.heightAt(start.x,start.z):0)+(world.roadLiftAt?world.roadLiftAt(start.x,start.z):0.175);
-  playerVehicle.position.set(start.x,sy,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
+  playerVehicle.position.set(start.x,sy,start.z); playerVehicle.rotation.y=start.heading||0; worldRoot.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();
   registerVehicleInspector(playerVehicle,{player:true});
   ensureCabin(); if(preset().physics) ensurePhysics();
@@ -963,8 +965,8 @@ async function buildGame(){
   { const beam=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,80,14,1,true),new THREE.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.16,side:THREE.DoubleSide,depthWrite:false}));
     beam.position.y=40; const ring=new THREE.Mesh(new THREE.RingGeometry(5,7,28),new THREE.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.75,side:THREE.DoubleSide,depthWrite:false}));
     ring.rotation.x=-Math.PI/2; ring.position.y=0.4;
-    destBeacon=new THREE.Group(); destBeacon.add(beam,ring); destBeacon.visible=false; scene.add(destBeacon); }
-  onFootPerson=makePerson(THREE,777); onFootPerson.visible=false; scene.add(onFootPerson);
+    destBeacon=new THREE.Group(); destBeacon.add(beam,ring); destBeacon.visible=false; worldRoot.add(destBeacon); }
+  onFootPerson=makePerson(THREE,777); onFootPerson.visible=false; worldRoot.add(onFootPerson);
   // Traffic
   syncTrafficDensity();
   spawnTrains();
@@ -974,7 +976,7 @@ async function buildGame(){
   // Parked NPC taxis at ranks (varied liveries)
   const taxiPalette=[0xffffff,0xf5f5f4,0xe7e5e4,0xfacc15,0xd6d3d1];
   const rankTypes=['quantum','quantum','hiace','nv350','foton','siyaya','supert','zolabudd','sprinter'];
-  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,rankTypes[Math.floor(Math.random()*rankTypes.length)],{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true,envMap:envTex}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; scene.add(t); parkedMeshes.push(t); markLodSmall(t); registerVehicleInspector(t,{parked:true}); worldData.colliders.push({x:t.position.x,z:t.position.z,hw:t.userData.spec.wid/2,hd:t.userData.spec.len/2,rot:t.rotation.y}); }
+  for(const rank of worldData.ranks){ const t=buildVehicleMesh(THREE,rankTypes[Math.floor(Math.random()*rankTypes.length)],{color:taxiPalette[Math.floor(Math.random()*taxiPalette.length)],plain:true,envMap:envTex}); t.position.set(rank.x+8,(rank.y||0),rank.z-8); t.rotation.y=Math.random()*0.6-0.3; worldRoot.add(t); parkedMeshes.push(t); markLodSmall(t); registerVehicleInspector(t,{parked:true}); worldData.colliders.push({x:t.position.x,z:t.position.z,hw:t.userData.spec.wid/2,hd:t.userData.spec.len/2,rot:t.rotation.y}); }
   // Parked street cars in suburbs / near places (off the carriageway)
   { const carTypes=['corolla','polo','golf','hilux','ranger','quantum']; const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0x16a34a,0xfacc15,0x7c3aed];
     let parked=0;
@@ -987,19 +989,19 @@ async function buildGame(){
       const nx=-uz,nz=ux; const off=11+(Math.random()*3);
       const sgn=Math.random()<0.5?-1:1; const px=mx+nx*off*sgn,pz=mz+nz*off*sgn;
       const car=buildVehicleMesh(THREE,carTypes[Math.floor(Math.random()*carTypes.length)],{color:carCols[Math.floor(Math.random()*carCols.length)],plain:true,envMap:envTex});
-      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(sgn>0?Math.PI:0); /* left side faces A->B, right side faces B->A */ scene.add(car); parkedMeshes.push(car); markLodSmall(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
+      car.position.set(px,worldData.heightAt(px,pz),pz); car.rotation.y=Math.atan2(-ux,-uz)+(sgn>0?Math.PI:0); /* left side faces A->B, right side faces B->A */ worldRoot.add(car); parkedMeshes.push(car); markLodSmall(car); registerVehicleInspector(car,{parked:true}); worldData.colliders.push({x:px,z:pz,hw:car.userData.spec.wid/2,hd:car.userData.spec.len/2,rot:car.rotation.y}); parked++; } }
   // Pedestrians: walking + rank queues
   for(let i=0;i<36;i++){ const place=Object.values(PLACES)[i%Object.values(PLACES).length]; const ped=new Pedestrian(THREE,world,scene,place.x+(Math.random()*80-40),place.z+(Math.random()*80-40)); ped.pos.y=worldData.heightAt(ped.pos.x,ped.pos.z); peds.push(ped); markLodSmall(ped.mesh); registerPedInspector(ped.mesh,()=>'Walking the pavement'); }
   // Bicycles on local/gravel roads in townships (never freeways)
   { const townships=Object.values(PLACES).filter(p=>p.district==='township');
     for(let i=0;i<10;i++){ const pl=townships[i%townships.length]; const bk=new Bicycle(THREE,world,scene,pl.x+(Math.random()*30-15),pl.z+(Math.random()*30-15)); bikes.push(bk); markLodSmall(bk.mesh);
       registerInspectable(bk.mesh,()=>({title:'Cyclist',short:'Bicycle • local roads only',rows:[['Mode','Bicycle'],['Roads','Local / gravel (no freeways)'],['Area',nearestPlace(bk.pos.x,bk.pos.z).name]],note:'Bicycles are prohibited on SA freeways — these riders stick to township streets.',gpsPlaceId:nearestPlace(bk.pos.x,bk.pos.z).id,focusObj:bk.mesh})); } }
-  for(const rank of worldData.ranks){ for(let i=0;i<3;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-9+i*3.2,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); scene.add(p); rankPeds.push(p); markLodSmall(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
+  for(const rank of worldData.ranks){ for(let i=0;i<3;i++){ const p=makePerson(THREE,Math.floor(Math.random()*9999)); p.position.set(rank.x-9+i*3.2,(rank.y||0),rank.z+5); p.rotation.y=Math.PI+ (Math.random()-0.5); worldRoot.add(p); rankPeds.push(p); markLodSmall(p); registerPedInspector(p,()=>'Queueing at '+rank.name+' rank'); } }
   // Queue marshals: hi-vis, arm raised calling the route at each rank
   for(const rank of worldData.ranks){ const m=makePerson(THREE,9000+Math.floor(Math.random()*900));
     const vest=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.34,0.44,10,1,true),new THREE.MeshStandardMaterial({color:0xf97316,roughness:0.85,side:THREE.DoubleSide}));
     vest.position.y=1.22; vest.scale.z=0.82; m.add(vest);
-    m.position.set(rank.x+9,(rank.y||0),rank.z+6.5); m.rotation.y=Math.atan2(rank.x-m.position.x,rank.z-m.position.z); m.userData.role='marshal'; scene.add(m); marshals.push(m);
+    m.position.set(rank.x+9,(rank.y||0),rank.z+6.5); m.rotation.y=Math.atan2(rank.x-m.position.x,rank.z-m.position.z); m.userData.role='marshal'; worldRoot.add(m); marshals.push(m);
     registerPedInspector(m,()=>'Queue Marshal — loads taxis by route, calls the destination'); }
   // Street vendors on township street edges (spaza-front trading shares the road reserve)
   { let placed=0, eligV=0; const rndV=seededRandom(4242);
@@ -1020,9 +1022,9 @@ async function buildGame(){
         for(let fi=0;fi<3;fi++){ const fruit=new THREE.Mesh(new THREE.SphereGeometry(0.09,7,6),new THREE.MeshStandardMaterial({color:fi%2?0xf97316:0xdc2626,roughness:0.6})); fruit.position.set(crate.position.x-0.12+fi*0.12,1.2,crate.position.z); stall.add(fruit); } }
       const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,2.2,6),new THREE.MeshStandardMaterial({color:0x6b7280,metalness:0.6,roughness:0.4})); pole.position.set(0.7,1.4,-0.3); stall.add(pole);
       const umb=new THREE.Mesh(new THREE.ConeGeometry(1.5,0.55,9),new THREE.MeshStandardMaterial({color:umbCols[placed%4],roughness:0.9})); umb.position.set(0.4,2.55,-0.2); umb.castShadow=true; stall.add(umb);
-      stall.position.set(vx,gy,vz); stall.rotation.y=Math.atan2(-nx*sd,-nz*sd); scene.add(stall);
+      stall.position.set(vx,gy,vz); stall.rotation.y=Math.atan2(-nx*sd,-nz*sd); worldRoot.add(stall);
       worldData.colliders.push({x:vx,z:vz,hw:1.1,hd:0.8,rot:stall.rotation.y});
-      const vendor=makePerson(THREE,3000+placed*77); vendor.position.set(vx-nx*sd*1.9,gy,vz-nz*sd*1.9); vendor.rotation.y=stall.rotation.y; vendor.userData.role='vendor'; scene.add(vendor); rankPeds.push(vendor);
+      const vendor=makePerson(THREE,3000+placed*77); vendor.position.set(vx-nx*sd*1.9,gy,vz-nz*sd*1.9); vendor.rotation.y=stall.rotation.y; vendor.userData.role='vendor'; worldRoot.add(vendor); rankPeds.push(vendor);
       const svx=vx,svz=vz; registerInspectable(stall,()=>({title:'Street vendor',short:'Fruit & snacks • township street edge',rows:[['Area',nearestPlace(svx,svz).name]],note:'Street-edge trading — vendors, spazas and pedestrians share the road reserve in township grids.',gpsPlaceId:nearestPlace(svx,svz).id,focusObj:stall}));
       placed++; }
     if(placed) logDispatch(placed+' street vendors trading at township street edges','good'); }
@@ -1040,7 +1042,7 @@ async function buildGame(){
       const route=ROUTES.find(r=>r.from===nearPlace[0].id)||ROUTES[0];
       const hp=makePerson(THREE,4000+placedH*53);
       hp.position.set(hx,worldData.heightAt(hx,hz),hz); hp.rotation.y=Math.atan2(-nx*sd,-nz*sd);
-      hp.userData.role='hailer'; scene.add(hp); attachHailSign(hp,route); hailers.push(hp); rankPeds.push(hp);
+      hp.userData.role='hailer'; worldRoot.add(hp); attachHailSign(hp,route); hailers.push(hp); rankPeds.push(hp);
       const hxp=hx,hzp=hz,rtn=route.name;
       registerPedInspector(hp,()=>({title:'Waiting for a taxi',short:rtn,rows:[['Route',rtn],['Spot','Roadside stop — hand sign up']],note:'Commuter flagging down the taxi for their route — stop beside them on an active shift (F).',gpsPlaceId:nearPlace[0].id,focusObj:hp}));
       placedH++; }
@@ -1048,13 +1050,13 @@ async function buildGame(){
   // Tavern patrons gathered outside
   for(const tv of worldData.taverns||[]){ const fx=Math.sin(tv.ry),fz=Math.cos(tv.ry),px=Math.cos(tv.ry),pz=-Math.sin(tv.ry);
     for(let i=0;i<5;i++){ const p=makePerson(THREE,Math.floor(Math.random()*99999)); const of=5.8+Math.random()*3.4, ox=Math.random()*10-5;
-      p.position.set(tv.x+fx*of+px*ox,worldData.heightAt(tv.x+fx*of+px*ox,tv.z+fz*of+pz*ox),tv.z+fz*of+pz*ox); p.rotation.y=tv.ry+(Math.random()*1.4-0.7); scene.add(p); rankPeds.push(p); markLodSmall(p); registerPedInspector(p,()=>'At '+tv.name); } }
+      p.position.set(tv.x+fx*of+px*ox,worldData.heightAt(tv.x+fx*of+px*ox,tv.z+fz*of+pz*ox),tv.z+fz*of+pz*ox); p.rotation.y=tv.ry+(Math.random()*1.4-0.7); worldRoot.add(p); rankPeds.push(p); markLodSmall(p); registerPedInspector(p,()=>'At '+tv.name); } }
   // Hero taxi: Blender/BlendRelay-modelled Quantum showcased at the Joburg CBD rank
   try{ const gltf=await new GLTFLoader().loadAsync('assets/quantum-hero.glb'); const hero=gltf.scene;
     const jr=worldData.ranks.find(r=>r.placeId==='joburg');
     hero.position.set(jr.x+17,(jr.y||0),jr.z+11); hero.rotation.y=Math.PI/2+0.35;
     hero.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
-    scene.add(hero); (window.__heroMeshes=window.__heroMeshes||[]).push(hero);
+    worldRoot.add(hero); (window.__heroMeshes=window.__heroMeshes||[]).push(hero);
     const hb=new THREE.Box3().setFromObject(hero); const hsize=new THREE.Vector3(); hb.getSize(hsize);
     worldData.colliders.push({x:hero.position.x,z:hero.position.z,hw:hsize.z/2,hd:hsize.x/2,rot:hero.rotation.y+Math.PI/2});
     registerInspectable(hero,()=>({title:'Toyota Quantum — Hero Taxi',short:'BlendRelay showcase minibus • Mageza United',
@@ -1067,7 +1069,7 @@ async function buildGame(){
     try{ const gltf=await new GLTFLoader().loadAsync(file); const m=gltf.scene;
       m.position.set(x,worldData.heightAt(x,z),z); m.rotation.y=rotY;
       m.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
-      scene.add(m); (window.__heroMeshes=window.__heroMeshes||[]).push(m);
+      worldRoot.add(m); (window.__heroMeshes=window.__heroMeshes||[]).push(m);
       const bb=new THREE.Box3().setFromObject(m); const sz=new THREE.Vector3(); bb.getSize(sz);
       worldData.colliders.push({x,z,hw:sz.z/2,hd:sz.x/2,rot:rotY+Math.PI/2});
       registerInspectable(m,()=>({title,short:note.split('.')[0],rows:[['Model',title],['Length',sz.x.toFixed(1)+' m'],['Width',sz.z.toFixed(1)+' m']],note,gpsPlaceId:placeId,focusObj:m}));
@@ -1083,7 +1085,7 @@ async function buildGame(){
       const rx=mall.x+30, rz2=mall.z+30, rrot=2.2;
       rs.position.set(rx,worldData.heightAt(rx,rz2),rz2); rs.rotation.y=rrot;
       rs.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
-      scene.add(rs);
+      worldRoot.add(rs);
       for(const [lx,lz] of [[3.6,2.7],[3.6,-2.7],[-3.6,2.7],[-3.6,-2.7]]){
         const wx=rx+lx*Math.cos(rrot)+lz*Math.sin(rrot), wz=rz2-lx*Math.sin(rrot)+lz*Math.cos(rrot);
         worldData.colliders.push({circle:true,x:wx,z:wz,r:0.45}); }
@@ -1096,10 +1098,10 @@ async function buildGame(){
   for(const rank of worldData.ranks){ const place=PLACES[rank.placeId]; const cv=document.createElement('canvas'); cv.width=256; cv.height=96;
     const tex=new THREE.CanvasTexture(cv); tex.colorSpace=THREE.SRGBColorSpace;
     const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false})); spr.scale.set(11,4.2,1); spr.renderOrder=20;
-    spr.position.set(rank.x,(rank.y||0)+12.5,rank.z); spr.visible=false; scene.add(spr);
+    spr.position.set(rank.x,(rank.y||0)+12.5,rank.z); spr.visible=false; worldRoot.add(spr);
     demandSprites.push({sprite:spr,canvas:cv,tex,place,last:-1}); }
   // Buildings, ranks, petrol, signals, cameras → inspector hit proxies / meshes
-  const focusDummy=new THREE.Object3D(); scene.add(focusDummy);
+  const focusDummy=new THREE.Object3D(); worldRoot.add(focusDummy);
   const buildingGet=list=>hit=>{ const b=list[hit?.instanceId??0]; if(!b) return {title:'Building',short:'',rows:[],note:''};
     const np=nearestPlace(b.x,b.z); focusDummy.position.set(b.x,(b.gy||0)+b.h*0.4,b.z);
     return {title:' Building — '+np.name, short:np.name+' • '+b.district+' • ≈'+Math.max(1,Math.round(b.h/3.2))+' floors',
@@ -1144,7 +1146,7 @@ const TRAIN_PLANS={
 function spawnTrains(){
   for(const rl of worldData.railLines||[]){ const plan=TRAIN_PLANS[rl.def.id]; if(!plan) continue;
     for(let si=0;si<plan.sets;si++){
-      const built=buildTrainMesh(THREE,plan.type,plan.cars); scene.add(built.group);
+      const built=buildTrainMesh(THREE,plan.type,plan.cars); worldRoot.add(built.group);
       const tr={def:rl.def,curve:rl.curve,len:rl.len,speed:plan.speed,s:plan.sets>1?rl.len*(si/plan.sets):Math.random()*rl.len,dir:si%2?-1:1,dwell:0,speedCur:plan.speed,cars:built.cars,root:built.group,plan,stations:rl.stations,rowsY:rl.rowsY,rowStep:rl.rowStep};
       trains.push(tr);
       const car0=built.cars[0];
@@ -1775,7 +1777,7 @@ function spawnDayCauses(){
   } else {
     for(let i=0;i<6;i++){ const cone=new THREE.Mesh(new THREE.ConeGeometry(0.4,1,8),new THREE.MeshStandardMaterial({color:0xf97316})); cone.position.set(-4+i*1.6,0.5,0); g.add(cone); }
   }
-  g.position.set(x,worldData.heightAt(x,z),z); g.userData.cause=true; scene.add(g);
+  g.position.set(x,worldData.heightAt(x,z),z); g.userData.cause=true; worldRoot.add(g);
   activeCauses.push({type:cause,x,z,r:22});
   toast('Road ahead: '+CAUSES[cause].label+' — expect a queue.');
 }
@@ -1893,8 +1895,8 @@ function updateEnvironment(dt){
   scene.fog.far=Math.max(320,2600-amtRain*1500-amtFog*2050-amtCloud*1200);
   const sunAngle=((clock-6)/12)*Math.PI; const elev=Math.sin(sunAngle);
   const px=playerVehicle.position.x,pz=playerVehicle.position.z;
-  sun.position.set(px+Math.cos(sunAngle)*420, Math.max(70,elev*420), pz-260);
-  sun.target.position.set(px,0,pz);
+  sun.position.set(px-worldOrigin.x+Math.cos(sunAngle)*420, Math.max(70,elev*420), pz-worldOrigin.z-260);
+  sun.target.position.set(px-worldOrigin.x,0,pz-worldOrigin.z);
   { const ext=camMode===3?240:135; const sc=sun.shadow.camera; if(Math.abs(sc.right-ext)>2){ sc.left=-ext; sc.right=ext; sc.top=ext; sc.bottom=-ext; sc.updateProjectionMatrix(); } }
   scene.environmentIntensity=0.62*Math.max(0.12,sky.bSi/2.2)*(1-amtRain*0.35-amtFog*0.3); // HDRI dimmed by night/rain
   if(skyDome&&skyUniforms){ skyDome.position.set(px,0,pz); skyUniforms.top.value.copy(scene.background).multiplyScalar(0.62); skyUniforms.horizon.value.copy(scene.fog.color); }
@@ -2060,6 +2062,18 @@ function updateInteriorGlass(){
     }
   });
 }
+function updateFloatingOrigin(){
+  if(!worldRoot||!playerVehicle) return;
+  const p=playerVehicle.position;
+  if(!shouldShift(p.x,p.z)) return;
+  const no=newOrigin(p.x,p.z), d=shiftDelta(worldOrigin,no);
+  if(!d.x&&!d.z) return;
+  worldOrigin=no;
+  worldRoot.position.x-=d.x; worldRoot.position.z-=d.z;
+  if(camera){ camera.position.x-=d.x; camera.position.z-=d.z; }
+  if(sun){ sun.position.x-=d.x; sun.position.z-=d.z; sun.target.position.x-=d.x; sun.target.position.z-=d.z; }
+  logDispatch('Floating origin re-centred — world coordinates stay precise','info');
+}
 function updateCamera(dt){
   updateInteriorGlass();
   if(cabin) cabin.visible=inVehicle&&camMode===2;
@@ -2107,11 +2121,11 @@ function updateCamera(dt){
   if(camMode===3){ // God view: elevated orbit rig around the player (pan via drag-orbit, zoom via wheel)
     const dist=clamp(camOrbit.dist*5.5,26,130), pitch=clamp(camOrbit.pitch+0.55,0.65,1.25);
     const yaw=vehicleState.heading+camOrbit.yaw;
-    const cx=focus.x+Math.sin(yaw)*Math.cos(pitch)*dist, cz=focus.z+Math.cos(yaw)*Math.cos(pitch)*dist;
+    const cx=focus.x+Math.sin(yaw)*Math.cos(pitch)*dist-worldOrigin.x, cz=focus.z+Math.cos(yaw)*Math.cos(pitch)*dist-worldOrigin.z;
     let cy=focus.y+Math.sin(pitch)*dist+2;
-    if(hAt) cy=Math.max(cy,hAt(cx,cz)+3);
+    if(hAt) cy=Math.max(cy,hAt(cx+worldOrigin.x,cz+worldOrigin.z)+3);
     camera.position.x=expDamp(camera.position.x,cx,5,dt); camera.position.y=expDamp(camera.position.y,cy,5,dt); camera.position.z=expDamp(camera.position.z,cz,5,dt);
-    camera.lookAt(focus.x,focus.y+1,focus.z); return;
+    camera.lookAt(focus.x-worldOrigin.x,focus.y+1,focus.z-worldOrigin.z); return;
   }
   // Spring-arm chase: the follow direction eases toward the car's heading instead of snapping to it,
   // so turning at speed swings the view smoothly instead of whipping the car around the screen.
@@ -2119,11 +2133,11 @@ function updateCamera(dt){
   camOrbit.followYaw=camOrbit.followYaw===undefined?followTgt:dampAngle(camOrbit.followYaw,followTgt,inVehicle?3.4:2.6,dt);
   const viewYaw=camOrbit.followYaw+camOrbit.yaw;
   const dist=camOrbit.dist+(inVehicle?clamp(Math.abs(vehicleState.speed)*0.045,0,3.2):0);
-  const cx=focus.x+Math.sin(viewYaw)*Math.cos(camOrbit.pitch)*dist;
-  const cz=focus.z+Math.cos(viewYaw)*Math.cos(camOrbit.pitch)*dist;
+  const cx=focus.x+Math.sin(viewYaw)*Math.cos(camOrbit.pitch)*dist-worldOrigin.x;
+  const cz=focus.z+Math.cos(viewYaw)*Math.cos(camOrbit.pitch)*dist-worldOrigin.z;
   let cy=focus.y+Math.sin(camOrbit.pitch)*dist+1.2;
-  // Terrain-aware clamp: never dive under hills
-  if(hAt) cy=Math.max(cy,hAt(cx,cz)+1.7);
+  // Terrain-aware clamp: never dive under hills (sample absolute coords)
+  if(hAt) cy=Math.max(cy,hAt(cx+worldOrigin.x,cz+worldOrigin.z)+1.7);
   // Spring arm: positional lag, framerate independent
   camera.position.x=expDamp(camera.position.x,cx,5.5,dt);
   camera.position.y=expDamp(camera.position.y,Math.max(1.6,cy),6,dt);
@@ -2131,9 +2145,9 @@ function updateCamera(dt){
   // Look ahead along the *smoothed* view direction (not the steering input), so the framing is stable
   const h=camOrbit.followYaw, fwdX=-Math.sin(h), fwdZ=-Math.cos(h);
   const look=inVehicle?clamp(spd*0.45,0,14):0;
-  let lx=focus.x+fwdX*look, ly=focus.y+1.6, lz=focus.z+fwdZ*look;
+  let lx=focus.x+fwdX*look-worldOrigin.x, ly=focus.y+1.6, lz=focus.z+fwdZ*look-worldOrigin.z;
   // Dynamic focus framing: blend look target toward a locked inspector entity (double-click canvas to clear)
-  if(focusTarget&&focusTarget.position){ const fp=focusTarget.position; lx+=(fp.x-lx)*0.35; ly+=((fp.y+1)-ly)*0.35; lz+=(fp.z-lz)*0.35; }
+  if(focusTarget&&focusTarget.position){ const fp=focusTarget.position; lx+=(fp.x-worldOrigin.x-lx)*0.35; ly+=((fp.y+1)-ly)*0.35; lz+=(fp.z-worldOrigin.z-lz)*0.35; }
   camera.lookAt(lx,ly,lz);
 }
 
@@ -2500,6 +2514,7 @@ function loop(now){
     if(f.warn&&elapsed-(shift._fatigueAt||0)>180){ shift._fatigueAt=elapsed;
       toast('Driver fatigue: pull over and rest — steering is getting less precise.'); audio.beep(180,0.4,'sawtooth',0.12); }
     if(f.steerPenalty) driveInput.steer*=1-f.steerPenalty; }
+  updateFloatingOrigin();
   updateCamera(dt);
   updateCabin(dt); updateMirror(); updateDoor(dtSim);
   if(shakeAmp>0.004&&!reducedMotion){ camera.position.x+=(Math.random()-0.5)*shakeAmp; camera.position.y+=(Math.random()-0.5)*shakeAmp*0.7; shakeAmp*=Math.pow(0.0015,dt); }
