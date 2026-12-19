@@ -4,7 +4,7 @@ export const DEFAULT_SAVE=()=>({
   owned:['hiace'], vehicle:'hiace', vehicleColor:0xe7e5e4, colorFor:'hiace',
   inheritedHiAce:true, seenIntro:false,
   rimStyle:'modern', trimColor:0x14181d, association:'MAGEZA UNITED', soundSystem:false,
-  relationships:{}, businesses:[], rentalPaid:0,
+  relationships:{}, businesses:[], rentalPaid:0, rankRep:{},
   fuel:55, damage:0, licenceValid:true, overloadWarned:false,
   settings:{graphics:'high',traffic:50,weather:'auto',muted:false,radio:'kasi',camera:0,controls:'auto',handling:'standard',abs:true,tc:true,rumble:true,rumbleStrength:1,gameSpeed:1,overlay:'off',pip:false},
   odometer:0, tripKm:0, pos:{x:-90,z:10,heading:0}, day:1, clock:8,

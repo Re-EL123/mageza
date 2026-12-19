@@ -6,6 +6,7 @@ import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, neares
 import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, buildAnimalMesh, buildAircraftMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } from './regions.js';
+import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange } from './ranks.js';
 import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -245,6 +246,8 @@ function renderRoutes(place){
   $('routeFrom').innerHTML=`You are at <b>${place.name}</b> rank. Pick a route — passengers will be waiting at the rank.${isRental()?`<br><span style="color:#fbbf24">Owner's taxi: R180 rental deducted per shift. Buy your own minibus in the Garage to stop the fees.</span>`:''}`;
   const list=routesFrom(place.id);
   const all=list.length?list:ROUTES;
+  const dlevel=demandLevel(place.district,clock,day);
+  $('routeFrom').innerHTML+='<br><span style="color:#a7f3d0">Rank right now: '+demandLabel(dlevel)+' • departure fee '+fmtR(rankFee(worldData.ranks.find(r=>r.placeId===place.id)?.type||'formal',(S.rankRep||{})[place.id]??50))+'</span>';
   $('routeList').innerHTML=all.map(r=>{ const km=routeKm(r); const fare=Math.round(fareForDistanceKm(km,1,100));
     return `<div class="route-item"><div><b>${r.name}</b><span>${km.toFixed(1)} km • ≈${Math.max(4,Math.round(km/28*60))} min • fare ≈ ${fmtR(fare)} per passenger</span></div><button class="btn primary" data-route="${r.id}">Start shift</button></div>`;}).join('');
   $('routeList').querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>startShift(ROUTES.find(r=>r.id===b.dataset.route)));
@@ -262,11 +265,16 @@ function startShift(route){
   if(!route) return;
   if(isRental()){ const fee=180; if(S.wallet<fee){ pulseMoney(true); toast(`Need the R180 rental fee for this shift — you have ${fmtR(S.wallet)}. Take a delivery job first (dock).`); return; }
     S.wallet-=fee; S.rentalPaid=(S.rentalPaid||0)+fee; toast(`Rental paid ${fmtR(fee)} for the owner's ${VEHICLES[S.vehicle].short}`); logDispatch('Taxi rental −'+fmtR(fee),'alert'); }
+  // Rank departure fee (association / rank manager) — reliable drivers pay less.
+  const originPlace=PLACES[route.from], rk=rankFor(route.from);
+  const fee=rankFee(rk?.type||'formal',(S.rankRep||{})[route.from]??50);
+  if(fee>0){ if(S.wallet<fee){ toast(`Rank fee ${fmtR(fee)} — you need ${fmtR(fee)} to depart. Do a delivery job first.`); pulseMoney(true); return; }
+    S.wallet-=fee; S.rentalPaid=(S.rentalPaid||0)+fee; toast(`Rank fee ${fmtR(fee)} paid — ${marshalLine(demandLevel(originPlace.district,clock,day),(S.rankRep||{})[route.from]??50)}`); }
   clearShiftMeshes();
   stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0,missedStops:0};
   S.tripKm=0; // trip meter resets each shift
   const origin=PLACES[route.from], dest=PLACES[route.to];
-  const capN=capacity(); const n=capN>=12?Math.min(capN,12+Math.floor(Math.random()*4)):Math.max(2,capN); const passengers=[]; // taxis wait to fill up
+  const capN=capacity(); const n=waitingCount(capN,demandLevel(originPlace.district,clock,day)); const passengers=[]; // taxis wait to fill up
   const routePath=roadPath(route.from,route.to);
   const pathIdxOf={}; routePath.forEach((id,idx)=>{ pathIdxOf[id]=idx; });
   const stops=routePath.filter(id=>PLACES[id]); // places along this route, in order
@@ -475,6 +483,12 @@ function dropAllAt(destId){
   total+=tip+streakBonus+loyaltyBonus+urgentBonus;
   S.wallet+=total; S.xp+=xp; S.earnings+=total; S.trips+=alighting.length;
   S.reputation=clamp(S.reputation + (sat>=70?3: sat>=45?0:-6) + alighting.length,0,100);
+  // Rank reputation: the origin marshal remembers reliable drivers and pays a small tip.
+  { const rr=S.rankRep||(S.rankRep={}); const id=shift.origin.id;
+    const full=onboardCount()===0; const delta=repChange({missedStops:stats.missedStops,collisions:stats.collisions,fullLoad:full,onTime:durMins<=Math.max(5,alighting[0]?.fareKm/28*60)});
+    const before=rr[id]??50; rr[id]=clamp(before+delta,0,100);
+    if(rr[id]>before&&before<75&&rr[id]>=75){ const bonus=20; S.wallet+=bonus; toast('Marshal knows you now — R20 tip and better queue position at '+PLACES[id].name); }
+    if(rr[id]<before&&before>=40&&rr[id]<40) speech('Marshal: "Hey! Watch the queue next time, driver."'); }
   audio.cash(); pulseMoney(false);
   const lvl=careerForXp(S.xp);
   const extras=[tip?`tip ${fmtR(tip)}`:'',streakBonus?`hot-streak bonus ${fmtR(streakBonus)} (x${S.streak})`:'',loyaltyBonus?`loyal regulars ${fmtR(loyaltyBonus)}`:'',urgentBonus?`urgent bonus ${fmtR(urgentBonus)}`:''].filter(Boolean).join(' + ');

@@ -3,6 +3,7 @@ import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, network
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo, terrainTypeAt } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
+import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange } from '../src/ranks.js';
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, SURFACES, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
 
 // Graph: all named Gauteng places reachable
@@ -212,4 +213,21 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(surfaceParams('gravel').grip<surfaceParams('highway').grip,'gravel lowers grip');
   assert(surfaceParams('main').grip===surfaceParams('asphalt').grip,'unknown surface falls back to asphalt');
   console.log(`Surfaces: ${Object.keys(SURFACES).length} with grip values (asphalt 1.0, wet 0.64, gravel 0.5)`);
+}
+
+// --- Rank economy and commuter demand ---
+{
+  const am=demandLevel('township',7.5,5), noon=demandLevel('township',12.5,5), eve=demandLevel('cbd',17.5,5);
+  assert(am>noon,'township morning peak beats midday');
+  assert(eve>demandLevel('cbd',12.5,5),'CBD evening peak beats midday');
+  assert(demandLevel('township',11,5)>demandLevel('township',11,6),'Friday is busier than Saturday');
+  assert(demandLevel('township',11,30)>demandLevel('township',11,16),'month-end surge');
+  assert(demandLabel(0.9).includes('Packed')&&demandLabel(0.1).includes('Quiet'),'demand labels');
+  assert(rankFee('formal',50)>rankFee('informal',50),'formal rank costs more than informal');
+  assert(rankFee('formal',100)<rankFee('formal',50),'reputation lowers the fee');
+  assert(waitingCount(16,0.9)>waitingCount(16,0.2),'rush hour fills the taxi');
+  assert(waitingCount(16,1)<=16,'capacity respected');
+  assert(repChange({fullLoad:true})>repChange({missedStops:2,collisions:2}),'good driving improves rank standing');
+  assert(marshalLine(0.9).includes('Hamba')&&marshalLine(0.1).includes('quiet'),'marshal reacts to demand');
+  console.log(`Ranks: township morning ${am.toFixed(2)} vs midday ${noon.toFixed(2)}, fees formal ${rankFee('formal',50)} / informal ${rankFee('informal',50)}`);
 }
