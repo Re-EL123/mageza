@@ -128,8 +128,10 @@ function refreshMenuSaveLine(){ const c=careerForXp(S.xp); $('menuSaveLine').tex
 refreshMenuSaveLine();
 
 // ---------- Modals ----------
-function openModal(id){ $(id).classList.remove('hidden'); }
-function closeModal(id){ $(id).classList.add('hidden'); if(id==='pauseModal'||id==='routeModal') paused=false; }
+function openModal(id){ $(id).classList.remove('hidden'); paused=true; } // a full-screen panel always freezes the sim
+const MODAL_IDS=['routeModal','garageModal','careerModal','bizModal','mapModal','settingsModal','creditsModal','pauseModal','introModal'];
+function closeModal(id){ $(id).classList.add('hidden');
+  if(!MODAL_IDS.some(m=>$(m)&&!$(m).classList.contains('hidden'))) paused=false; }
 function closeAllModals(){ ['routeModal','garageModal','careerModal','bizModal','mapModal','settingsModal','creditsModal','pauseModal','introModal'].forEach(id=>$(id).classList.add('hidden')); paused=false; }
 const INTRO_PANELS=[
   {title:'The Keys', text:`Last month, your friend Thabo's uncle — <b>Sipho "Mkhulu" Mavuso</b> — retired after twenty-three years on the Joburg–Tembisa road. The rank still calls him Mkhulu. Your whole childhood, you helped him load parcels at the rank and dreamed about it from the back seat.`},
@@ -230,7 +232,9 @@ function buyVehicle(id){ const v=VEHICLES[id]; const hadTaxi=ownsTaxi(); if(S.wa
   if(!hadTaxi&&v.kind==='minibus'){ spawnConfetti(); toast(`You now own your first taxi — no more rental fees! (${v.name})`,5200); logDispatch('First taxi purchased: '+v.short,'good'); }
   else toast(`Purchased ${v.name} for ${fmtR(v.price)}!`);
   selectVehicle(id,true); }
-function selectVehicle(id,announce=true){ const changed=S.vehicle!==id; S.vehicle=id; if(changed){ S.vehicleColor=VEHICLES[id].color; S.colorFor=id; }
+function selectVehicle(id,announce=true){ const changed=S.vehicle!==id; S.vehicle=id;
+  const diesel=VEHICLES[id].kind==='minibus'||VEHICLES[id].kind==='bus'||VEHICLES[id].kind==='truck'||VEHICLES[id].kind==='bakkie';
+  if((S.settings.fuelGrade||'diesel')==='diesel'!==diesel) toast(`Fuel note: this ${VEHICLES[id].short} uses ${diesel?'diesel':'petrol'} — change the grade in Settings before refuelling.`); if(changed){ S.vehicleColor=VEHICLES[id].color; S.colorFor=id; }
   rebuildPlayerVehicle(); renderGarage(); saveGame(true); if(announce) toast('Vehicle ready: '+VEHICLES[id].name); updateCapacityLabel(); }
 function repairCost(){ return Math.round((100-Math.max(0,100-S.damage)) * 22 / 10)*10; } // damage field is 0..100 accumulated; condition=100-damage
 function condition(){ return clamp(100-(S.damage||0),0,100); }
@@ -238,7 +242,7 @@ function refuelCostFull(){ const need=clamp(100-S.fuel,0,100); const litres=need
   const price=fuelPrice(day)*(FUEL_GRADES.find(g=>g.id===(S.settings.fuelGrade||'diesel'))?.mul||1);
   return {cost:Math.round(litres*price*100)/100,litres,price}; }
 function doRepair(){ const c=repairCost(); if(S.damage<=0.5){ toast('Vehicle is already in good condition.'); return; } if(S.wallet<c){ toast(`Repair costs ${fmtR(c)} — you have ${fmtR(S.wallet)}.`); return; } S.wallet-=c; S.damage=0; physicsRig?.repair?.(); toast(`Fully repaired for ${fmtR(c)}. Roadworthy again.`); audio.cash(); saveGame(true); }
-function doRefuel(){ const {cost,litres}=refuelCostFull(); if(S.fuel>97){ toast('Tank is already full.'); return; } if(S.wallet<cost){ toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; } S.wallet-=cost; S.fuel=100; toast(`Filled ${litres.toFixed(1)}L for ${fmtR(cost)} @ R24.50/L`); audio.cash(); saveGame(true); }
+function doRefuel(){ const {cost,litres}=refuelCostFull(); if(S.fuel>97){ toast('Tank is already full.'); return; } if(S.wallet<cost){ toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; } S.wallet-=cost; S.fuel=100; toast(`Filled ${litres.toFixed(1)}L for ${fmtR(cost)} @ R${(cost/Math.max(0.01,litres)).toFixed(2)}/L`); audio.cash(); saveGame(true); }
 
 // ---------- Parcel delivery jobs ----------
 let delivery=null, parcelMesh=null;
@@ -269,7 +273,8 @@ function routesFrom(placeId){ return ROUTES.filter(r=>r.from===placeId); }
 function renderRoutes(place){
   $('routeFrom').innerHTML=`You are at <b>${place.name}</b> rank. Pick a route — passengers will be waiting at the rank.${isRental()?`<br><span style="color:#fbbf24">Owner's taxi: R180 rental deducted per shift. Buy your own minibus in the Garage to stop the fees.</span>`:''}`;
   const list=routesFrom(place.id);
-  const all=list.length?list:ROUTES;
+  if(!list.length){ $('routeList').innerHTML=`<p style="color:#fbbf24;padding:8px 0">No taxi routes load at ${place.name} rank yet. Drive to a rank with a route board.</p>`; $('btnFillRoute').onclick=null; return; }
+  const all=list;
   let dlevel=demandLevel(place.district,clock,day);
   if(!schoolTerm(day)) dlevel*=0.8; // learner traffic disappears in holidays
   if(publicHoliday(day)) dlevel*=0.7;
@@ -293,13 +298,15 @@ function routeKm(r){ const path=roadPath(r.from,r.to); return pathRealKm(world.g
 function dist(a,b){ return Math.hypot(a.x-b.x,a.z-b.z); }
 function startShift(route){
   if(!route) return;
-  if(isRental()){ const fee=180; if(S.wallet<fee){ pulseMoney(true); toast(`Need the R180 rental fee for this shift — you have ${fmtR(S.wallet)}. Take a delivery job first (dock).`); return; }
-    S.wallet-=fee; S.rentalPaid=(S.rentalPaid||0)+fee; toast(`Rental paid ${fmtR(fee)} for the owner's ${VEHICLES[S.vehicle].short}`); logDispatch('Taxi rental −'+fmtR(fee),'alert'); }
-  // Rank departure fee (association / rank manager) — reliable drivers pay less.
+  if(shift){ toast('A shift is already active — finish the drop-offs or press Backspace to abandon it.'); pulseMoney(true); return; }
+  // Check ALL fees before deducting any, so a failed start never costs money.
   const originPlace=PLACES[route.from], rk=rankFor(route.from);
   const fee=rankFee(rk?.type||'formal',(S.rankRep||{})[route.from]??50);
-  if(fee>0){ if(S.wallet<fee){ toast(`Rank fee ${fmtR(fee)} — you need ${fmtR(fee)} to depart. Do a delivery job first.`); pulseMoney(true); return; }
-    S.wallet-=fee; S.rentalPaid=(S.rentalPaid||0)+fee; toast(`Rank fee ${fmtR(fee)} paid — ${marshalLine(demandLevel(originPlace.district,clock,day),(S.rankRep||{})[route.from]??50)}`); }
+  const rentFee=isRental()?180:0, totalFees=fee+rentFee;
+  if(S.wallet<totalFees){ pulseMoney(true);
+    toast(`Need ${fmtR(totalFees)} for the rank${rentFee?' and rental':''} fee — you have ${fmtR(S.wallet)}. Do a delivery job first.`); return; }
+  if(rentFee){ S.wallet-=rentFee; S.rentalPaid=(S.rentalPaid||0)+rentFee; toast(`Rental paid ${fmtR(rentFee)} for the owner's ${VEHICLES[S.vehicle].short}`); logDispatch('Taxi rental −'+fmtR(rentFee),'alert'); }
+  if(fee>0){ S.wallet-=fee; S.rentalPaid=(S.rentalPaid||0)+fee; toast(`Rank fee ${fmtR(fee)} paid — ${marshalLine(demandLevel(originPlace.district,clock,day),(S.rankRep||{})[route.from]??50)}`); }
   clearShiftMeshes();
   stats={collisions:0,harshBrakes:0,speedingSecs:0,shiftStart:elapsed,overloadFined:false,freewaySlowT:0,missedStops:0};
   S.tripKm=0; // trip meter resets each shift
@@ -370,8 +377,18 @@ function intermediatePlace(route){
   for(const p of Object.values(PLACES)){ if(p.id===route.from||p.id===route.to) continue; const d=distToSegment(p.x,p.z,a,b); const along=((p.x-a.x)*(b.x-a.x)+(p.z-a.z)*(b.z-a.z))/(dist(a,b)||1); if(d<90&&along>45&&along<dist(a,b)-45&&d<bd){bd=d;best=p;} }
   return best;
 }
-function routeKmBetween(fromId,toId){ const path=roadPath(fromId,toId); return pathRealKm(world.graph,path,world.meta,fromId,toId)||dist(PLACES[fromId],PLACES[toId])*0.012; }
-function clearShiftMeshes(){ if(shift) for(const p of shift.passengers){ if(p.mesh) scene.remove(p.mesh); if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; } } farePasses=[]; }
+const _routeKmCache=new Map();
+function routeKmBetween(fromId,toId){
+  if(!fromId||!toId||!world) return 0;
+  const key=fromId+'|'+toId, now=elapsed, hit=_routeKmCache.get(key);
+  if(hit&&now-hit.t<3&&hit.streamerKey===world.streamer?.active?.size) return hit.km;
+  const path=roadPath(fromId,toId);
+  const km=pathRealKm(world.graph,path,world.meta,fromId,toId)||dist(PLACES[fromId],PLACES[toId])*0.012;
+  _routeKmCache.set(key,{km,t:now,streamerKey:world.streamer?.active?.size});
+  if(_routeKmCache.size>40) _routeKmCache.clear();
+  return km;
+}
+function clearShiftMeshes(){ if(shift) for(const p of shift.passengers){ if(p.mesh) (p.mesh.parent||worldRoot).remove(p.mesh); if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; } } farePasses=[]; }
 function capacity(){ const v=VEHICLES[S.vehicle]; if(v?.seats) return v.seats; const k=v?.kind; return k==='minibus'?15: k==='bus'?40: k==='truck'?2: k==='bakkie'?5:5; }
 function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?onboardCount():0}/${capacity()}`; } // boarding counts as on board: one consistent number everywhere
 function onboardCount(){ return shift?shift.passengers.filter(p=>p.state==='onboard'||p.state==='boarding').length:0; }
@@ -540,7 +557,7 @@ function dropAllAt(destId){
   updateObjective(); updateCapacityLabel(); saveGame(true);
   return true;
 }
-function setObjectiveDefault(){ customDest=null; }
+function setObjectiveDefault(){ customDest=null; gpsDestId=null; }
 function setGps(destId){ gpsDestId=destId; }
 function computeGps(x,z,destId){
   if(!destId||!world) return null;
@@ -1275,8 +1292,17 @@ addEventListener('keydown',e=>{
   if(e.code==='Digit4') setGameSpeed(4);
   if(e.code==='KeyT'&&!e.repeat){ const seq=[1,2,4,0]; setGameSpeed(seq[(seq.indexOf(gameSpeed)+1)%seq.length]); }
   if(e.code==='KeyP'&&!e.repeat) togglePip();
-  if(e.code==='KeyO'&&!e.repeat) cycleOverlay();
-  if(e.code==='Escape'){ if(!$('inspector').classList.contains('hidden')) closeInspector(); else if($('routeModal').offsetParent!==null||!$('routeModal').classList.contains('hidden')) closeAllModals(); else if(!$('mapModal').classList.contains('hidden')) closeModal('mapModal'); else togglePause(!paused); }
+  if(e.code==='KeyR'&&!e.repeat){ // cycle radio stations (the dock advertised R but nothing was bound)
+    const seq=['off','kasi','yfm','metro'], cur=S.settings.radio||'off', nxt=seq[(seq.indexOf(cur)+1)%seq.length];
+    S.settings.radio=nxt; audio.init(); if(nxt==='off') audio.stopRadio(); else audio.startRadio(nxt);
+    const sel=$('radioSelect'); if(sel) sel.value=nxt;
+    toast('Radio: '+(nxt==='off'?'off':{kasi:'Kasi FM 87.9',yfm:'Mzansi Youth Radio',metro:'Joburg Metro FM'}[nxt])); saveGame(true); }
+  if(e.code==='KeyN'&&!e.repeat) cycleOverlay(); // overlay shortcut moved off O (O is the sliding door)
+  if(e.code==='Escape'){ if(!$('inspector').classList.contains('hidden')) closeInspector();
+    else if(MODAL_IDS.some(m=>$(m)&&!$(m).classList.contains('hidden'))){ closeAllModals(); togglePause(false); }
+    else togglePause(!paused);
+    return; }
+  if(paused){ if(e.code==='KeyM'&&!e.repeat&&!$('mapModal').classList.contains('hidden')) toggleMap(); return; } // panels own the input; M still closes the map
   if(e.code==='KeyE'&&!e.repeat) toggleEnterExit();
   if(e.code==='KeyF'&&!e.repeat) interact();
   if(e.code==='KeyC'&&!e.repeat) cycleCamera();
@@ -1300,12 +1326,17 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyG'&&tipWindow>elapsed&&S.wallet>=8){ const g=SHOP_GOODS[Math.floor(Math.random()*SHOP_GOODS.length)];
     if(S.wallet>=g.price){ S.wallet-=g.price; tipWindow=0; toast(`Shop: ${g.label} bought for R${g.price}.`); audio.cash(); saveGame(true); } }
   if(e.code==='KeyU'&&inVehicle&&Math.abs(vehicleState.speed)<1){ const cost=towCost(3);
-    if((S.fuel<=0||S.damage>85)&&S.wallet>=cost){ S.wallet-=cost; S.fuel=Math.max(S.fuel,20); S.damage=Math.min(S.damage,60); physicsRig?.repair?.();
+    if((S.fuel<=0||S.damage>85)&&S.wallet<cost){ S.fuel=Math.max(S.fuel,20); S.damage=Math.min(S.damage,60); physicsRig?.repair?.();
+      S.reputation=clamp((S.reputation||70)-5,0,100);
+      toast(`You could not pay the tow (${fmtR(cost)}) — the taxi association towed you instead: 20L fuel, running engine, -5 reputation.`); audio.cash(); saveGame(true); }
+    else if((S.fuel<=0||S.damage>85)&&S.wallet>=cost){ S.wallet-=cost; S.fuel=Math.max(S.fuel,20); S.damage=Math.min(S.damage,60); physicsRig?.repair?.();
       toast(`Tow truck R${cost} — you are back on the road with 20L fuel and a running engine.`); audio.cash(); saveGame(true); }
     else if(S.wallet<cost) toast(`Tow costs ${fmtR(cost)} — no cash.`); }
   if(e.code==='KeyY'&&inVehicle&&Math.abs(vehicleState.speed)<1&&condition()<100){ const cost=Math.round(repairQuote(S.damage)*1.3);
     if(S.wallet>=cost){ S.wallet-=cost; S.damage=0; physicsRig?.repair?.(); toast(`Quick roadside repair R${cost} — taxi roadworthy again.`); audio.cash(); saveGame(true); } }
   if(e.code==='F9'&&built&&renderer){ try{ const a=document.createElement('a'); a.download=`mageza-${Date.now()}.png`; a.href=renderer.domElement.toDataURL('image/png'); a.click(); toast('Photo saved — check your downloads.'); }catch(err){ toast('Photo capture unavailable.'); } }
+  if(e.code==='Backspace'&&shift){ clearShiftMeshes(); shift=null; S.reputation=clamp(S.reputation-3,0,100); customDest=null; setObjectiveDefault();
+    toast('Shift abandoned — passengers went home, -3 reputation.'); updateCapacityLabel(); saveGame(true); }
   if(e.code==='KeyT'&&tipWindow>elapsed&&S.wallet>=5){ S.wallet-=5; tipWindow=0; S.reputation=clamp((S.reputation||70)+1,0,100);
     toast('Attendant: "Kea leboga, driver!" — R5 tip, +1 reputation'); audio.cash();
     if(fuelAttendant){ fuelAttendant.userData.arms[0].rotation.x=-2.2; }
@@ -1350,7 +1381,7 @@ function keyDown(...codes){ return codes.some(c=>keys[c])|| (codes.includes('Key
   || (codes.includes('KeyW')&&padInput.up)||(codes.includes('KeyS')&&padInput.down)||(codes.includes('KeyA')&&padInput.left)||(codes.includes('KeyD')&&padInput.right)||(codes.includes('Space')&&padInput.hand); }
 function cycleCamera(){ camMode=(camMode+1)%4; S.settings.camera=camMode; toast([' Third-person chase',' Bonnet camera',' Dashboard camera',' God view — aerial (drag to orbit, wheel to zoom)'][camMode]); }
 function togglePause(on){ paused=on; $('pauseModal').classList.toggle('hidden',!on); if(on) renderCareer(); }
-function toggleMap(){ const m=$('mapModal'); const open=m.classList.contains('hidden'); m.classList.toggle('hidden',!open); if(open){ drawBigMap(); renderMapPlaces(); } }
+function toggleMap(){ const m=$('mapModal'); const open=m.classList.contains('hidden'); if(open){ drawBigMap(); renderMapPlaces(); openModal('mapModal'); } else closeModal('mapModal'); }
 function renderMapPlaces(){ $('mapPlaces').innerHTML=Object.values(PLACES).map(p=>`<button class="chip" data-dest="${p.id}"> ${p.name} rank</button>`).join('')+'<div style="width:100%;color:#94a3b8;font-size:12px;margin-top:4px">Tap a place to set GPS (no teleporting — Mageza is a driving sim).</div>';
   $('mapPlaces').querySelectorAll('[data-dest]').forEach(b=>b.onclick=()=>{ customDest=b.dataset.dest; if(shift){ toast('Shift GPS stays active until passengers are delivered.'); } else { setGps(customDest); toast('GPS set to '+PLACES[customDest].name); } closeModal('mapModal'); updateObjective(); }); }
 
@@ -1602,7 +1633,7 @@ function updatePlayer(dt){
       animatePerson(onFootPerson,elapsed,Math.min(1.25,wsp/4.5));
     } else animatePerson(onFootPerson,elapsed,0.12);
     onFootPerson.position.y=worldData?.heightAt?worldData.heightAt(onFootPerson.position.x,onFootPerson.position.z):0;
-    playerVehicle.position.y=worldData?.heightAt?worldData.heightAt(playerVehicle.position.x,playerVehicle.position.z):0; playerVehicle.rotation.x=0; playerVehicle.rotation.z=0;
+    playerVehicle.position.y=(worldData?.heightAt?worldData.heightAt(playerVehicle.position.x,playerVehicle.position.z):0)+(world?.roadLiftAt?world.roadLiftAt(playerVehicle.position.x,playerVehicle.position.z):0.175); playerVehicle.rotation.x=0; playerVehicle.rotation.z=0;
     audio.setEngine(0,false,0); audio.setDrive({speed:0,surface:'asphalt',slip:0,damage:0,inCabin:false});
   }
   if(inVehicle){ const inf=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
@@ -1777,7 +1808,7 @@ function updateFuelAttendant(dt){
 }
 function spawnDayCauses(){
   activeCauses=[];
-  for(const c of [...scene.children]) if(c.userData?.cause) scene.remove(c);
+  if(worldRoot) for(const c of [...worldRoot.children]) if(c.userData?.cause) worldRoot.remove(c); // causes live in worldRoot after the floating-origin migration
   const cause=causeFor(day,0); if(!cause) return;
   // place a visible obstruction on a busy local road near a named place
   const ids=Object.keys(PLACES); const pl=PLACES[ids[(day*7)%ids.length]];
@@ -1809,6 +1840,7 @@ function updateRankLife(dt){
   if(dark&&worldData.lampMaterial){ worldData.lampMaterial.emissiveIntensity=0; worldData.lampMaterial.emissive.setHex(0x000000); }
   for(const pt of worldData.petrols||[]){ if(pt.seller) pt.seller.rotation.y=Math.sin(elapsed*0.5+pt.x)*0.2;
     if(pt.guard&&!dark) pt.guard.rotation.y=Math.sin(elapsed*0.3+pt.z)*0.25; }
+  updateRankLife.dark=dark;
   if(dark&&!updateRankLife._warned){ updateRankLife._warned=true; toast('Loadshedding — lights out at the rank and pumps. Taxi: be careful.'); }
   if(!dark) updateRankLife._warned=false;
 }
@@ -1911,7 +1943,7 @@ function updateEnvironment(dt){
   sun.target.position.set(px-worldOrigin.x,0,pz-worldOrigin.z);
   { const ext=camMode===3?240:135; const sc=sun.shadow.camera; if(Math.abs(sc.right-ext)>2){ sc.left=-ext; sc.right=ext; sc.top=ext; sc.bottom=-ext; sc.updateProjectionMatrix(); } }
   scene.environmentIntensity=0.62*Math.max(0.12,sky.bSi/2.2)*(1-amtRain*0.35-amtFog*0.3); // HDRI dimmed by night/rain
-  if(skyDome&&skyUniforms){ skyDome.position.set(px,0,pz); skyUniforms.top.value.copy(scene.background).multiplyScalar(0.62); skyUniforms.horizon.value.copy(scene.fog.color);
+  if(skyDome&&skyUniforms){ skyDome.position.set(px-worldOrigin.x,0,pz-worldOrigin.z); // sky dome is on the real scene, so it follows render-space origin skyUniforms.top.value.copy(scene.background).multiplyScalar(0.62); skyUniforms.horizon.value.copy(scene.fog.color);
     skyUniforms.sunDir.value.set(sun.position.x-px,sun.position.y,sun.position.z-pz);
     skyUniforms.sunColor.value.copy(sun.color); skyUniforms.sunI.value=clamp(elev*1.4,0.04,1)*sky.si*0.5; }
   sun.intensity=sky.bSi*Math.max(0.3,1-amtRain*0.65-amtCloud*0.25-amtFog*0.5);
@@ -1922,7 +1954,7 @@ function updateEnvironment(dt){
   if(worldData.groundMaterial){ worldData.groundMaterial.color.copy(_colWhite).lerp(_colTint,0.45); } // grade, don't wash out the region colours
   if(renderer) renderer.toneMappingExposure=gradedExposure(grade,{rain:amtRain,fog:amtFog,cloud:amtCloud});
   const night=clock<6||clock>18.2;
-  if(worldData.lampMaterial) worldData.lampMaterial.emissive.setHex(night?0xffb84d:0x000000), worldData.lampMaterial.emissiveIntensity=night?1.6:0;
+  if(worldData.lampMaterial){ const dark=updateRankLife?.dark; worldData.lampMaterial.emissive.setHex(night&&!dark?0xffb84d:0x000000); worldData.lampMaterial.emissiveIntensity=night&&!dark?1.6:0; }
   if(worldData.buildingMats) for(const m of worldData.buildingMats) m.emissiveIntensity=night?(1.25-amtRain*0.5):(amtCloud*0.25);
   if(worldData.roadMaterial){ worldData.roadMaterial.roughness=0.95-amtRain*0.53; worldData.roadMaterial.color.copy(_colWhite).lerp(_colWetRoad,amtRain); }
   // Lightning during storms
@@ -2327,6 +2359,7 @@ function drawMinimap(canvas,big=false){
   for(const poi of worldData.pois||[]){ const L={'Shopping mall':'M',Tavern:'T',Park:'P',Shop:'S'}[poi.kind]; if(!L||(!big&&poi.kind==='Shop')) continue;
     const [x,y]=worldToMap(poi.x,poi.z,W,H); const col={M:'#a855f7',T:'#f59e0b',P:'#22c55e',S:'#38bdf8'}[poi.kind];
     ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,y,big?8:5,0,7); ctx.fill(); ctx.fillStyle='#fff'; ctx.font='900 '+(big?11:8)+'px Arial'; ctx.textAlign='center'; ctx.fillText(L,x,y+(big?4:3)); }
+  const px=inVehicle?playerVehicle.position.x:onFootPerson.position.x, pz=inVehicle?playerVehicle.position.z:onFootPerson.position.z;
   // destination pulse
   const destId=shift? (shift.passengers.find(p=>p.state==='onboard')?.destId||shift.origin.id) : (gpsDestId||customDest);
   if(shift){ const left=routeKmBetween(nearestPlace(px,pz).id,destId), hrs=etaHours(left,VEHICLES[S.vehicle].kind,0);
@@ -2335,7 +2368,6 @@ function drawMinimap(canvas,big=false){
   // police flashing
   for(const p of policeCars){ const [x,y]=worldToMap(p.pos.x,p.pos.z,W,H); ctx.fillStyle=Math.floor(elapsed*3)%2?'#ef4444':'#3b82f6'; ctx.beginPath(); ctx.arc(x,y,big?6:4,0,7); ctx.fill(); }
   // player arrow
-  const px=inVehicle?playerVehicle.position.x:onFootPerson.position.x, pz=inVehicle?playerVehicle.position.z:onFootPerson.position.z;
   const [x,y]=worldToMap(px,pz,W,H); const fx=-Math.sin(vehicleState.heading),fz=-Math.cos(vehicleState.heading);
   ctx.save(); ctx.translate(x,y); ctx.rotate(Math.atan2(fz,fx)); ctx.fillStyle='#fff'; ctx.strokeStyle='#16a34a'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(10,0); ctx.lineTo(-7,-6); ctx.lineTo(-7,6); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   if(big){ ctx.fillStyle='#fff'; ctx.font='bold 13px Arial'; ctx.textAlign='left'; ctx.fillText('N ^  •  Gauteng (compressed scale)  •  Q=rank • P=petrol',14,22); }
