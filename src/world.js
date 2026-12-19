@@ -1326,6 +1326,162 @@ export function buildWorld(THREE, scene){
   billboard(240,-420,-0.8,'ENGEN','Open 24h • Diesel • LPG','#e30613','#ffffff');
   billboard(-560,-320,1.2,'PROTEA INSURANCE','Third-party taxi cover','#5b21b6','#ffffff');
   let rankSeed=0; const rankAvoid=[];
+  const rankMat={
+    asphalt:new THREE.MeshStandardMaterial({color:0x3a3d40,roughness:0.95}),
+    gravel:new THREE.MeshStandardMaterial({color:0x6d6556,roughness:1}),
+    concrete:new THREE.MeshStandardMaterial({color:0x8f8d84,roughness:0.95}),
+    pale:new THREE.MeshStandardMaterial({color:0xa8a596,roughness:0.9}),
+    white:new THREE.MeshStandardMaterial({color:0xe8e6dc,roughness:0.7}),
+    yellow:new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.6}),
+    blue:new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.6}),
+    brick:new THREE.MeshStandardMaterial({color:0x7a3320,roughness:0.9}),
+    steel:new THREE.MeshStandardMaterial({color:0x2b3036,metalness:0.6,roughness:0.5}),
+    roof:new THREE.MeshStandardMaterial({color:0x4b5563,metalness:0.45,roughness:0.55}),
+    line:new THREE.MeshStandardMaterial({color:0xe0dcc0,roughness:0.8}),
+    green:new THREE.MeshStandardMaterial({color:0x14532d,roughness:0.8}),
+    stallBlue:new THREE.MeshStandardMaterial({color:0x123a6b,roughness:0.8}),
+    stallRed:new THREE.MeshStandardMaterial({color:0xa61a10,roughness:0.8}),
+  };
+  const rankKioskSigns=new Map();
+  // A rank forecourt built the SA way: asphalt apron, kerbed pavement on the road side,
+  // perimeter wall with brick piers and a gate, a corrugated-roof shelter over benches and
+  // route boards, vendor kiosks, entrance signage, bins, bollards, lights and repair patches.
+  function buildRankForecourt(rank,p,type,routes,rgy,seed){
+    const M=rankMat, formal=type!=='informal';
+    const W=formal?44:36, D=formal?30:24, gateHalf=formal?7:6;
+    const g=new THREE.Group(); g.position.set(rank.x,rgy,rank.z); scene.add(g);
+    // face the gate at the road (the layout only makes sense with the entrance on the road side)
+    const inf=nearestRoadInfo(world,rank.x,rank.z);
+    const yaw=Math.atan2(inf.px-rank.x,inf.pz-rank.z)||0;
+    g.rotation.y=yaw;
+    const cs=Math.cos(yaw), sn=Math.sin(yaw);
+    const toW=(lx,lz)=>({x:rank.x+lx*cs+lz*sn, z:rank.z-lx*sn+lz*cs});
+    const gY=(lx,lz)=>heightAt(rank.x+lx,rank.z+lz)-rgy;
+    const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+    const cyl=(r,h,s=8)=>new THREE.CylinderGeometry(r,r,h,s);
+    const put=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
+    const coll=(lx,lz,w,d)=>{ const c=toW(lx,lz); addColliders(c.x,c.z,w,d,yaw); };
+    const rr=seededRandom(seed*31+7);
+
+    // --- apron follows the ground; formal ranks paved, township ranks patched tar/gravel ---
+    { const geo=new THREE.PlaneGeometry(W,D,8,8); geo.rotateX(-Math.PI/2);
+      const pa=geo.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i))+0.03);
+      geo.computeVertexNormals();
+      const m=new THREE.Mesh(geo,formal?M.asphalt:M.gravel); m.receiveShadow=true; g.add(m); }
+    for(let i=0;i<(formal?10:16);i++){ const lx=(rr()*2-1)*(W/2-2), lz=(rr()*2-1)*(D/2-3), py=gY(lx,lz);
+      const patch=put(new THREE.PlaneGeometry(0.5+rr()*1.3,0.3+rr()*0.8),formal?M.concrete:M.asphalt,lx,py+0.045,lz);
+      patch.rotation.x=-Math.PI/2; patch.rotation.z=rr()*0.8-0.4; patch.castShadow=false; }
+
+    // --- kerbed pavement on the road side, with the gate opening left clear ---
+    for(const sx of [-1,1]){ const segW=W/2-gateHalf, cx=sx*(gateHalf+segW/2), py=gY(cx,D/2-0.5);
+      put(bx(segW,0.3,0.9),M.pale,cx,py+0.15,D/2-0.45);
+      put(bx(segW,0.05,0.12),M.yellow,cx,py+0.32,D/2-0.05); }
+
+    // --- perimeter: brick piers and a low wall, gate at the road ---
+    if(formal){
+      const wallH=1.15, wallT=0.35, wallZ=D/2-1.8;
+      for(const sx of [-1,1]){ const len=W/2-gateHalf, cx=sx*(gateHalf+len/2);
+        put(bx(len,wallH,wallT),M.concrete,cx,wallH/2,wallZ); coll(cx,wallZ,len,wallT);
+        for(let k=0;k<=Math.round(len/5);k++) put(bx(0.42,2.0,0.5),M.brick,sx*(gateHalf+k*len/Math.round(len/5)),1.0,wallZ); }
+      put(bx(W,wallH,wallT),M.concrete,0,wallH/2,-wallZ); coll(0,-wallZ,W,wallT);
+      for(let k=0;k<=Math.round(W/5);k++) put(bx(0.42,2.0,0.5),M.brick,-W/2+k*W/Math.round(W/5),1.0,-wallZ);
+      for(const sx of [-1,1]){ const len=2*wallZ;
+        put(bx(wallT,wallH,len),M.concrete,sx*(W/2-0.6),wallH/2,0); coll(sx*(W/2-0.6),0,wallT,len);
+        for(let k=0;k<=Math.round(len/5);k++) put(bx(0.5,2.0,0.42),M.brick,sx*(W/2-0.6),1.0,-wallZ+k*len/Math.round(len/5)); }
+    } else {
+      const fz=-D/2+1.2;
+      for(let k=0;k<=8;k++){ const px=-W/2+2+k*(W-4)/8; put(cyl(0.07,1.6,6),M.steel,px,0.8,fz); }
+      put(bx(W-4,0.08,0.08),M.steel,0,1.5,fz); put(bx(W-4,0.08,0.08),M.steel,0,0.9,fz);
+      coll(0,fz,W-4,0.2);
+    }
+    for(const sx of [-1,1]) for(const o of [0.5,1.8]){ const bxp=sx*(gateHalf-o), bz=D/2-2.2, by=gY(bxp,bz);
+      put(cyl(0.16,0.95,12),M.pale,bxp,by+0.48,bz); const c=toW(bxp,bz); addCircleCollider(c.x,c.z,0.25); }
+
+    // --- shelter: steel posts, roof beams, corrugated roof, benches ---
+    const shW=formal?20:10, shD=formal?5:4, shX=formal?-2:-4, shZ=formal?-9.5:-6.5, shH=formal?3.5:3.0;
+    const postN=formal?4:2, postXs=[]; for(let i=0;i<=postN;i++) postXs.push(shX-shW/2+i*shW/postN);
+    for(const px of postXs) for(const pz of [shZ-shD/2+0.3, shZ+shD/2-0.3]){ const yy=gY(px,pz);
+      put(cyl(0.11,shH,8),M.steel,px,yy+shH/2,pz); const c=toW(px,pz); addCircleCollider(c.x,c.z,0.18); }
+    for(const pz of [shZ-shD/2+0.3, shZ+shD/2-0.3]) put(bx(shW,0.16,0.16),M.steel,shX,shH+0.05,pz);
+    for(const px of postXs) put(bx(0.14,0.14,shD-0.6),M.steel,px,shH+0.05,shZ);
+    put(bx(shW+0.8,0.14,shD+0.6),M.roof,shX,shH+0.2,shZ);
+    for(let i=0;i<Math.floor((shW+0.8)/0.35);i++) put(bx(0.045,0.05,shD+0.5),M.steel,shX-shW/2-0.3+i*0.35,shH+0.3,shZ);
+    for(let b=0;b<(formal?3:2);b++){ const bxp=shX-6+b*6, byy=gY(bxp,shZ);
+      put(bx(2.0,0.13,0.42),M.steel,bxp,byy+0.65,shZ+0.6);
+      for(const dx of [-0.75,0.75]) put(bx(0.08,0.52,0.08),M.steel,bxp+dx,byy+0.4,shZ+0.6); }
+
+    // --- office and toilets (formal sites) ---
+    if(formal){
+      const ox=-16, oz=-11, oy=gY(ox,oz);
+      put(bx(8,3.2,4.5),M.blue,ox,oy+1.6,oz); coll(ox,oz,8,4.5);
+      put(bx(5,0.4,0.6),M.pale,ox,oy+1.3,oz+2.4);
+      const os=signPlane('RANK OFFICE','PERMITS • FEES • ASSOCIATION',9,2.2,'#1d4ed8'); os.position.set(ox,oy+4.1,oz+2.6); g.add(os); worldBits.signs.push(os);
+      const tx=17, tz=-11, ty=gY(tx,tz);
+      put(bx(6,2.6,3),M.pale,tx,ty+1.3,tz); coll(tx,tz,6,3);
+    }
+
+    // --- vendor kiosks ---
+    const kiosk=(lx,lz,mat,label)=>{
+      const ky=gY(lx,lz);
+      put(bx(2.7,2.1,1.6),mat,lx,ky+1.05,lz);
+      put(bx(1.75,0.72,0.05),M.steel,lx,ky+1.35,lz+0.82);
+      put(bx(2.45,0.14,0.42),M.pale,lx,ky+0.92,lz+0.95);
+      put(bx(3.0,0.18,1.9),M.yellow,lx,ky+2.22,lz);
+      let sm=rankKioskSigns.get(label);
+      if(!sm){ const tex=canvasTexture(256,64,(c,w,h)=>{ c.fillStyle='#111827'; c.fillRect(0,0,w,h); c.fillStyle='#facc15'; c.textAlign='center'; c.font='900 40px Arial'; c.fillText(label,w/2,46); }); sm=new THREE.MeshBasicMaterial({map:tex}); rankKioskSigns.set(label,sm); }
+      const sp=new THREE.Mesh(new THREE.PlaneGeometry(2.2,0.5),sm); sp.position.set(lx,ky+2.35,lz+0.96); g.add(sp);
+      for(const dx of [-0.75,0.75]) put(bx(0.45,0.55,0.45),M.green,lx+dx,ky+0.28,lz+1.05);
+      coll(lx,lz,2.7,1.6);
+    };
+    kiosk(-W/2+4,4,M.stallBlue,'VETKOEK');
+    kiosk(W/2-4,4,M.stallRed,'PHONE REPAIRS');
+
+    // --- streetlights, bins ---
+    for(const sx of [-1,1]){ const lx=sx*(W/2-2), lz=D/2-4, ly=gY(lx,lz);
+      put(cyl(0.09,6.0,8),M.steel,lx,ly+3.0,lz);
+      put(bx(1.0,0.09,0.09),M.steel,lx-sx*0.5,ly+5.95,lz);
+      put(bx(0.55,0.16,0.28),M.yellow,lx-sx*1.0,ly+5.9,lz);
+      const c=toW(lx,lz); addCircleCollider(c.x,c.z,0.2); }
+    for(const [bxp,bzp] of [[-W/2+2,-D/2+3],[W/2-2,-D/2+3],[2,D/2-3]]){ const by=gY(bxp,bzp);
+      put(cyl(0.34,1.15,16),M.green,bxp,by+0.62,bzp); put(cyl(0.37,0.1,16),M.steel,bxp,by+1.22,bzp); }
+
+    // --- entrance sign and regulatory boards ---
+    const rprov=provinceAt(p.x,p.z,PLACES);
+    const langMap={Gauteng:'SEŠFIKILE • RANK','KwaZulu-Natal':'ISITESHI • RANK','Western Cape':'RANK • STASIE','Eastern Cape':'IRANKI • RANK'};
+    const dests=routes.map(r=>PLACES[r.to].name.split(' ')[0]).join(' • ')||'ALL ROUTES';
+    { const sz=D/2-2.4;
+      for(const sx of [-4,4]) put(cyl(0.12,5.0,8),M.steel,sx,2.5,sz);
+      const rs=signPlane(p.name.toUpperCase()+' RANK',(langMap[rprov]||'TAXI RANK')+' • '+dests,18,4.2,'#111827','#facc15');
+      rs.position.set(0,5.4,sz); g.add(rs); worldBits.signs.push(rs); }
+    { const ix=-W/2+1.2, iz=6, iy=gY(ix,iz);
+      put(cyl(0.06,2.2,6),M.steel,ix,iy+1.1,iz);
+      const ib=signPlane('RANK','ENTRANCE',3.2,1.6,'#facc15','#111827'); ib.position.set(ix,iy+2.6,iz); ib.rotation.y=Math.PI/2; g.add(ib); worldBits.signs.push(ib); }
+    { const ix=W/2-1.2, iz=5, iy=gY(ix,iz);
+      put(cyl(0.06,2.2,6),M.steel,ix,iy+1.1,iz);
+      const np=signPlane('NO','PARKING',3.0,1.5,'#f8fafc','#dc2626'); np.position.set(ix,iy+2.5,iz); np.rotation.y=-Math.PI/2; g.add(np); worldBits.signs.push(np); }
+
+    // --- loading bays by route: painted bay, stop line and a route board at the head ---
+    const bays=[];
+    const bayN=Math.max(1,Math.min(5,routes.length||1)), baySpacing=formal?5.6:5.0, bayZ=formal?-2.5:-1.5;
+    for(let i=0;i<bayN;i++){
+      const r=routes[i], bxp=(i-(bayN-1)/2)*baySpacing, py=gY(bxp,bayZ);
+      for(const s of [-1,1]){ const ln=put(new THREE.PlaneGeometry(0.11,8),M.line,bxp+s*2.2,py+0.05,bayZ); ln.rotation.x=-Math.PI/2; ln.castShadow=false; }
+      const sl=put(new THREE.PlaneGeometry(4.4,0.12),M.white,bxp,py+0.06,bayZ+4.0); sl.rotation.x=-Math.PI/2; sl.castShadow=false;
+      const label=r?(PLACES[r.to]?.name||r.to).split(' ')[0]:'ALL ROUTES';
+      const board=signPlane(label.toUpperCase(),r?`${routeKmPreview(r)} KM • FARE ${fmtRPreview(r)}`:'LOCAL',4.4,1.4,'#111827','#facc15');
+      board.position.set(bxp,py+2.2,bayZ-5.2); g.add(board); worldBits.signs.push(board);
+      for(const s of [-1,1]) put(cyl(0.05,2.0,6),M.steel,bxp+s*1.8,py+1.0,bayZ-5.2);
+      const wp=toW(bxp,bayZ);
+      bays.push({routeId:r?.id||null,dest:r?.to||null,x:wp.x,z:wp.z,yaw});
+    }
+
+    // merge the static forecourt by material; keep multi-material signs
+    const keep=new Set();
+    g.traverse(o=>{ if(o.isMesh&&Array.isArray(o.material)) keep.add(o); });
+    mergeStaticMeshes(THREE,g,keep);
+    return {bays};
+  }
   for(const p of Object.values(PLACES)){
     const spot=clearSignSpot(p.x+16,p.z-14,13,11); const pgy=heightAt(spot.x,spot.z);
     const s=signPlane(p.name, p.district==='cbd'?'GAUTENG • N1 / M1':p.district.toUpperCase()+' • SOUTH AFRICA',22,6, p.district==='township'?'#b45309':'#14532d');
@@ -1340,65 +1496,8 @@ export function buildWorld(THREE, scene){
     const routes=ROUTES.filter(r=>r.from===p.id);
     const dests=routes.map(r=>PLACES[r.to].name.split(' ')[0]).join(' • ')||'ALL ROUTES';
 
-    // Surface: paved pad for formal/interchange, patched tar/gravel for informal
-    const padMat=new THREE.MeshStandardMaterial({color:type==='informal'?0x6d6556:0x565b60,roughness:type==='informal'?1:0.92});
-    const pad=new THREE.Mesh(new THREE.BoxGeometry(type==='informal'?36:44,0.06,type==='informal'?24:30),padMat);
-    pad.position.set(rank.x,rgy+0.03,rank.z); pad.receiveShadow=true; scene.add(pad);
-    // worn track where taxis stop and people walk (darker patch)
-    const worn=new THREE.Mesh(new THREE.PlaneGeometry(type==='informal'?30:38,type==='informal'?14:18),new THREE.MeshBasicMaterial({color:0x2f3235,transparent:true,opacity:0.16,depthWrite:false}));
-    worn.rotation.x=-Math.PI/2; worn.position.set(rank.x,rgy+0.07,rank.z+1); scene.add(worn);
-
-    if(type!=='informal'){
-      const canopyM=new THREE.Mesh(new THREE.BoxGeometry(36,0.6,18),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.7}));
-      canopyM.position.set(rank.x,rgy+5.6,rank.z); canopyM.castShadow=true; scene.add(canopyM);
-      // truss beams under the canopy, like a real rank's steel structure
-      for(const dz of [-6,0,6]){ const beam=new THREE.Mesh(new THREE.BoxGeometry(34,0.18,0.22),steelMat); beam.position.set(rank.x,rgy+5.2,rank.z+dz); scene.add(beam); }
-      for(const [dx,dz] of [[-15,-8],[15,-8],[-15,8],[15,8],[-15,0],[15,0]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,5.6,6),steelMat); pole.position.set(rank.x+dx,rgy+2.8,rank.z+dz); scene.add(pole); addCircleCollider(rank.x+dx,rank.z+dz,0.5); }
-      // fascia band with the association name, front and back
-      const assoc='MAGEZA UNITED';
-      const fasTex=canvasTexture(1024,96,(g,w,h)=>{ g.fillStyle='#111827'; g.fillRect(0,0,w,h); g.fillStyle='#facc15'; g.font='900 58px Arial'; g.textAlign='center'; g.fillText(assoc+' • TAXI RANK',w/2,66); });
-      for(const dz of [-9.2,9.2]){ const fas=new THREE.Mesh(new THREE.PlaneGeometry(34,1.0),new THREE.MeshBasicMaterial({map:fasTex})); fas.position.set(rank.x,rgy+4.9,rank.z+dz); if(dz<0) fas.rotation.y=Math.PI; scene.add(fas); }
-      // rank office / association kiosk + toilet block (formal & interchange)
-      const office=new THREE.Mesh(new THREE.BoxGeometry(8,3.2,4.5),new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.7}));
-      office.position.set(rank.x-15,rgy+1.6,rank.z-10); office.castShadow=true; scene.add(office); addColliders(rank.x-15,rank.z-10,8,4.5);
-      const counter=new THREE.Mesh(new THREE.BoxGeometry(5,0.4,0.6),new THREE.MeshStandardMaterial({color:0xd1d5db,roughness:0.6})); counter.position.set(rank.x-15,rgy+1.3,rank.z-7.6); scene.add(counter);
-      const officeSign=signPlane('RANK OFFICE','PERMITS • FEES • ASSOCIATION',9,2.2,'#1d4ed8'); officeSign.position.set(rank.x-15,rgy+4.1,rank.z-7.4); scene.add(officeSign);
-      const loo=new THREE.Mesh(new THREE.BoxGeometry(6,2.6,3),new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:0.9}));
-      loo.position.set(rank.x+15,rgy+1.3,rank.z-10); loo.castShadow=true; scene.add(loo); addColliders(rank.x+15,rank.z-10,6,3);
-      // perimeter precast wall with a wide gate on the road side
-      { const wallMat=new THREE.MeshStandardMaterial({color:0xb5b3ad,roughness:0.95});
-        for(const [wx,wz,ww,wd] of [[0,-16,44,0.4],[0,16,44,0.4],[-22,0,0.4,32],[22,0,0.4,32]]){
-          if(wz===16){ // gate side: two runs with a 12u opening
-            for(const sx of [-14,14]){ const seg=new THREE.Mesh(new THREE.BoxGeometry(16,2.0,0.4),wallMat); seg.position.set(rank.x+sx, rgy+1.0, rank.z+16); seg.castShadow=true; scene.add(seg); addColliders(rank.x+sx,rank.z+16,16,0.4); } }
-          else { const seg=new THREE.Mesh(new THREE.BoxGeometry(ww||0.4,2.0,wd||0.4),wallMat); seg.position.set(rank.x+wx,rgy+1.0,rank.z+wz); seg.castShadow=true; scene.add(seg); addColliders(rank.x+wx,rank.z+wz,ww||0.4,wd||0.4); } } }
-      // high-mast lighting
-      for(const dx of [-19,19]){ const lp=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.22,9,6),steelMat); lp.position.set(rank.x+dx,rgy+4.5,rank.z+12); scene.add(lp); addCircleCollider(rank.x+dx,rank.z+12,0.32);
-        const head=new THREE.Mesh(new THREE.BoxGeometry(1.6,0.28,0.55),new THREE.MeshStandardMaterial({color:0xfff3c4,emissive:0xffcc55,emissiveIntensity:0.1})); head.position.set(rank.x+dx,rgy+9,rank.z+12); scene.add(head); }
-    } else {
-      // informal: one shaded shelter, no office, bollards at the entrance
-      const sh=new THREE.Mesh(new THREE.BoxGeometry(6,0.2,3),new THREE.MeshStandardMaterial({color:0x7a6a4a,roughness:0.95}));
-      sh.position.set(rank.x-8,rgy+2.4,rank.z+6); sh.castShadow=true; scene.add(sh);
-      for(const dx of [-3,3]){ const sp=new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.1,2.4,6),steelMat); sp.position.set(rank.x-8+dx,rgy+1.2,rank.z+6); scene.add(sp); }
-      for(let i=0;i<4;i++){ const bx=rank.x-12+i*3; const bol=new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.2,0.9,8),new THREE.MeshStandardMaterial({color:0xfacc15})); bol.position.set(bx,rgy+0.45,rank.z-9); scene.add(bol); addCircleCollider(bx,rank.z-9,0.25); }
-    }
-
-    // Loading bays by route: each destination gets a painted bay and a route board at its head.
-    rank.bays=[];
-    const bayN=Math.max(1,Math.min(5,routes.length||1));
-    for(let i=0;i<bayN;i++){
-      const r=routes[i]; const bx=rank.x-((bayN-1)/2-i)*5.6, bz=rank.z-5;
-      const paint=new THREE.Mesh(new THREE.PlaneGeometry(4.4,8),new THREE.MeshBasicMaterial({color:0xe8e2c4,transparent:true,opacity:0.28,depthWrite:false}));
-      paint.rotation.x=-Math.PI/2; paint.position.set(bx,rgy+0.09,bz); scene.add(paint);
-      const label=r?(PLACES[r.to]?.name||r.to).split(' ')[0]:'ALL ROUTES';
-      const board=signPlane(label.toUpperCase(),r?`${routeKmPreview(r)} KM • FARE ${fmtRPreview(r)}`:'LOCAL',4.4,1.4,'#111827','#facc15');
-      board.position.set(bx,rgy+2.2,bz-5); scene.add(board); worldBits.signs.push(board);
-      addSignPosts(bx,bz-5,0,4.4,2.2);
-      rank.bays.push({routeId:r?.id||null,dest:r?.to||null,x:bx,z:bz,yaw:0});
-    }
-    const langMap={Gauteng:'SEŠFIKILE • RANK', 'KwaZulu-Natal':'ISITESHI • RANK', 'Western Cape':'RANK • STASIE', 'Eastern Cape':'IRANKI • RANK'};
-    const rprov=provinceAt(p.x,p.z,PLACES);
-    const rs=signPlane(p.name.toUpperCase()+' RANK',(langMap[rprov]||'TAXI RANK')+' • '+dests,20,4.5,'#111827','#facc15'); rs.position.set(rank.x,rgy+6.4,rank.z-7.2); scene.add(rs); worldBits.signs.push(rs);
-    const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,rgy+0.8,rank.z+5); scene.add(bench);
+    const rankScene=buildRankForecourt(rank,p,type,routes,rgy,rankSeed);
+    rank.bays=rankScene.bays;
     // Rank hawkers: stalls around the perimeter, with a vendor behind each. Cheap boxes/cylinders.
     rank.hawkers=[];
     const hawkDefs=[HAWKERS[rankSeed%HAWKERS.length],HAWKERS[(rankSeed+2)%HAWKERS.length],HAWKERS[(rankSeed+5)%HAWKERS.length]];
