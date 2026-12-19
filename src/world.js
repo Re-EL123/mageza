@@ -904,7 +904,7 @@ export function buildWorld(THREE, scene){
   const halfForInfo=info=> info.freeway?((info.cls||'')[0]==='N'?11:9.5):(info.cls||'').startsWith('R')?7.5:(info.cls||'').startsWith('M')?7:info.surf==='gravel'?4.5:6;
   // Minimum clearance of an oriented rectangle's footprint from every carriageway edge, rail
   // corridor and building (negative = overlaps a road). Dense sampling catches diagonal roads.
-  function rectClearance(x,z,hx,hz,rot=0,margin=2.5){
+  function rectClearance(x,z,hx,hz,rot=0,margin=2.5,roadOnly=false){
     const cs=Math.cos(rot), sn=Math.sin(rot); let minC=1e9;
     for(let a=-3;a<=3;a++) for(let b=-2;b<=2;b++){
       const lx=a*hx/3, lz=b*hz/2;
@@ -913,7 +913,7 @@ export function buildWorld(THREE, scene){
       minC=Math.min(minC, info.dist-halfForInfo(info)-margin);
       if(railDistC(px,pz)<14) return -1e3;
     }
-    for(const b of buildings){ // approximate OBB overlap (buildings are boxes, not circles)
+    if(!roadOnly) for(const b of buildings){ // approximate OBB overlap (buildings are boxes, not circles)
       if(Math.abs(b.x-x)<hx+b.w/2+2.5 && Math.abs(b.z-z)<hz+b.d/2+2.5) return -1e3; }
     return minC;
   }
@@ -928,23 +928,32 @@ export function buildWorld(THREE, scene){
     return {x,z};
   }
   function findSpotRect(cx,cz,hx,hz,opts={}){
-    const prefer=opts.prefer||40, roadGap=opts.roadGap||16, seed=opts.seed||0;
-    let best=null,bestScore=-1e9, bestFallback=null, fbScore=-1e9;
-    for(let ring=0;ring<(opts.rings||10);ring++){
+    const prefer=opts.prefer||40, roadGap=opts.roadGap||16, seed=opts.seed||0, margin=opts.margin??3;
+    let best=null,bestScore=-1e9, bestFallback=null, fbScore=-1e9, bestRoad=null, roadScore=-1e9;
+    const tryRing=(ring)=>{
       const rad=prefer*(0.5+ring*0.2);
       for(let ai=0;ai<20;ai++){
         const a=ai/20*Math.PI*2+seed*0.7+ring*0.13;
         const x=cx+Math.cos(a)*rad, z=cz+Math.sin(a)*rad;
-        const cl=rectClearance(x,z,hx,hz,0,opts.margin??3);
         if(opts.avoid&&opts.avoid.some(a2=>Math.hypot(a2.x-x,a2.z-z)<a2.r+Math.hypot(hx,hz))) continue;
-        if(cl>fbScore){ fbScore=cl; bestFallback={x,z}; } // never fall back onto the road itself
+        const cl=rectClearance(x,z,hx,hz,0,margin);
+        if(cl>fbScore){ fbScore=cl; bestFallback={x,z}; }
+        // track the best road-only clearance too, so a last resort never lands on a carriageway
+        const clr=cl>=0?cl:rectClearance(x,z,hx,hz,0,margin,true);
+        if(clr>roadScore){ roadScore=clr; bestRoad={x,z}; }
         if(cl<0) continue;
         const rd=roadDistC(x,z);
         const score=-Math.abs(rd-roadGap)-Math.abs(rad-prefer)*0.15;
         if(score>bestScore){ bestScore=score; best={x,z}; }
       }
-    }
-    return best||bestFallback||{x:cx+prefer,z:cz};
+    };
+    const rings0=opts.rings||10;
+    for(let ring=0;ring<rings0;ring++) tryRing(ring);
+    // Nothing fully clear nearby: keep widening instead of dropping the facility onto a road or building.
+    for(let ring=rings0;ring<rings0*3&&!best;ring++) tryRing(ring);
+    if(best) return best;
+    if(bestRoad&&roadScore>=0) return bestRoad; // clear of the road even if it clips a building
+    return bestFallback||bestRoad||{x:cx+prefer,z:cz};
   }
   function scatter(count, placer){
     const items=[]; let guard=0;
@@ -1929,17 +1938,15 @@ export function buildWorld(THREE, scene){
     const rr=seededRandom(md.seed*53+11);
 
     // --- site, forecourt, parking lot and road edge ---
-    { const geo=new THREE.PlaneGeometry(56,64,8,8); geo.rotateX(-Math.PI/2);
+    { const geo=new THREE.PlaneGeometry(56,60,8,8); geo.rotateX(-Math.PI/2);
       const pa=geo.attributes.position;
       for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i))+0.02);
       geo.computeVertexNormals();
-      const site=new THREE.Mesh(geo,M.asphalt); site.position.z=2; site.receiveShadow=true; g.add(site); }
+      const site=new THREE.Mesh(geo,M.asphalt); site.position.z=0; site.receiveShadow=true; g.add(site); }
     put(bx(47,0.22,12),M.concrete,0,0.11,1);
-    put(bx(56,0.25,7),M.asphalt,0,0.1,32);
-    for(let x=-24;x<=24;x+=5) put(bx(2.3,0.025,0.12),M.line,x,0.24,32);
     for(let x=-24;x<=24;x+=3) put(bx(0.075,0.025,12),M.line,x,0.24,10);
     for(let x=-21;x<=21;x+=6) put(bx(5.6,0.025,0.075),M.line,x+2.8,0.24,6);
-    for(const rz of [18,26]){ for(let x=-21;x<=21;x+=6) put(bx(5.6,0.025,0.075),M.line,x+2.8,0.24,rz+6); }
+    for(const rz of [16,24]){ for(let x=-21;x<=21;x+=6) put(bx(5.6,0.025,0.075),M.line,x+2.8,0.24,rz+6); }
     for(let x=-24;x<=24;x+=3) put(bx(0.075,0.025,20),M.line,x,0.24,20);
 
     // --- main mall massing ---
@@ -2004,12 +2011,12 @@ export function buildWorld(THREE, scene){
       addColliders(c.x,c.z,cs2.wid,cs2.len,yaw+car.rotation.y); }
 
     // --- pylon, crossing, trolley bay ---
-    { const px=25, pz=29, py=gY(px,pz);
+    { const px=25, pz=28, py=gY(px,pz);
       put(bx(1.2,4.0,1.0),M.dark,px,py+2.0,pz);
       put(bx(4.2,2.2,0.55),M.blue,px,py+5.1,pz);
       const tp=mallTextPanel('MALL','SHOPS • FOOD • CINEMA',4.2,2.2,'#1d4ed8','#ffffff'); tp.position.set(px,py+5.1,pz+0.3); g.add(tp);
       const c=toW(px,pz); addCircleCollider(c.x,c.z,0.9); }
-    for(let x=-5;x<=5;x+=2) put(bx(1.0,0.035,1.6),M.line,x,0.24,31);
+    for(let x=-5;x<=5;x+=2) put(bx(1.0,0.035,1.6),M.line,x,0.24,29);
     put(bx(3.0,0.15,1.4),M.metal,17,1.5,8);
     for(const x of [15.8,18.2]) put(bx(0.1,2.8,0.1),M.metal,x,1.4,8);
 
