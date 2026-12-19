@@ -485,7 +485,7 @@ export function buildWorld(THREE, scene){
       emitStrip(pos,col,idx,uv,[{off:sd*w/2,u:sd<0?0:1,dy:0},{off:sd*w/2,u:sd<0?0:1,dy:-0.16}],cSkirt,(i,c)=>surfY(i,c.off)+c.dy);
       emitStrip(pos,col,idx,uv,[{off:sd*w/2,u:sd<0?0:1},{off:sd*(w/2+1.7),u:sd<0?0:1,outer:true}],cShoulder,(i,c)=>c.outer?(sd>0?SAMP[i].oyP:SAMP[i].oyM):surfY(i,c.off)); }
     // markings: continuous strips that follow the crown; dashes gated by arc length
-    const dashOn=c=>(c%16)<7;
+    const dashOn=c=>(c%12)<4; // 4 m painted, 8 m gap: standard SA broken line
     const emitMark=(off,hw,colr,dashed,lift=0.03)=>{
       const base=linePos.length/3;
       for(let i=0;i<SAMP.length;i++) for(const oo2 of [off-hw,off+hw]){
@@ -494,17 +494,21 @@ export function buildWorld(THREE, scene){
       for(let i=0;i<SAMP.length-1;i++){
         if(dashed&&!dashOn((SAMP[i].cum+SAMP[i+1].cum)/2)) continue;
         const a=base+i*2; lineIdx.push(a,a+2,a+1, a+2,a+3,a+1); } };
+    // SA markings: 12 cm lines. White lane lines; solid double yellow where overtaking is
+    // unsafe; yellow edge lines in built-up areas (no stopping/parking), white in the country.
+    const rural=cls.startsWith('N')||cls.startsWith('R');
     if(em.freeway){
-      emitMark(0,1.2,cMedian,false);
-      emitMark(-3.6,0.3,cWhite,true); emitMark(3.6,0.3,cWhite,true);
-    } else if(cls.startsWith('R')){
-      emitMark(-0.32,0.11,cYellow,false); emitMark(0.32,0.11,cYellow,false);
+      emitMark(0,0.08,cWhite,false);                                  // median edge line
+      emitMark(-3.7,0.06,cWhite,true); emitMark(3.7,0.06,cWhite,true); // lane dividers
+      if(w>19){ emitMark(-7.4,0.06,cWhite,true); emitMark(7.4,0.06,cWhite,true); } // second lane each way on wide freeways
     } else if(type==='gravel'){
       emitMark(-1.7,0.55,cTrack,false,0.02); emitMark(1.7,0.55,cTrack,false,0.02);
+    } else if(rural&&(hsh%5)<2){
+      emitMark(-0.18,0.055,cYellow,false); emitMark(0.18,0.055,cYellow,false); // double yellow: no overtaking
     } else {
-      emitMark(0,0.35,cWhite,true);
+      emitMark(0,0.06,cWhite,true);
     }
-    if(type!=='gravel'){ emitMark(-(w/2-0.85),0.17,cWhite,false,0.045); emitMark(w/2-0.85,0.17,cWhite,false,0.045); }
+    if(type!=='gravel'){ const edgeCol=rural?cWhite:cYellow; emitMark(-(w/2-0.85),0.05,edgeCol,false,0.045); emitMark(w/2-0.85,0.05,edgeCol,false,0.045); }
     edgeRanges.push({v0,v1:pos.length/3,i0,i1:idx.length,lv0,lv1:linePos.length/3,li0,li1:lineIdx.length,
       national:roadLevelOf(em)==='national', chunk:chunkKeyAt((A.x+B.x)/2,(A.z+B.z)/2,400)});
   }
@@ -1319,7 +1323,7 @@ export function buildWorld(THREE, scene){
   billboard(-160,-430,Math.PI/2,'MZANSI MOTORS','Drive the Kasi way • GP',' #14532d'.trim(),'#ffffff');
   billboard(120,-700,-Math.PI/2,'KASI FM 87.9','Amampiano all day • Joburg',' #7c2d12'.trim(),'#fde68a');
   billboard(-430,180,0.7,'UBUNTU BANK','Banking for every rank • SA','#1e3a8a','#ffffff');
-  billboard(240,-420,-0.8,'MAGEZA FUEL','Open 24h • Diesel • LPG','#991b1b','#ffffff');
+  billboard(240,-420,-0.8,'ENGEN','Open 24h • Diesel • LPG','#e30613','#ffffff');
   billboard(-560,-320,1.2,'PROTEA INSURANCE','Third-party taxi cover','#5b21b6','#ffffff');
   let rankSeed=0; const rankAvoid=[];
   for(const p of Object.values(PLACES)){
@@ -1452,19 +1456,28 @@ export function buildWorld(THREE, scene){
     addSignPosts(spot.x,spot.z,ss.rotation.y,18,5); }
   const petrolDefs=[['joburg',-40],['germiston',30],['soweto',20],['pretoria',-30],['tembisa',10],['sandton',15],['katlehong',-15],
     ['capeTown',20],['gqeberha',-20],['eastLondon',15],['mthatha',-10],['bloemfontein',25],['kimberley',-25],['polokwane',20],['mbombela',-15],['rustenburg',15],['mahikeng',-20],['upington',10],['khayelitsha',-15],['musina',20]];
+  // Real SA fuel majors, each with its own forecourt colours (names used descriptively).
+  const FUEL_BRANDS=[
+    {name:'ENGEN',color:0xe30613,accent:0xffffff},
+    {name:'SHELL',color:0xfacc15,accent:0xd71920},
+    {name:'BP',color:0x0a7d38,accent:0xfacc15},
+    {name:'TOTAL',color:0xe30613,accent:0x1d4ed8},
+    {name:'SASOL',color:0x0b4ea2,accent:0xfacc15},
+    {name:'CALTEX',color:0xd71920,accent:0x1d4ed8}];
   let petrolSeed=0;
   for(const [pid,off] of petrolDefs){ const p=PLACES[pid];
+    const brand=FUEL_BRANDS[petrolSeed%FUEL_BRANDS.length];
     // Forecourt is a 24x18 footprint: find clear ground beside the road (never on it), away from the rank
     const pf=findSpotRect(p.x,p.z,12,9,{prefer:52,roadGap:17,seed:petrolSeed++*1.3,avoid:rankAvoid});
     const x=pf.x,z=pf.z,gy=heightAt(x,z);
-    const can=new THREE.Mesh(new THREE.BoxGeometry(20,0.6,12),new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.6})); can.position.set(x,gy+5,z); can.castShadow=true; scene.add(can);
-    const ps=signPlane('MAGEZA FUEL','PETROL • DIESEL • LPG • 24H',18,4,'#dc2626'); ps.position.set(x,gy+6.8,z-6.2); scene.add(ps);
-    for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.2,0.9); }
+    const can=new THREE.Mesh(new THREE.BoxGeometry(20,0.6,12),new THREE.MeshStandardMaterial({color:brand.color,roughness:0.6})); can.position.set(x,gy+5,z); can.castShadow=true; scene.add(can);
+    const ps=signPlane(brand.name,'PETROL • DIESEL • LPG • 24H',18,4,'#'+brand.color.toString(16).padStart(6,'0')); ps.position.set(x,gy+6.8,z-6.2); scene.add(ps);
+    for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:brand.color,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.2,0.9); }
     for(const [dx,dz] of [[-9,-5],[9,-5],[-9,5],[9,5]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,6),steelMat); pole.position.set(x+dx,gy+2.5,z+dz); scene.add(pole); addCircleCollider(x+dx,z+dz,0.45); }
     // Air & water station and a small shop block make the forecourt a place, not just a pump.
     const air=new THREE.Mesh(new THREE.BoxGeometry(0.8,1.3,0.6),new THREE.MeshStandardMaterial({color:0x374151,metalness:0.4,roughness:0.5})); air.position.set(x-8,gy+0.65,z+4); scene.add(air);
     const shop=new THREE.Mesh(new THREE.BoxGeometry(8,3.4,6),new THREE.MeshStandardMaterial({color:0xe5e7eb,roughness:0.8})); shop.position.set(x,gy+1.7,z-9); shop.castShadow=true; scene.add(shop); addColliders(x,z-9,8,6);
-    const shopSign=signPlane('MAGEZA SHOP','COLD DRINKS • AIRTIME • SNACKS',8,2,'#dc2626'); shopSign.position.set(x,gy+4.2,z-5.9); scene.add(shopSign);
+    const shopSign=signPlane(brand.name+' SHOP','COLD DRINKS • AIRTIME • SNACKS',8,2,'#'+brand.color.toString(16).padStart(6,'0')); shopSign.position.set(x,gy+4.2,z-5.9); scene.add(shopSign);
     // Full-service attendant (SA norm): hi-vis vest, uniform, waiting by the pump island.
     const att=new THREE.Group();
     const vest=new THREE.Mesh(new THREE.CapsuleGeometry(0.22,0.6,4,8),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.8})); vest.position.y=1.15; att.add(vest);
@@ -1483,7 +1496,7 @@ export function buildWorld(THREE, scene){
     const sb=new THREE.Mesh(new THREE.BoxGeometry(1.2,0.7,0.8),new THREE.MeshStandardMaterial({color:0x2563eb,roughness:0.8})); sb.position.y=0.4; seller.add(sb);
     const small=new THREE.Mesh(new THREE.SphereGeometry(0.16,7,6),new THREE.MeshStandardMaterial({color:0x111827,roughness:0.7})); small.position.y=0.9; seller.add(small);
     seller.position.set(x+9,heightAt(x+9,z+7),z+7); scene.add(seller);
-    worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z,y:gy,attendant:att,guard,seller}); }
+    worldBits.petrols.push({placeId:pid,name:brand.name+' '+p.name,brand:brand.name,x,z,y:gy,attendant:att,guard,seller}); }
   // --- Garages / workshops: drive-in service bays with a shed, canopy, lift and sign ---
   worldBits.garages=[];
   { const garageDefs=[['joburg',-90],['pretoria',70],['tembisa',-60],['soweto',60],['katlehong',40],['durban',-50],['capeTown',-40],['gqeberha',30],['bloemfontein',-30],['polokwane',40]];
