@@ -1473,7 +1473,9 @@ function updatePlayer(dt){
     driveInput.brake=ramp(driveInput.brake,backIn?1:0,5.0,9.0,dt);
     const rough=vehicleState.surface==='gravel'||vehicleState.surface==='offroad';
     const dC=comfortDelta({brake:driveInput.brake,accel:driveInput.throttle,lateral:Math.abs(driveInput.steer)*Math.min(1,Math.abs(vehicleState.speed)/15),bump:rough?0.4:0,speeding:Math.abs(vehicleState.speed)*3>speedLimitKmh(playerVehicle.position.x,playerVehicle.position.z,nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z))+15});
-    comfort=clamp(comfort+dC,0,100);
+    // Comfort is a passenger state: only the people on board can feel it. An empty taxi
+    // recovers quietly instead of "passengers" reacting to the driver alone.
+    comfort=clamp(comfort+(onboardCount()>0?dC*dt:6*dt),0,100);
     const topUnits=spec.topKmh/3;
     const manual=S.settings.controls==='manual';
     const clutchIn=manual&&(keyDown('ShiftLeft','ShiftRight')||padInput.clutch);
@@ -1716,14 +1718,14 @@ function collideWorld(dt,pedsOnly=false){
         ped.pos.x=p.x+(nlx*cs+nlz*sn); ped.pos.z=p.z+(-nlx*sn+nlz*cs);
         ped.pos.y=worldData.heightAt?worldData.heightAt(ped.pos.x,ped.pos.z):0;
         ped.startle=1; ped.startleDir=Math.atan2(ped.pos.x-p.x,ped.pos.z-p.z); ped.target=null;
-        if(Math.abs(vehicleState.speed)>2.5&&elapsed>(collideWorld._pedCd||0)){ collideWorld._pedCd=elapsed+3; stats.collisions++; toast('Careful — you clipped a pedestrian! Slow down near people.'); if(shift) speech('Haibo! Watch the people!'); audio.beep(300,0.18,'square',0.14); }
+        if(Math.abs(vehicleState.speed)>2.5&&elapsed>(collideWorld._pedCd||0)){ collideWorld._pedCd=elapsed+3; stats.collisions++; toast('Careful — you clipped a pedestrian! Slow down near people.'); if(shift&&onboardCount()>0) speech('Haibo! Watch the people!'); audio.beep(300,0.18,'square',0.14); }
       } } }
   if(hit&&impactVn>3&&elapsed>(collideWorld._cd||0)){ collideWorld._cd=elapsed+0.5;
     const impact=impactVn; S.damage=clamp((S.damage||0)+impact*0.55*preset().damage,0,100); recordEvent(telemetry,'crash',playerVehicle.position.x,playerVehicle.position.z);
     stats.collisions++; vehicleState.speed-=impactVn*0.35; audio.beep(90,0.25,'sawtooth',0.25);
     hitStop=0.09; shakeAmp=Math.min(1.1,0.35+impact*0.02); flashHit(); vibrateGamepad(0.8,200);
     toast(`Collision! Damage ${Math.round(S.damage)}% — passengers are rattled. Repair at Garage/petrol.`);
-    if(shift) speech('Haibo! Slow down, driver!');
+    if(shift&&onboardCount()>0) speech('Haibo! Slow down, driver!');
   } else if(hit){ vehicleState.speed*=0.55; }
 }
 
@@ -2404,7 +2406,7 @@ async function ensurePhysics(){
       surfaceAt:(x,z)=>{ const s=nearestRoadSurface(world,x,z); return ((s==='asphalt'||s==='highway'||s==='main')&&weather.wet)?'wet':s; },
       onImpact:(imp)=>{ const dmg=clamp(imp.magnitude/2200,0.5,40)*preset().damage; S.damage=clamp((S.damage||0)+dmg,0,100); stats.collisions++;
         shakeAmp=Math.min(1.1,0.3+imp.magnitude/40000); flashHit(); audio.beep(90,0.22,'sawtooth',0.22);
-        if(elapsed-(ensurePhysics._hitAt||0)>1.2){ ensurePhysics._hitAt=elapsed; toast(`Collision (${imp.zone})! Damage ${Math.round(S.damage)}%`); if(shift) speech('Haibo! Slow down, driver!'); } },
+        if(elapsed-(ensurePhysics._hitAt||0)>1.2){ ensurePhysics._hitAt=elapsed; toast(`Collision (${imp.zone})! Damage ${Math.round(S.damage)}%`); if(shift&&onboardCount()>0) speech('Haibo! Slow down, driver!'); } },
       getLoad:()=>({ passengers:onboardCount(), luggage:delivery?80:0, fuelLitres:65*S.fuel/100 }),
       gripMul:preset().grip, assist:preset().assist,
       groundSampler:(x,z)=>worldData.heightAt(x,z)+(world.roadLiftAt?world.roadLiftAt(x,z):0.175)
@@ -2481,7 +2483,7 @@ function contextualHints(){
   if(spd>12&&(inf.surf==='gravel'||inf.surf==='dirt')){ hintAt=elapsed+20; toast('Gravel ahead — ease off the throttle, grip is low.'); }
   else if(weather.wet&&spd>60){ hintAt=elapsed+25; toast('Wet road — braking is delayed, leave a bigger gap.'); }
   else if(S.fuel<15&&spd>5){ hintAt=elapsed+30; toast('Fuel low — find a station before you run dry.'); }
-  else if(comfort<40&&spd>15){ hintAt=elapsed+30; speech(comfortComment(comfort)); }
+  else if(onboardCount()>0&&comfort<40&&spd>15){ hintAt=elapsed+30; speech(comfortComment(comfort)); }
   else if(!S.seenIntro&&Math.hypot(playerVehicle.position.x-PLACES.tembisa.x,playerVehicle.position.z-PLACES.tembisa.z)<60){ hintAt=elapsed+40;
     speech('Marshal: "Welcome, driver. W/S to move, Space to stop, F at the rank, E to walk. Smooth driving keeps passengers happy."'); }
 }
@@ -2495,7 +2497,9 @@ function updatePrompt(){
   if(!txt){ for(const gar of worldData.garages||[]){ if(Math.hypot(gar.x-px,gar.z-pz)<18&&inVehicle&&Math.abs(vehicleState.speed)<1.5) txt=`Press F — ${gar.name}: repair (${fmtR(repairCost())}), refuel & service`; } }
   if(!txt){ const np=nearestPlace(px,pz); const rank=worldData.ranks.find(r=>r.placeId===np.id); if(rank&&Math.hypot(rank.x-px,rank.z-pz)<24) txt=`Press F — ${np.name} Taxi Rank (choose route)`; }
   if(!txt&&!inVehicle) txt='Press E — enter your '+VEHICLES[S.vehicle].short;
-  { const cc=$('comfortChip'); if(cc){ cc.textContent=`Passenger comfort ${Math.round(comfort)}% — ${comfortComment(comfort).split(':')[1]?.trim()||''}`; cc.style.color=comfort<35?'#f87171':comfort<60?'#fbbf24':'#a7f3d0'; } }
+  { const cc=$('comfortChip'); if(cc){ const n=onboardCount();
+    cc.style.display=n>0?'':'none'; // no passengers, no passenger comfort
+    if(n>0){ cc.textContent=`${n} on board • comfort ${Math.round(comfort)}% — ${comfortComment(comfort).split(':')[1]?.trim()||''}`; cc.style.color=comfort<35?'#f87171':comfort<60?'#fbbf24':'#a7f3d0'; } } }
   const el=$('prompt'); if(txt){ el.textContent=txt; el.classList.remove('hidden'); } else el.classList.add('hidden');
 }
 

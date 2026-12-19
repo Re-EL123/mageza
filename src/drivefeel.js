@@ -31,10 +31,11 @@ export function causeFor(day, area = 0) {
 
 // Passenger comfort 0..100, shown subtly in the HUD. Harsh inputs cost comfort; smooth wins tips.
 export function comfortDelta({ brake = 0, accel = 0, lateral = 0, bump = 0, speeding = false }) {
-  // Normal throttle is fine; harsh braking, sharp swerves, big bumps and speeding are not.
-  let d = -brake * 1.1 - accel * 0.22 - lateral * 0.8 - bump * 0.7 - (speeding ? 0.8 : 0);
-  if (brake < 0.08 && lateral < 0.08 && bump < 0.05) d = 0.6; // smooth = recovery
-  return Math.max(-4, Math.min(2, d));
+  // Per-second rates (the caller multiplies by dt). Normal throttle is fine; harsh braking,
+  // sharp swerves, big bumps and speeding are not. Tuned to be felt, not punishing.
+  let d = -brake * 5.5 - accel * 1.1 - lateral * 4.0 - bump * 3.0 - (speeding ? 4.0 : 0);
+  if (brake < 0.08 && lateral < 0.08 && bump < 0.05) d = 4.5; // smooth = recovery
+  return Math.max(-8, Math.min(5, d));
 }
 export function comfortComment(comfort) {
   if (comfort >= 85) return 'Passengers: "Sharp driving, driver!"';
