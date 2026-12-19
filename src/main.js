@@ -75,7 +75,7 @@ let simElapsed=0, overlayMode=S.settings.overlay||'off', pipOn=!!S.settings.pip;
 let logExpanded=false, inspectables=[], inspectorTarget=null, focusTarget=null, hoverInfo=null;
 let mouseNDC={x:0,y:0}, mouseClient={x:0,y:0}, mouseMovedAt=0, downInfo=null;
 let demandSprites=[], destBeacon=null, ghostPin=null, pipCam=null;
-let hitStop=0, shakeAmp=0, prevWallet=S.wallet, refuelChannel=null, leavingPax=[], hornEvent={x:0,z:0,at:-99}, lastHonkBack=0;
+let hitStop=0, shakeAmp=0, prevWallet=S.wallet, refuelChannel=null, fuelAttendant=null, tipWindow=0, leavingPax=[], hornEvent={x:0,z:0,at:-99}, lastHonkBack=0;
 let smokePoints=null, smokeData=null, smokeAcc=0;
 let mpWs=null, mpPeers=new Map(), mpTimer=0;
 function initMultiplayer(){
@@ -302,8 +302,11 @@ function startShift(route){
       const qp=atStop?PLACES[stops[1+(i%interStops.length)]]:origin;
       pickupId=qp.id; destId=laterStop(stops.indexOf(qp.id));
       const rk=rankFor(qp.id); const bx=rk?rk.x:qp.x+11, bz=rk?rk.z:qp.z+9;
-      const col=i%3,row=Math.floor(i/3); const qx=bx-8+col*1.6, qz=bz+2+row*1.7;
-      hailX=bx-9; hailZ=bz+6; // front of the queue, by the marshal
+      // queue at THIS passenger's route bay (first-come line behind the route board)
+      const bay=rk?.bays?.find(b=>b.routeId===route.id)||rk?.bays?.find(b=>b.dest===destId);
+      const ax=bay?bay.x:bx-6, az=bay?bay.z:bz-5;
+      const col=i%3,row=Math.floor(i/3); const qx=ax-2+col*1.6, qz=az+2+row*1.7;
+      hailX=ax; hailZ=az+3; // front of the bay queue, by the marshal
       mesh.position.set(qx, worldData?.heightAt?worldData.heightAt(qx,qz):0, qz);
       mesh.rotation.y=Math.atan2(bx-qx,bz-qz);
     }
@@ -1234,6 +1237,10 @@ addEventListener('keydown',e=>{
       for(const ped of peds){ const d=Math.hypot(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); if(d<26){ ped.startle=1; ped.startleDir=Math.atan2(ped.pos.x-hornEvent.x,ped.pos.z-hornEvent.z); } }
       for(const rp of rankPeds){ const d=Math.hypot(rp.position.x-hornEvent.x,rp.position.z-hornEvent.z); if(d<16) rp.rotation.y=Math.atan2(rp.position.x-hornEvent.x,rp.position.z-hornEvent.z); } } }
   if(e.code==='KeyM'&&!e.repeat) toggleMap();
+  if(e.code==='KeyT'&&tipWindow>elapsed&&S.wallet>=5){ S.wallet-=5; tipWindow=0; S.reputation=clamp((S.reputation||70)+1,0,100);
+    toast('Attendant: "Kea leboga, driver!" — R5 tip, +1 reputation'); audio.cash();
+    if(fuelAttendant){ fuelAttendant.userData.arms[0].rotation.x=-2.2; }
+    saveGame(true); }
   if(e.code==='KeyZ') vehicleState.indicator=-1;
   if(e.code==='KeyX') vehicleState.indicator=1;
   if(e.code==='KeyV') vehicleState.indicator=0;
@@ -1638,12 +1645,17 @@ function updateGamepadFeel(){
 }
 function startRefuelChannel(){
   if(refuelChannel) return;
+  const px=playerVehicle?.position.x||0, pz=playerVehicle?.position.z||0;
   if(ignition){ toast('Turn the ignition OFF before refuelling — press I. Fuel vapour and sparks do not mix!'); audio.beep(220,0.2,'square',0.15); logDispatch('Refuel refused: ignition on','alert'); return; }
   const {cost,litres}=refuelCostFull();
   if(S.fuel>97){ toast('Tank is already full.'); return; }
   if(S.wallet<cost){ pulseMoney(true); toast(`Fuel needs ${fmtR(cost)} for ${litres.toFixed(0)}L — wallet ${fmtR(S.wallet)}.`); return; }
-  refuelChannel={t:0,dur:1.5,from:S.fuel,to:100,cost};
-  $('channelBar').classList.remove('hidden'); $('channelLabel').textContent='Refuelling '+litres.toFixed(0)+'L — stay stopped…';
+  refuelChannel={t:0,dur:2.4,from:S.fuel,to:100,cost};
+  fuelAttendant=worldData.petrols.find(pt=>Math.hypot(pt.x-px,pt.z-pz)<18)?.attendant||null;
+  if(fuelAttendant){ fuelAttendant.userData.walkT=0; fuelAttendant.userData.greeted=false; }
+  const greet=['Molo, how much?','Sanibonani! Fill up?','Dumela, driver — fill?','Howzit! Fill up, baas?'][Math.floor(Math.random()*4)];
+  speech(`Attendant: ${greet}`);
+  $('channelBar').classList.remove('hidden'); $('channelLabel').textContent='Attendant is filling '+litres.toFixed(0)+'L — stay stopped…';
   audio.beep(520,0.12,'sine',0.12);
 }
 function updateRefuelChannel(dtSim){
@@ -1652,8 +1664,37 @@ function updateRefuelChannel(dtSim){
   if(!inVehicle||Math.abs(vehicleState.speed)>2){ const paid=Math.round(ch.cost*(ch.t/ch.dur)); S.wallet-=paid; if(paid>0) toast(`Refuel stopped — paid ${fmtR(paid)} for partial fill.`); refuelChannel=null; $('channelBar').classList.add('hidden'); return; }
   ch.t+=dtSim; const pr=clamp(ch.t/ch.dur,0,1);
   S.fuel=ch.from+(ch.to-ch.from)*pr;
-  $('channelFill').style.width=(pr*100)+'%'; $('channelLabel').textContent=`Refuelling… ${Math.round(pr*100)}%`;
-  if(pr>=1){ S.wallet-=ch.cost; refuelChannel=null; $('channelBar').classList.add('hidden'); toast(`Filled to full for ${fmtR(ch.cost)} @ R24.50/L`); audio.cash(); saveGame(true); }
+  $('channelFill').style.width=(pr*100)+'%'; $('channelLabel').textContent=`Attendant pumping… ${Math.round(pr*100)}%`;
+  // Attendant walks to the driver's window, works the pump, then waves and returns.
+  if(fuelAttendant){ const u=fuelAttendant.userData, home=u.home;
+    const tx=playerVehicle.position.x+1.4, tz=playerVehicle.position.z+1.2;
+    u.walkT=Math.min(1,(u.walkT||0)+dtSim*0.7);
+    const k=u.walkT*u.walkT*(3-2*u.walkT);
+    fuelAttendant.position.x=home.x+(tx-home.x)*k; fuelAttendant.position.z=home.z+(tz-home.z)*k;
+    fuelAttendant.position.y=worldData.heightAt(fuelAttendant.position.x,fuelAttendant.position.z);
+    fuelAttendant.rotation.y=Math.atan2(tx-fuelAttendant.position.x,tz-fuelAttendant.position.z)+Math.PI;
+    const step=Math.sin(elapsed*9)*(1-k)*0.35;
+    u.legs[0].rotation.x=step; u.legs[1].rotation.x=-step;
+    u.arms[0].rotation.x=pr<1?-0.8:Math.sin(elapsed*7)*0.5; // nozzle / wave goodbye
+    if(pr>=1&&!u.greeted){ u.greeted=true; audio.beep(660,0.08,'square',0.05); } }
+  if(pr>=1){
+    S.wallet-=ch.cost; refuelChannel=null; $('channelBar').classList.add('hidden');
+    toast(`Filled to full for ${fmtR(ch.cost)} @ R24.50/L — tip your attendant with T (R5)`);
+    tipWindow=elapsed+8; audio.cash(); saveGame(true);
+    if(fuelAttendant){ const u=fuelAttendant.userData; u.returnT=0; }
+  }
+}
+function updateFuelAttendant(dt){
+  if(tipWindow>0&&elapsed>tipWindow){ tipWindow=0; if(fuelAttendant){ const u=fuelAttendant.userData; u.returnT=0; } }
+  if(!fuelAttendant||refuelChannel) return;
+  const u=fuelAttendant.userData, home=u.home;
+  if(!u.returnT&&u.returnT!==0) return; // never used the attendant
+  u.returnT=Math.min(1,(u.returnT||0)+dt*0.4);
+  fuelAttendant.position.x+= (home.x-fuelAttendant.position.x)*Math.min(1,dt*2);
+  fuelAttendant.position.z+= (home.z-fuelAttendant.position.z)*Math.min(1,dt*2);
+  fuelAttendant.position.y=worldData.heightAt(fuelAttendant.position.x,fuelAttendant.position.z);
+  for(const l of u.legs) l.rotation.x=Math.sin(elapsed*8)*0.3;
+  for(const a of u.arms) a.rotation.x=0.1;
 }
 function updateDust(dt){
   if(!dustPoints||!inVehicle||!playerVehicle) { if(dustPoints) dustPoints.visible=false; if(smokePoints) smokePoints.visible=false; return; }
@@ -2305,7 +2346,7 @@ function loop(now){
   for(let i=leavingPax.length-1;i>=0;i--){ const lp=leavingPax[i]; lp.mesh.position.x+=Math.sin(lp.dir)*lp.speed*dtSim; lp.mesh.position.z+=Math.cos(lp.dir)*lp.speed*dtSim;
     lp.mesh.position.y=worldData?.heightAt?worldData.heightAt(lp.mesh.position.x,lp.mesh.position.z):0; lp.mesh.rotation.y=lp.dir; animatePerson(lp.mesh,elapsed,1);
     if(elapsed-lp.t0>2.2){ scene.remove(lp.mesh); leavingPax.splice(i,1); } }
-  updateRefuelChannel(dtSim);
+  updateRefuelChannel(dtSim); updateFuelAttendant(dtSim);
   // parking sensors: probe behind the taxi while reversing (beep rate rises as the gap closes)
   if(inVehicle&&playerVehicle&&worldData?.colliders&&elapsed-parkAt>0.15){ parkAt=elapsed;
     const reversing=vehicleState.speed<-0.3||vehicleState.gear===-1;

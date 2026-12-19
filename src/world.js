@@ -1141,6 +1141,8 @@ export function buildWorld(THREE, scene){
 
   // Sign placement: keep signs OFF the carriageway, on physical posts with colliders.
   const steelMat=new THREE.MeshStandardMaterial({color:0x6b7280,roughness:0.55,metalness:0.55});
+  const routeKmPreview=r=>{ const A=PLACES[r.from],B=PLACES[r.to]; return A&&B?(Math.hypot(A.x-B.x,A.z-B.z)*0.012).toFixed(0):'?'; };
+  const fmtRPreview=r=>Math.round(12+Number(routeKmPreview(r))*9);
   function roadDistAt(x,z){ return roadDistC(x,z); }
   function clearSignSpot(cx,cz,minD=13,halfW=8){
     const offs=[[0,0],[16,9],[-16,11],[11,-18],[-13,-15],[24,-6],[-26,5],[7,24],[-9,-26],[28,20],[-30,-22],[38,2],[-38,-4],[4,36]];
@@ -1202,16 +1204,59 @@ export function buildWorld(THREE, scene){
     const s=signPlane(p.name, p.district==='cbd'?'GAUTENG • N1 / M1':p.district.toUpperCase()+' • SOUTH AFRICA',22,6, p.district==='township'?'#b45309':'#14532d');
     s.position.set(spot.x,pgy+8,spot.z); s.rotation.y=Math.atan2(p.x-spot.x,p.z-spot.z); scene.add(s); worldBits.signs.push(s);
     addSignPosts(spot.x,spot.z,s.rotation.y,22,8);
-    // Rank for every named place: a clear 32x22 footprint beside the road, never on it
+    // Rank for every named place. Type drives the layout: formal paved bays with shelters and
+    // an office, informal township patches with looser order, interchange ranks by stations/malls.
     const rspot=findSpotRect(p.x,p.z,16,11,{prefer:46,roadGap:19,seed:rankSeed++,avoid:rankAvoid,rings:18});
-    const rank={placeId:p.id,name:p.name,x:rspot.x,z:rspot.z}; const rgy=heightAt(rank.x,rank.z); rank.y=rgy;
+    const type=p.district==='township'?'informal':(p.district==='cbd'||p.district==='suburban')?'formal':'interchange';
+    const rank={placeId:p.id,name:p.name,x:rspot.x,z:rspot.z,type}; const rgy=heightAt(rank.x,rank.z); rank.y=rgy;
     rankAvoid.push({x:rank.x,z:rank.z,r:12});
-    const canopyM=new THREE.Mesh(new THREE.BoxGeometry(26,0.5,14),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.7}));
-    canopyM.position.set(rank.x,rgy+5.2,rank.z); canopyM.castShadow=true; scene.add(canopyM);
-    for(const [dx,dz] of [[-11,-6],[11,-6],[-11,6],[11,6]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5.2,6),steelMat); pole.position.set(rank.x+dx,rgy+2.6,rank.z+dz); scene.add(pole); addCircleCollider(rank.x+dx,rank.z+dz,0.45); }
-    const dests=ROUTES.filter(r=>r.from===p.id).map(r=>PLACES[r.to].name.split(' ')[0]).join(' • ')||'ALL ROUTES';
-    const rs=signPlane('TAXI RANK',p.name+' → '+dests,20,4.5,'#111827','#facc15'); rs.position.set(rank.x,rgy+6.4,rank.z-7.2); scene.add(rs);
-    const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,rgy+0.8,rank.z+3); scene.add(bench);
+    const routes=ROUTES.filter(r=>r.from===p.id);
+    const dests=routes.map(r=>PLACES[r.to].name.split(' ')[0]).join(' • ')||'ALL ROUTES';
+
+    // Surface: paved pad for formal/interchange, patched tar/gravel for informal
+    const padMat=new THREE.MeshStandardMaterial({color:type==='informal'?0x6d6556:0x565b60,roughness:type==='informal'?1:0.92});
+    const pad=new THREE.Mesh(new THREE.BoxGeometry(30,0.06,type==='informal'?18:22),padMat);
+    pad.position.set(rank.x,rgy+0.03,rank.z); pad.receiveShadow=true; scene.add(pad);
+    // worn track where taxis stop and people walk (darker patch)
+    const worn=new THREE.Mesh(new THREE.PlaneGeometry(24,type==='informal'?10:13),new THREE.MeshBasicMaterial({color:0x2f3235,transparent:true,opacity:0.16,depthWrite:false}));
+    worn.rotation.x=-Math.PI/2; worn.position.set(rank.x,rgy+0.07,rank.z+1); scene.add(worn);
+
+    if(type!=='informal'){
+      const canopyM=new THREE.Mesh(new THREE.BoxGeometry(26,0.5,14),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.7}));
+      canopyM.position.set(rank.x,rgy+5.2,rank.z); canopyM.castShadow=true; scene.add(canopyM);
+      for(const [dx,dz] of [[-11,-6],[11,-6],[-11,6],[11,6]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5.2,6),steelMat); pole.position.set(rank.x+dx,rgy+2.6,rank.z+dz); scene.add(pole); addCircleCollider(rank.x+dx,rank.z+dz,0.45); }
+      // rank office / association kiosk + toilet block (formal & interchange)
+      const office=new THREE.Mesh(new THREE.BoxGeometry(4,2.8,3),new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.7}));
+      office.position.set(rank.x-11,rgy+1.4,rank.z-6); office.castShadow=true; scene.add(office); addColliders(rank.x-11,rank.z-6,4,3);
+      const officeSign=signPlane('RANK OFFICE','PERMITS • FEES • ASSOCIATION',6,1.6,'#1d4ed8'); officeSign.position.set(rank.x-11,rgy+3.4,rank.z-4.4); scene.add(officeSign);
+      const loo=new THREE.Mesh(new THREE.BoxGeometry(3,2.2,2.4),new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:0.9}));
+      loo.position.set(rank.x+11,rgy+1.1,rank.z-6); loo.castShadow=true; scene.add(loo); addColliders(rank.x+11,rank.z-6,3,2.4);
+      // high-mast lighting
+      for(const dx of [-13,13]){ const lp=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.2,7,6),steelMat); lp.position.set(rank.x+dx,rgy+3.5,rank.z+8); scene.add(lp); addCircleCollider(rank.x+dx,rank.z+8,0.3);
+        const head=new THREE.Mesh(new THREE.BoxGeometry(1.4,0.25,0.5),new THREE.MeshStandardMaterial({color:0xfff3c4,emissive:0xffcc55,emissiveIntensity:0.1})); head.position.set(rank.x+dx,rgy+7,rank.z+8); scene.add(head); }
+    } else {
+      // informal: one shaded shelter, no office, bollards at the entrance
+      const sh=new THREE.Mesh(new THREE.BoxGeometry(6,0.2,3),new THREE.MeshStandardMaterial({color:0x7a6a4a,roughness:0.95}));
+      sh.position.set(rank.x-8,rgy+2.4,rank.z+6); sh.castShadow=true; scene.add(sh);
+      for(const dx of [-3,3]){ const sp=new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.1,2.4,6),steelMat); sp.position.set(rank.x-8+dx,rgy+1.2,rank.z+6); scene.add(sp); }
+      for(let i=0;i<4;i++){ const bx=rank.x-12+i*3; const bol=new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.2,0.9,8),new THREE.MeshStandardMaterial({color:0xfacc15})); bol.position.set(bx,rgy+0.45,rank.z-9); scene.add(bol); addCircleCollider(bx,rank.z-9,0.25); }
+    }
+
+    // Loading bays by route: each destination gets a painted bay and a route board at its head.
+    rank.bays=[];
+    const bayN=Math.max(1,Math.min(5,routes.length||1));
+    for(let i=0;i<bayN;i++){
+      const r=routes[i]; const bx=rank.x-((bayN-1)/2-i)*5.6, bz=rank.z-5;
+      const paint=new THREE.Mesh(new THREE.PlaneGeometry(4.4,8),new THREE.MeshBasicMaterial({color:0xe8e2c4,transparent:true,opacity:0.28,depthWrite:false}));
+      paint.rotation.x=-Math.PI/2; paint.position.set(bx,rgy+0.09,bz); scene.add(paint);
+      const label=r?(PLACES[r.to]?.name||r.to).split(' ')[0]:'ALL ROUTES';
+      const board=signPlane(label.toUpperCase(),r?`${routeKmPreview(r)} KM • FARE ${fmtRPreview(r)}`:'LOCAL',4.4,1.4,'#111827','#facc15');
+      board.position.set(bx,rgy+2.2,bz-5); scene.add(board); worldBits.signs.push(board);
+      addSignPosts(bx,bz-5,0,4.4,2.2);
+      rank.bays.push({routeId:r?.id||null,dest:r?.to||null,x:bx,z:bz,yaw:0});
+    }
+    const rs=signPlane(p.name.toUpperCase()+' RANK',dests,20,4.5,'#111827','#facc15'); rs.position.set(rank.x,rgy+6.4,rank.z-7.2); scene.add(rs); worldBits.signs.push(rs);
+    const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,rgy+0.8,rank.z+5); scene.add(bench);
     worldBits.ranks.push(rank);
   }
   for(const sec of sections||[]){ const spot=clearSignSpot(sec.x,sec.z,17,9); const sgy=heightAt(spot.x,spot.z);
@@ -1228,7 +1273,20 @@ export function buildWorld(THREE, scene){
     const ps=signPlane('MAGEZA FUEL','PETROL • DIESEL • LPG • 24H',18,4,'#dc2626'); ps.position.set(x,gy+6.8,z-6.2); scene.add(ps);
     for(let i=-1;i<=1;i++){ const pump=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.4,0.9),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.4,metalness:0.3})); pump.position.set(x+i*6,gy+1.2,z); pump.castShadow=true; scene.add(pump); addColliders(x+i*6,z,1.2,0.9); }
     for(const [dx,dz] of [[-9,-5],[9,-5],[-9,5],[9,5]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,6),steelMat); pole.position.set(x+dx,gy+2.5,z+dz); scene.add(pole); addCircleCollider(x+dx,z+dz,0.45); }
-    worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z,y:gy}); }
+    // Air & water station and a small shop block make the forecourt a place, not just a pump.
+    const air=new THREE.Mesh(new THREE.BoxGeometry(0.8,1.3,0.6),new THREE.MeshStandardMaterial({color:0x374151,metalness:0.4,roughness:0.5})); air.position.set(x-8,gy+0.65,z+4); scene.add(air);
+    const shop=new THREE.Mesh(new THREE.BoxGeometry(8,3.4,6),new THREE.MeshStandardMaterial({color:0xe5e7eb,roughness:0.8})); shop.position.set(x,gy+1.7,z-9); shop.castShadow=true; scene.add(shop); addColliders(x,z-9,8,6);
+    const shopSign=signPlane('MAGEZA SHOP','COLD DRINKS • AIRTIME • SNACKS',8,2,'#dc2626'); shopSign.position.set(x,gy+4.2,z-5.9); scene.add(shopSign);
+    // Full-service attendant (SA norm): hi-vis vest, uniform, waiting by the pump island.
+    const att=new THREE.Group();
+    const vest=new THREE.Mesh(new THREE.CapsuleGeometry(0.22,0.6,4,8),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.8})); vest.position.y=1.15; att.add(vest);
+    const stripe=new THREE.Mesh(new THREE.BoxGeometry(0.46,0.08,0.44),new THREE.MeshStandardMaterial({color:0xf9fafb,roughness:0.7})); stripe.position.y=1.25; att.add(stripe);
+    const face=new THREE.Mesh(new THREE.SphereGeometry(0.19,10,8),new THREE.MeshStandardMaterial({color:[0x5c3317,0x7a4a21,0x3d2314,0xa0714f][petrolSeed%4],roughness:0.7})); face.position.y=1.72; att.add(face);
+    const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,0.12,10),new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.7})); cap.position.y=1.88; att.add(cap);
+    const arms=[]; for(const s of [-1,1]){ const a=new THREE.Mesh(new THREE.CapsuleGeometry(0.06,0.5,3,6),new THREE.MeshStandardMaterial({color:0x374151,roughness:0.9})); a.position.set(s*0.28,1.15,0); a.rotation.z=s*0.12; att.add(a); arms.push(a); }
+    const legs=[]; for(const s of [-1,1]){ const l=new THREE.Mesh(new THREE.CapsuleGeometry(0.08,0.6,3,6),new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.9})); l.position.set(s*0.11,0.42,0); att.add(l); legs.push(l); }
+    att.position.set(x+5,gy,z+2); att.userData={home:{x:x+5,z:z+2},arms,legs,face}; scene.add(att);
+    worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z,y:gy,attendant:att}); }
   // --- Garages / workshops: drive-in service bays with a shed, canopy, lift and sign ---
   worldBits.garages=[];
   { const garageDefs=[['joburg',-90],['pretoria',70],['tembisa',-60],['soweto',60],['katlehong',40],['durban',-50]];
