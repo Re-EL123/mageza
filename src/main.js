@@ -11,7 +11,7 @@ import { PERSONALITIES, CAUSES, causeFor, comfortDelta, comfortComment, faultRea
 import { pathRealKm, fareForKm, fuelForKm, rangeKm, etaHours, fatigueAfter, waypointsFor, SCALE_NOTE, anchoredForRoute } from './scale.js';
 import { shouldShift, newOrigin, shiftDelta, toRender } from './origin.js';
 import { gradeAt, gradedExposure } from './grading.js';
-import { shortestPath, twoLevelPath, insideStopBox, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
+import { shortestPath, twoLevelPath, insideStopBox, resolveOverlaps, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
 
@@ -1173,6 +1173,22 @@ function spawnTrains(){
     } }
   if(trains.length) logDispatch(trains.length+' trains on the network (Gautrain, Metrorail, Shosholoza Meyl)','good');
 }
+// Hard car-car separation: awareness decides intent, this guarantees no NPC ever passes
+// through another. Uses the same SAT OBB test as the player's collisions.
+function separateTraffic(dt){
+  const cars=traffic; if(cars.length<2) return;
+  for(let i=0;i<cars.length;i++){ const a=cars[i];
+    for(let j=i+1;j<cars.length;j++){ const b=cars[j];
+      const dx=b.pos.x-a.pos.x, dz=b.pos.z-a.pos.z; if(dx*dx+dz*dz>500) continue; // broad phase
+      // whoever has the other ahead yields speed
+      const ahead=(dx*Math.sin(a.heading)+dz*Math.cos(a.heading))>0;
+      if(ahead) a.speed=Math.min(a.speed,b.speed*0.9); else b.speed=Math.min(b.speed,a.speed*0.9); } }
+  resolveOverlaps(cars, c=>{ const s=c.mesh.userData.spec; return {x:c.pos.x,z:c.pos.z,hw:(s?.wid||2)/2,hd:(s?.len||5)/2,rot:c.heading}; });
+  // never stay stuck: a car held up for a long time re-plans its route
+  for(const c of cars){ if(policeCars.includes(c)) continue;
+    c._still=(Math.abs(c.speed)<0.4)?(c._still||0)+dt:0;
+    if(c._still>12){ c._still=0; try{ c.pickRoute(nearestNodeFor(world,c.pos.x,c.pos.z)); }catch(e){} } }
+}
 function updateTrains(dt){
   for(const tr of trains){
     if(tr.speedCur===undefined) tr.speedCur=tr.plan.speed;
@@ -1199,7 +1215,10 @@ function updateTrains(dt){
         tr.dwell=atTerminus?6:(tr.plan.type==='shosholoza'?5:3);
         if(atTerminus) tr._pendingFlip=true; } }
     const accelUp=1.5, accelDn=2.8;
-    tr.speedCur+=Math.max(-accelDn*dt,Math.min(accelUp*dt,target-tr.speedCur));
+    // jerk limiting: the acceleration itself eases in, so the consist never lurches
+    const accWant=Math.max(-accelDn,Math.min(accelUp,(target-tr.speedCur)*1.4));
+    tr.accelCur=(tr.accelCur===undefined?accWant:tr.accelCur+(accWant-tr.accelCur)*Math.min(1,dt*2.2));
+    tr.speedCur=Math.max(0,tr.speedCur+tr.accelCur*dt);
     if(tr.dwell<=0){ tr.s=Math.max(minS,Math.min(maxS,tr.s+tr.dir*tr.speedCur*dt)); }
     // --- place cars: fixed physical order (car 0 toward +s), orientation from the bogie chord, left-hand track ---
     // Crossover zones: after departing a terminus the train traverses the points to its correct left track over ~80u
@@ -1218,7 +1237,10 @@ function updateTrains(dt){
       if(tr.rowsY&&tr.rowsY.length>1){ const f=Math.max(0,Math.min(tr.rowsY.length-1,sCen/tr.rowStep)); const i0=Math.floor(f); baseY=tr.rowsY[i0]+(tr.rowsY[Math.min(tr.rowsY.length-1,i0+1)]-tr.rowsY[i0])*(f-i0); }
       let fx=pB.x-pA.x, fz=pB.z-pA.z; const fl=Math.hypot(fx,fz)||1; fx/=fl; fz/=fl;
       const mx=(pA.x+pB.x)/2, mz=(pA.z+pB.z)/2;
+      const yA=(tr.rowsY&&tr.rowsY.length>1)?(()=>{ const f=Math.max(0,Math.min(tr.rowsY.length-1,Math.max(0,Math.min(tr.len,sCen-6.5))/tr.rowStep)); const i0=Math.floor(f); return tr.rowsY[i0]+(tr.rowsY[Math.min(tr.rowsY.length-1,i0+1)]-tr.rowsY[i0])*(f-i0); })():baseY;
+      const yB=(tr.rowsY&&tr.rowsY.length>1)?(()=>{ const f=Math.max(0,Math.min(tr.rowsY.length-1,Math.max(0,Math.min(tr.len,sCen+6.5))/tr.rowStep)); const i0=Math.floor(f); return tr.rowsY[i0]+(tr.rowsY[Math.min(tr.rowsY.length-1,i0+1)]-tr.rowsY[i0])*(f-i0); })():baseY;
       car.position.set(mx,baseY+0.38,mz); // wheel bottoms (local 0.54) sit on the rail head (profile+0.92)
+      car.rotation.x=Math.atan2(yB-yA,13)*0.9; // pitch with the rail grade
       car.rotation.y=Math.atan2(-fx,-fz); // fixed along-track heading in BOTH travel directions - reversing is not spinning
       car.x=mx; car.z=mz; car.vx=fx*tr.dir*tr.speedCur; car.vz=fz*tr.dir*tr.speedCur; car.heading=car.rotation.y; });
     const mid=tr.cars[Math.floor(tr.cars.length/2)].position;
@@ -2545,6 +2567,7 @@ function loop(now){
     }
     t.update(dtSim,{trafficLights:worldData.trafficLights,playerPos:inVehicle?playerVehicle.position:null,playerVel:awarePlayerVel,playerHalfLen:(VEHICLES[S.vehicle].len||5)/2,playerHalfWid:(VEHICLES[S.vehicle].wid||2)/2,others:traffic,causes:activeCauses,roadUsers:awareRoadUsers,time:simElapsed,night:(clock<6||clock>18.2),horn:hornEvent,onHonkBack:()=>{ if(simElapsed-lastHonkBack>2){ lastHonkBack=simElapsed; audio.beep(410,0.16,'square',0.07); } }});
   }
+  separateTraffic(dtSim); // once, after every car has moved
   for(const ped of peds) ped.update(dtSim,simElapsed,{vehicles:awareVehicles});
   for(const bk of bikes) bk.update(dtSim,simElapsed,{vehicles:awareVehicles});
   for(const rp of rankPeds){ animatePerson(rp,elapsed,0.12);

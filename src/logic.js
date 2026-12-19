@@ -193,6 +193,23 @@ export function probeDistance(colliders, x, z, ux, uz, maxDist = 12, halfWidth =
 // Is (x,z) inside a pulsing stop box {x,z,r}? Used for rank bays, pickups, drop-offs and
 // traffic-officer inspections so every action has a visible place to stop.
 export function insideStopBox(box, x, z){ return !!box && Math.hypot(x-box.x, z-box.z) <= (box.r||6); }
+// Resolve overlapping pairs (e.g. NPC cars) by pushing each apart along the SAT minimum
+// translation vector. `obbOf(item)` returns {x,z,hw,hd,rot} or null. Items need a `pos` {x,z}.
+export function resolveOverlaps(items, obbOf, { push = 0.03, range = 20 } = {}) {
+  let resolved = 0;
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const a = items[i], b = items[j];
+    const oa = obbOf(a), ob = obbOf(b);
+    if (!oa || !ob || !a.pos || !b.pos) continue;
+    if (Math.abs(oa.x - ob.x) > range || Math.abs(oa.z - ob.z) > range) continue;
+    const mtv = satOBB(oa, ob); if (!mtv) continue;
+    const d = mtv.depth / 2 + push;
+    a.pos.x -= mtv.nx * d; a.pos.z -= mtv.nz * d;
+    b.pos.x += mtv.nx * d; b.pos.z += mtv.nz * d;
+    resolved++;
+  }
+  return resolved;
+}
 // Push a point out of an OBB (expanded by margin). Returns corrected {x,z} or null if clear.
 export function resolvePointOBB(x,z,o,margin=0.4){
   const [ax,az]=obbAxes(o); const dx=x-o.x, dz=z-o.z;

@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { shortestPath, twoLevelPath, insideStopBox, buildRoadLevels, makeChunkStreamer, networkSubgraph, chunkKeyAt, probeDistance, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
+import { shortestPath, twoLevelPath, insideStopBox, resolveOverlaps, buildRoadLevels, makeChunkStreamer, networkSubgraph, chunkKeyAt, probeDistance, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, pathLengthKm, satOBB, circleOBB, resolvePointOBB, colliderIndexFor } from '../src/logic.js';
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo, terrainTypeAt } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
@@ -335,4 +335,17 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(!insideStopBox(box,10,2),'outside is rejected');
   assert(!insideStopBox(null,0,0),'no box is never inside');
   console.log('Stop boxes: radius test ok');
+}
+
+// --- NPC overlap resolution: cars can never pass through each other ---
+{
+  const mk=(x,z,rot)=>({pos:{x,z},heading:rot});
+  const items=[mk(0,0,0),mk(0.5,2.5,0),mk(30,0,0)]; // second car overlaps the first nose-to-tail
+  const obb=c=>({x:c.pos.x,z:c.pos.z,hw:1.0,hd:2.5,rot:c.heading});
+  assert(satOBB(obb(items[0]),obb(items[1])),'they start overlapping');
+  const n=resolveOverlaps(items,obb);
+  assert(n>=1,'at least one overlap resolved');
+  assert(!satOBB(obb(items[0]),obb(items[1])),'no longer overlapping');
+  assert(Math.abs(items[2].pos.x-30)<1e-6,'distant car untouched');
+  console.log(`Overlaps: resolved ${n} pair(s), cars separated`);
 }
