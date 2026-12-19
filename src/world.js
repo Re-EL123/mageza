@@ -1333,34 +1333,47 @@ export function buildWorld(THREE, scene){
     addSignPosts(spot.x,spot.z,s.rotation.y,22,8);
     // Rank for every named place. Type drives the layout: formal paved bays with shelters and
     // an office, informal township patches with looser order, interchange ranks by stations/malls.
-    const rspot=findSpotRect(p.x,p.z,16,11,{prefer:46,roadGap:19,seed:rankSeed++,avoid:rankAvoid,rings:18});
+    const rspot=findSpotRect(p.x,p.z,22,16,{prefer:56,roadGap:20,seed:rankSeed++,avoid:rankAvoid,rings:22});
     const type=p.district==='township'?'informal':(p.district==='cbd'||p.district==='suburban')?'formal':'interchange';
     const rank={placeId:p.id,name:p.name,x:rspot.x,z:rspot.z,type}; const rgy=heightAt(rank.x,rank.z); rank.y=rgy;
-    rankAvoid.push({x:rank.x,z:rank.z,r:12});
+    rankAvoid.push({x:rank.x,z:rank.z,r:16});
     const routes=ROUTES.filter(r=>r.from===p.id);
     const dests=routes.map(r=>PLACES[r.to].name.split(' ')[0]).join(' • ')||'ALL ROUTES';
 
     // Surface: paved pad for formal/interchange, patched tar/gravel for informal
     const padMat=new THREE.MeshStandardMaterial({color:type==='informal'?0x6d6556:0x565b60,roughness:type==='informal'?1:0.92});
-    const pad=new THREE.Mesh(new THREE.BoxGeometry(30,0.06,type==='informal'?18:22),padMat);
+    const pad=new THREE.Mesh(new THREE.BoxGeometry(type==='informal'?36:44,0.06,type==='informal'?24:30),padMat);
     pad.position.set(rank.x,rgy+0.03,rank.z); pad.receiveShadow=true; scene.add(pad);
     // worn track where taxis stop and people walk (darker patch)
-    const worn=new THREE.Mesh(new THREE.PlaneGeometry(24,type==='informal'?10:13),new THREE.MeshBasicMaterial({color:0x2f3235,transparent:true,opacity:0.16,depthWrite:false}));
+    const worn=new THREE.Mesh(new THREE.PlaneGeometry(type==='informal'?30:38,type==='informal'?14:18),new THREE.MeshBasicMaterial({color:0x2f3235,transparent:true,opacity:0.16,depthWrite:false}));
     worn.rotation.x=-Math.PI/2; worn.position.set(rank.x,rgy+0.07,rank.z+1); scene.add(worn);
 
     if(type!=='informal'){
-      const canopyM=new THREE.Mesh(new THREE.BoxGeometry(26,0.5,14),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.7}));
-      canopyM.position.set(rank.x,rgy+5.2,rank.z); canopyM.castShadow=true; scene.add(canopyM);
-      for(const [dx,dz] of [[-11,-6],[11,-6],[-11,6],[11,6]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5.2,6),steelMat); pole.position.set(rank.x+dx,rgy+2.6,rank.z+dz); scene.add(pole); addCircleCollider(rank.x+dx,rank.z+dz,0.45); }
+      const canopyM=new THREE.Mesh(new THREE.BoxGeometry(36,0.6,18),new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.7}));
+      canopyM.position.set(rank.x,rgy+5.6,rank.z); canopyM.castShadow=true; scene.add(canopyM);
+      // truss beams under the canopy, like a real rank's steel structure
+      for(const dz of [-6,0,6]){ const beam=new THREE.Mesh(new THREE.BoxGeometry(34,0.18,0.22),steelMat); beam.position.set(rank.x,rgy+5.2,rank.z+dz); scene.add(beam); }
+      for(const [dx,dz] of [[-15,-8],[15,-8],[-15,8],[15,8],[-15,0],[15,0]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,5.6,6),steelMat); pole.position.set(rank.x+dx,rgy+2.8,rank.z+dz); scene.add(pole); addCircleCollider(rank.x+dx,rank.z+dz,0.5); }
+      // fascia band with the association name, front and back
+      const assoc='MAGEZA UNITED';
+      const fasTex=canvasTexture(1024,96,(g,w,h)=>{ g.fillStyle='#111827'; g.fillRect(0,0,w,h); g.fillStyle='#facc15'; g.font='900 58px Arial'; g.textAlign='center'; g.fillText(assoc+' • TAXI RANK',w/2,66); });
+      for(const dz of [-9.2,9.2]){ const fas=new THREE.Mesh(new THREE.PlaneGeometry(34,1.0),new THREE.MeshBasicMaterial({map:fasTex})); fas.position.set(rank.x,rgy+4.9,rank.z+dz); if(dz<0) fas.rotation.y=Math.PI; scene.add(fas); }
       // rank office / association kiosk + toilet block (formal & interchange)
-      const office=new THREE.Mesh(new THREE.BoxGeometry(4,2.8,3),new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.7}));
-      office.position.set(rank.x-11,rgy+1.4,rank.z-6); office.castShadow=true; scene.add(office); addColliders(rank.x-11,rank.z-6,4,3);
-      const officeSign=signPlane('RANK OFFICE','PERMITS • FEES • ASSOCIATION',6,1.6,'#1d4ed8'); officeSign.position.set(rank.x-11,rgy+3.4,rank.z-4.4); scene.add(officeSign);
-      const loo=new THREE.Mesh(new THREE.BoxGeometry(3,2.2,2.4),new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:0.9}));
-      loo.position.set(rank.x+11,rgy+1.1,rank.z-6); loo.castShadow=true; scene.add(loo); addColliders(rank.x+11,rank.z-6,3,2.4);
+      const office=new THREE.Mesh(new THREE.BoxGeometry(8,3.2,4.5),new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.7}));
+      office.position.set(rank.x-15,rgy+1.6,rank.z-10); office.castShadow=true; scene.add(office); addColliders(rank.x-15,rank.z-10,8,4.5);
+      const counter=new THREE.Mesh(new THREE.BoxGeometry(5,0.4,0.6),new THREE.MeshStandardMaterial({color:0xd1d5db,roughness:0.6})); counter.position.set(rank.x-15,rgy+1.3,rank.z-7.6); scene.add(counter);
+      const officeSign=signPlane('RANK OFFICE','PERMITS • FEES • ASSOCIATION',9,2.2,'#1d4ed8'); officeSign.position.set(rank.x-15,rgy+4.1,rank.z-7.4); scene.add(officeSign);
+      const loo=new THREE.Mesh(new THREE.BoxGeometry(6,2.6,3),new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:0.9}));
+      loo.position.set(rank.x+15,rgy+1.3,rank.z-10); loo.castShadow=true; scene.add(loo); addColliders(rank.x+15,rank.z-10,6,3);
+      // perimeter precast wall with a wide gate on the road side
+      { const wallMat=new THREE.MeshStandardMaterial({color:0xb5b3ad,roughness:0.95});
+        for(const [wx,wz,ww,wd] of [[0,-16,44,0.4],[0,16,44,0.4],[-22,0,0.4,32],[22,0,0.4,32]]){
+          if(wz===16){ // gate side: two runs with a 12u opening
+            for(const sx of [-14,14]){ const seg=new THREE.Mesh(new THREE.BoxGeometry(16,2.0,0.4),wallMat); seg.position.set(rank.x+sx, rgy+1.0, rank.z+16); seg.castShadow=true; scene.add(seg); addColliders(rank.x+sx,rank.z+16,16,0.4); } }
+          else { const seg=new THREE.Mesh(new THREE.BoxGeometry(ww||0.4,2.0,wd||0.4),wallMat); seg.position.set(rank.x+wx,rgy+1.0,rank.z+wz); seg.castShadow=true; scene.add(seg); addColliders(rank.x+wx,rank.z+wz,ww||0.4,wd||0.4); } } }
       // high-mast lighting
-      for(const dx of [-13,13]){ const lp=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.2,7,6),steelMat); lp.position.set(rank.x+dx,rgy+3.5,rank.z+8); scene.add(lp); addCircleCollider(rank.x+dx,rank.z+8,0.3);
-        const head=new THREE.Mesh(new THREE.BoxGeometry(1.4,0.25,0.5),new THREE.MeshStandardMaterial({color:0xfff3c4,emissive:0xffcc55,emissiveIntensity:0.1})); head.position.set(rank.x+dx,rgy+7,rank.z+8); scene.add(head); }
+      for(const dx of [-19,19]){ const lp=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.22,9,6),steelMat); lp.position.set(rank.x+dx,rgy+4.5,rank.z+12); scene.add(lp); addCircleCollider(rank.x+dx,rank.z+12,0.32);
+        const head=new THREE.Mesh(new THREE.BoxGeometry(1.6,0.28,0.55),new THREE.MeshStandardMaterial({color:0xfff3c4,emissive:0xffcc55,emissiveIntensity:0.1})); head.position.set(rank.x+dx,rgy+9,rank.z+12); scene.add(head); }
     } else {
       // informal: one shaded shelter, no office, bollards at the entrance
       const sh=new THREE.Mesh(new THREE.BoxGeometry(6,0.2,3),new THREE.MeshStandardMaterial({color:0x7a6a4a,roughness:0.95}));
@@ -1506,17 +1519,24 @@ export function buildWorld(THREE, scene){
     const padMat=new THREE.MeshStandardMaterial({color:0x8a8f94,roughness:0.95});
     const doorMat=new THREE.MeshStandardMaterial({color:0x2b3036,roughness:0.6,metalness:0.4});
     for(const [pid] of garageDefs){ const p=PLACES[pid]; if(!p) continue;
-      const gs=findSpotRect(p.x,p.z,10,11,{prefer:60,roadGap:16,seed:gSeed++*1.7,avoid:rankAvoid}); // pad + shed footprint stays clear of roads
+      const gs=findSpotRect(p.x,p.z,15,13,{prefer:66,roadGap:17,seed:gSeed++*1.7,avoid:rankAvoid}); // pad + shed footprint stays clear of roads
       const x=gs.x,z=gs.z,gy=heightAt(x,z);
-      const pad=new THREE.Mesh(new THREE.BoxGeometry(20,0.08,16),padMat); pad.position.set(x,gy+0.04,z); pad.receiveShadow=true; scene.add(pad);
-      const shed=new THREE.Mesh(new THREE.BoxGeometry(16,5.6,9),shedMat); shed.position.set(x,gy+2.8,z-8); shed.castShadow=true; scene.add(shed);
-      addColliders(x,z-8,16,9);
-      const roof=new THREE.Mesh(new THREE.BoxGeometry(17,0.4,10),bayMat); roof.position.set(x,gy+5.8,z-8); roof.castShadow=true; scene.add(roof);
-      const door=new THREE.Mesh(new THREE.PlaneGeometry(7,4.2),doorMat); door.position.set(x,gy+2.15,z-3.45); scene.add(door);
-      const canopy=new THREE.Mesh(new THREE.BoxGeometry(14,0.3,8),bayMat); canopy.position.set(x,gy+4.6,z+1); canopy.castShadow=true; scene.add(canopy);
-      for(const dx of [-6,6]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,4.6,6),steelMat); pole.position.set(x+dx,gy+2.3,z+1); scene.add(pole); addCircleCollider(x+dx,z+1,0.4); }
+      const pad=new THREE.Mesh(new THREE.BoxGeometry(30,0.08,22),padMat); pad.position.set(x,gy+0.04,z); pad.receiveShadow=true; scene.add(pad);
+      const shed=new THREE.Mesh(new THREE.BoxGeometry(22,6.4,12),shedMat); shed.position.set(x,gy+3.2,z-10); shed.castShadow=true; scene.add(shed);
+      addColliders(x,z-10,22,12);
+      const roof=new THREE.Mesh(new THREE.BoxGeometry(23,0.4,13),bayMat); roof.position.set(x,gy+6.6,z-10); roof.castShadow=true; scene.add(roof);
+      for(const dx of [-7,0,7]){ const door=new THREE.Mesh(new THREE.PlaneGeometry(5.4,4.6),doorMat); door.position.set(x+dx,gy+2.35,z-3.95); scene.add(door); } // three roller doors
+      const canopy=new THREE.Mesh(new THREE.BoxGeometry(20,0.3,10),bayMat); canopy.position.set(x,gy+5.0,z+2); canopy.castShadow=true; scene.add(canopy);
+      for(const [dx,dz] of [[-9,-2],[9,-2],[-9,6],[9,6]]){ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,5.0,6),steelMat); pole.position.set(x+dx,gy+2.5,z+dz); scene.add(pole); addCircleCollider(x+dx,z+dz,0.4); }
       const lift=new THREE.Mesh(new THREE.BoxGeometry(5,0.3,3),new THREE.MeshStandardMaterial({color:0xf59e0b,roughness:0.5,metalness:0.3})); lift.position.set(x-2,gy+0.2,z-1); scene.add(lift);
-      const gsign=signPlane('MAGEZA GARAGE','REPAIRS • SERVICE • TYRES • 24H',16,4,'#1d4ed8'); gsign.position.set(x,gy+6.6,z-6.2); scene.add(gsign);
+      // workshop clutter: tyre stacks, oil drums, compressor, used-car row
+      const tyreMat=new THREE.MeshStandardMaterial({color:0x1b1b1b,roughness:0.95});
+      for(const [sx,sz] of [[-12,4],[-10.5,6],[12,5]]) for(let k=0;k<3;k++){ const ty=new THREE.Mesh(new THREE.TorusGeometry(0.42,0.16,6,12),tyreMat); ty.rotation.x=Math.PI/2; ty.position.set(x+sx,gy+0.16+k*0.32,z+sz); scene.add(ty); }
+      const drumMat=new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.7,metalness:0.3});
+      for(const [sx,sz] of [[-12,8],[-11,8.9]]){ const dr=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.32,0.9,10),drumMat); dr.position.set(x+sx,gy+0.45,z+sz); scene.add(dr); }
+      const comp=new THREE.Mesh(new THREE.BoxGeometry(1.2,1.0,0.7),new THREE.MeshStandardMaterial({color:0x374151,roughness:0.5,metalness:0.5})); comp.position.set(x-13,gy+0.5,z-2); scene.add(comp);
+      const gsign=signPlane('MAGEZA GARAGE','PANEL BEATING • SPRAY • TYRES • SERVICE',22,5,'#1d4ed8'); gsign.position.set(x,gy+8.2,z-6.6); scene.add(gsign);
+      addSignPosts(x,z-6.6,0,22,8.2);
       worldBits.garages.push({placeId:pid,name:p.name+' Garage',x,z,y:gy}); }
   }
   // --- POIs: shops, malls, parks, taverns (signed places in the world) ---
