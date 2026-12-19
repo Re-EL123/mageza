@@ -2710,6 +2710,14 @@ function loop(now){
     lp.mesh.position.y=worldData?.heightAt?worldData.heightAt(lp.mesh.position.x,lp.mesh.position.z):0; lp.mesh.rotation.y=lp.dir; animatePerson(lp.mesh,elapsed,1);
     if(elapsed-lp.t0>2.2){ scene.remove(lp.mesh); leavingPax.splice(i,1); } }
   updateRefuelChannel(dtSim); updateFuelAttendant(dtSim); updateRankLife(dtSim); updateStopBoxes(dtSim);
+  // Toll gates: pay once as you pass through a plaza
+  if(inVehicle&&playerVehicle&&worldData.tolls&&elapsed>(window.__tollCool||0)){
+    const tollPx=playerVehicle.position.x,tollPz=playerVehicle.position.z;
+    for(const tl of worldData.tolls){ if(Math.hypot(tl.x-tollPx,tl.z-tollPz)<11){ window.__tollCool=elapsed+20;
+      if(S.wallet>=tl.price){ S.wallet-=tl.price; toast(`Toll gate ${tl.route} — paid R${tl.price.toFixed(2)}`); logDispatch('Toll gate −R'+tl.price.toFixed(2),'alert'); audio.beep(660,0.12,'sine',0.07); }
+      else toast(`Toll gate ${tl.route} — not enough cash (R${tl.price.toFixed(2)})`);
+      break; } }
+  }
   // parking sensors: probe behind the taxi while reversing (beep rate rises as the gap closes)
   if(inVehicle&&playerVehicle&&worldData?.colliders&&elapsed-parkAt>0.15){ parkAt=elapsed;
     const reversing=vehicleState.speed<-0.3||vehicleState.gear===-1;

@@ -2516,6 +2516,40 @@ export function buildWorld(THREE, scene){
     busShelter(g,0,0,col,'TAXI STOP','HAND SIGN • PICK UP');
     worldBits.pois.push({kind:'Taxi stop',name:p.name+' taxi stop',x:s.x,z:s.z,w:18,h:5,d:13,note:'Roadside commuters hail taxis with hand signs showing the direction they are going.'}); }
 
+  // --- Toll plazas on every long freeway corridor ---
+  worldBits.tolls=[];
+  { const tollMat={
+      steel:new THREE.MeshStandardMaterial({color:0x6b7280,metalness:0.6,roughness:0.5}),
+      roof:new THREE.MeshStandardMaterial({color:0xe5e7eb,roughness:0.7}),
+      booth:new THREE.MeshStandardMaterial({color:0xf8fafc,roughness:0.6}),
+      glass:new THREE.MeshPhysicalMaterial({color:0x2d4a5a,roughness:0.1,metalness:0.3}),
+      yellow:new THREE.MeshStandardMaterial({color:0xfacc15,roughness:0.6}),
+      red:new THREE.MeshStandardMaterial({color:0xdc2626,roughness:0.5}),
+    };
+    const seenToll=new Set();
+    for(const [a,b] of edges){ const ek=[a,b].sort().join('|'); const m=meta[ek]||{}; if(!m.freeway||surface[ek]!=='highway') continue;
+      const A=graph[a],B=graph[b]; if(!A||!B) continue; if(Math.hypot(B.x-A.x,B.z-A.z)<260) continue;
+      if(seenToll.has(ek)) continue; seenToll.add(ek);
+      const pts=curvePoints(world,a,b); if(pts.length<4) continue;
+      const pi=Math.max(1,Math.min(pts.length-2,Math.floor(pts.length*0.42)));
+      const P=pts[pi], Q=pts[pi+1]; const tx=Q.x-P.x, tz=Q.z-P.z, tl=Math.hypot(tx,tz)||1;
+      const yaw=Math.atan2(tx/tl,tz/tl), gy=heightAt(P.x,P.z);
+      const g=new THREE.Group(); g.position.set(P.x,gy,P.z); g.rotation.y=yaw; scene.add(g);
+      const put2=(geo,mat,x,y,z)=>{ const mm=new THREE.Mesh(geo,mat); mm.position.set(x,y,z); mm.castShadow=true; mm.receiveShadow=true; g.add(mm); return mm; };
+      const price=45+((a.length+b.length)%5)*12.5;
+      put2(new THREE.BoxGeometry(30,0.6,10),tollMat.roof,0,6.2,0);
+      put2(new THREE.BoxGeometry(30,1.0,0.2),tollMat.yellow,0,6.2,5.05);
+      for(const sx of [-13,13]) for(const sz of [-3.5,3.5]){ put2(new THREE.CylinderGeometry(0.25,0.25,6,8),tollMat.steel,sx,3,sz);
+        addCircleCollider(P.x+sx*Math.cos(yaw)+sz*Math.sin(yaw),P.z-sx*Math.sin(yaw)+sz*Math.cos(yaw),0.4); }
+      for(const sx of [-8,-3,3,8]){ put2(new THREE.BoxGeometry(1.6,2.6,2.2),tollMat.booth,sx,1.3,0);
+        put2(new THREE.BoxGeometry(1.4,1.1,0.06),tollMat.glass,sx,1.7,1.12);
+        put2(new THREE.BoxGeometry(0.12,0.12,3.0),tollMat.red,sx+1.4,1.1,1.6);
+        addColliders(P.x+sx*Math.cos(yaw),P.z-sx*Math.sin(yaw),1.6,2.2,yaw); }
+      const ts=signPlane('TOLL GATE',(m.name||'N1')+' • R '+price.toFixed(2),12,2.6,'#0f172a','#facc15');
+      ts.position.set(0,7.7,0.4); g.add(ts);
+      worldBits.tolls.push({x:P.x,z:P.z,y:gy,route:m.name||'',price}); }
+  }
+
   // Parks: lawns, paths, trees, benches, playground, lamps (ponds at two)
   const parkDefs=[{name:'Riverside Park',near:'sandton'},{name:'Gold Reef Park',near:'joburg'},{name:'Jacques Park',near:'pretoria'},{name:'Willow Park',near:'alberton'},{name:'Kruger Park (mini)',near:'randburg',pond:true},{name:'Emfuleni Park',near:'kempton',pond:true}];
   { const trunkGeoP=new THREE.CylinderGeometry(0.18,0.3,2.8,6), canGeoP=new THREE.SphereGeometry(1.9,8,6), canGeoP2=new THREE.SphereGeometry(1.35,8,6);
