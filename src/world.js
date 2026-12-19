@@ -934,13 +934,19 @@ export function buildWorld(THREE, scene){
   // corridor and building (negative = overlaps a road). Dense sampling catches diagonal roads.
   function rectClearance(x,z,hx,hz,rot=0,margin=2.5,roadOnly=false){
     const cs=Math.cos(rot), sn=Math.sin(rot); let minC=1e9;
-    for(let a=-3;a<=3;a++) for(let b=-2;b<=2;b++){
-      const lx=a*hx/3, lz=b*hz/2;
+    const test=(lx,lz)=>{
       const px=x+lx*cs+lz*sn, pz=z-lx*sn+lz*cs;
       const info=nearestRoadInfo(world,px,pz);
       minC=Math.min(minC, info.dist-halfForInfo(info)-margin);
-      if(railDistC(px,pz)<14) return -1e3;
-    }
+      if(railDistC(px,pz)<14) minC=-1e3;
+    };
+    // Sample the whole perimeter every ~3 units (a road crossing the footprint must cross its
+    // edge) plus the centre and quarter points, so wide roads cannot slip between samples.
+    const NX=Math.max(2,Math.ceil(hx/3.5)), NZ=Math.max(2,Math.ceil(hz/3.5));
+    for(let a=-NX;a<=NX&&minC>=-4;a++){ test(a*hx/NX,-hz); test(a*hx/NX,hz); }
+    for(let b=-NZ;b<=NZ&&minC>=-4;b++){ test(-hx,b*hz/NZ); test(hx,b*hz/NZ); }
+    if(minC>=-4) for(const a of [-1,0,1]) for(const b of [-1,0,1]) test(a*hx,b*hz);
+    if(minC<-1e2) return -1e3;
     if(!roadOnly) for(const b of buildings){ // approximate OBB overlap (buildings are boxes, not circles)
       if(Math.abs(b.x-x)<hx+b.w/2+2.5 && Math.abs(b.z-z)<hz+b.d/2+2.5) return -1e3; }
     return minC;
@@ -978,7 +984,7 @@ export function buildWorld(THREE, scene){
     const rings0=opts.rings||10;
     for(let ring=0;ring<rings0;ring++) tryRing(ring);
     // Nothing fully clear nearby: keep widening instead of dropping the facility onto a road or building.
-    for(let ring=rings0;ring<rings0*3&&!best;ring++) tryRing(ring);
+    for(let ring=rings0;ring<Math.min(rings0*3,rings0+26)&&!best;ring++) tryRing(ring);
     if(best) return best;
     if(bestRoad&&roadScore>=0) return bestRoad; // clear of the road even if it clips a building
     return bestFallback||bestRoad||{x:cx+prefer,z:cz};
@@ -1529,7 +1535,7 @@ export function buildWorld(THREE, scene){
     const rspot=findSpotRect(p.x,p.z,22,16,{prefer:56,roadGap:20,seed:rankSeed++,avoid:rankAvoid,rings:22});
     const type=p.district==='township'?'informal':(p.district==='cbd'||p.district==='suburban')?'formal':'interchange';
     const rank={placeId:p.id,name:p.name,x:rspot.x,z:rspot.z,type}; const rgy=heightAt(rank.x,rank.z); rank.y=rgy;
-    rankAvoid.push({x:rank.x,z:rank.z,r:16});
+    rankAvoid.push({x:rank.x,z:rank.z,r:22});
     const routes=ROUTES.filter(r=>r.from===p.id);
     const dests=routes.map(r=>PLACES[r.to].name.split(' ')[0]).join(' • ')||'ALL ROUTES';
 
@@ -1629,7 +1635,7 @@ export function buildWorld(THREE, scene){
   const fuelTypeFor=p=>FUEL_TYPE_OVERRIDE[p.id]||(p.district==='township'?'township_small':p.district==='suburban'?'mall_forecourt':p.district==='industrial'?'truck_stop':'urban_standard');
   const fuelLayout=T=>{ const cw=T.canopy[0],cd=T.canopy[1],shopW=T.shop[0],shopD=T.shop[1];
     const zFront=cd/2+7, shopZ=-cd/2-2-shopD/2, zBack=shopZ-shopD/2-2;
-    return {cw,cd,shopW,shopD,zFront,shopZ,zBack,padW:Math.max(cw,shopW)+8,padD:zFront-zBack}; };
+    return {cw,cd,shopW,shopD,zFront,shopZ,zBack,padW:Math.max(cw,shopW)+14,padD:zFront-zBack}; };
   const fuelMatCache=new Map();
   const fuelMat=(col,extra)=>{ const key=col+'|'+JSON.stringify(extra||{}); let m=fuelMatCache.get(key);
     if(!m){ m=new THREE.MeshStandardMaterial({color:col,...(extra||{})}); fuelMatCache.set(key,m); } return m; };
@@ -1779,7 +1785,7 @@ export function buildWorld(THREE, scene){
     { const ax=-cw/2-1.5, az=cd/2-2, ay=gY(ax,az);
       put(cyl(0.07,1.2,8),mSteel,ax,ay+0.6,az); put(bx(0.35,0.3,0.25),mBrand,ax,ay+1.3,az);
       put(cyl(0.02,1.0,5),mDark,ax+0.1,ay+0.7,az); addCircleCollider(cx+ax,cz+az,0.2); }
-    if(T.wash){ const wx=-cw/2-4, wz=0, wy=gY(wx,wz);
+    if(T.wash){ const wx=-cw/2-2.5, wz=0, wy=gY(wx,wz);
       put(bx(6,0.06,5),mConcD,wx,wy+0.03,wz); put(bx(6.4,0.2,5.4),mConcD,wx,wy+3.2,wz);
       for(const s of [-2.8,2.8]) for(const q of [-2.3,2.3]) put(cyl(0.1,3.2,6),mSteel,wx+s,wy+1.6,wz+q); }
     if(T.hawker){ for(let i=0;i<2;i++){ const hx=-padW/2+3+i*2.6, hz=zFront-1.5, hy=gY(hx,hz);
@@ -2011,11 +2017,11 @@ export function buildWorld(THREE, scene){
       const tp=mallTextPanel(label,'',6.0,1.1,'#'+mat.color.getHexString(),'#ffffff'); tp.position.set(x,9.45,-4.51); g.add(tp); }
 
     // --- parking garage wing ---
-    put(bx(8,14,18),M.dark,24,7.0,-12);
+    put(bx(8,14,18),M.dark,23,7.0,-12);
     for(const z of [2.5,5.0,7.5,10.0,12.5]){ put(bx(0.15,0.9,17.2),M.glassLight,19.92,z,-12);
       for(let y=-6;y<=6;y+=3) put(bx(0.2,0.85,0.12),M.metal,19.8,z,y-12); }
-    put(bx(6.5,1.2,0.35),M.blue,24,12.4,-2.85);
-    { const tp=mallTextPanel('PARKING','',6.5,1.2,'#1d4ed8','#ffffff'); tp.position.set(24,12.4,-2.65); g.add(tp); }
+    put(bx(6.5,1.2,0.35),M.blue,23,12.4,-2.85);
+    { const tp=mallTextPanel('PARKING','',6.5,1.2,'#1d4ed8','#ffffff'); tp.position.set(23,12.4,-2.65); g.add(tp); }
     coll(24,-12,8,18);
 
     // --- landscaped plaza: planters, trees, bollards, benches, palms ---
@@ -2071,7 +2077,7 @@ export function buildWorld(THREE, scene){
     {name:'Canal Walk',near:'capeTown',dx:-70,dz:40,seed:5}];
   const mallAvoid=[];
   for(const md of mallDefs){ const p=PLACES[md.near]; if(!p) continue;
-    const s=findSpotRect(p.x+md.dx,p.z+md.dz,28,32,{prefer:66,roadGap:24,seed:md.seed*1.9,rings:24,avoid:[...rankAvoid,...worldBits.petrols.map(pt=>({x:pt.x,z:pt.z,r:26})),...(worldBits.garages||[]).map(g0=>({x:g0.x,z:g0.z,r:24})),...mallAvoid]});
+    const s=findSpotRect(p.x+md.dx,p.z+md.dz,28,32,{prefer:80,roadGap:28,seed:md.seed*1.9,rings:28,avoid:[...rankAvoid,...worldBits.petrols.map(pt=>({x:pt.x,z:pt.z,r:26})),...(worldBits.garages||[]).map(g0=>({x:g0.x,z:g0.z,r:24})),...mallAvoid]});
     const gy=heightAt(s.x,s.z);
     const yaw=buildMall(md,s,gy);
     mallAvoid.push({x:s.x,z:s.z,r:36});
@@ -2080,7 +2086,7 @@ export function buildWorld(THREE, scene){
   // --- Airports, hospitals and churches ---
   // Big facilities share one avoid list so nothing builds into anything else.
   const bigSpot=(p,dx,dz,hx,hz,seed)=>{
-    const s=findSpotRect(p.x+dx,p.z+dz,hx,hz,{prefer:74,roadGap:26,seed,rings:30,avoid:mallAvoid});
+    const s=findSpotRect(p.x+dx,p.z+dz,hx,hz,{prefer:88,roadGap:30,seed,rings:34,avoid:mallAvoid});
     mallAvoid.push({x:s.x,z:s.z,r:Math.max(hx,hz)+10});
     return {x:s.x,z:s.z,gy:heightAt(s.x,s.z)};
   };
@@ -2264,10 +2270,10 @@ export function buildWorld(THREE, scene){
     const s=bigSpot(p,dx,dz,58,30,i*2.3); facilityBits.push(buildAirport(name,code,s,s.gy,i)); }
   const hospitalDefs=[['joburg','Charlotte Maxeke Johannesburg Academic Hospital',30,20],['soweto','Chris Hani Baragwanath Hospital',40,-20],['pretoria','Steve Biko Academic Hospital',20,30],['durban','Inkosi Albert Luthuli Central Hospital',-30,20],['capeTown','Groote Schuur Hospital',40,-20],['bloemfontein','Universitas Academic Hospital',30,20],['gqeberha','Livingstone Hospital',20,-20],['polokwane','Polokwane Provincial Hospital',20,20],['kimberley','Kimberley Hospital',30,-10],['mbombela','Rob Ferreira Hospital',20,-20]];
   for(let i=0;i<hospitalDefs.length;i++){ const [pid,name,dx,dz]=hospitalDefs[i]; const p=PLACES[pid]; if(!p) continue;
-    const s=bigSpot(p,dx,dz,23,18,100+i*1.7); facilityBits.push(buildHospital(name,s,s.gy,i)); }
+    const s=bigSpot(p,dx,dz,27,22,100+i*1.7); facilityBits.push(buildHospital(name,s,s.gy,i)); }
   const churchDefs=[['soweto','Regina Mundi Cathedral','cathedral'],['capeTown',"St George's Cathedral",'cathedral'],['randburg','Rhema Bible Church','mega'],['polokwane','ZCC Moria Church','shrine'],['durban','Shembe Ekuphakameni','shrine']];
   for(let i=0;i<churchDefs.length;i++){ const [pid,name,style]=churchDefs[i]; const p=PLACES[pid]; if(!p) continue;
-    const s=bigSpot(p,60+i*7,-45,16,14,200+i*2.1); facilityBits.push(buildChurch(name,s,s.gy,style,i)); }
+    const s=bigSpot(p,60+i*7,-45,22,19,200+i*2.1); facilityBits.push(buildChurch(name,s,s.gy,style,i)); }
   worldBits.pois.push(...facilityBits.map(f=>({kind:f.kind,name:f.name,x:f.x,z:f.z,w:f.kind==='Airport'?116:46,h:f.kind==='Airport'?18:14,d:f.kind==='Airport'?60:36,yaw:f.yaw,note:f.kind==='Airport'?'Runway, taxiway, apron, terminal, control tower and hangars.':f.kind==='Hospital'?'Wards, emergency department, ambulance bay and helipad.':'Place of worship.'})));
 
   // --- Districts: informal settlements, RDP housing, suburbs, industrial estates, forests, mines ---
@@ -2294,7 +2300,7 @@ export function buildWorld(THREE, scene){
   };
   const zoneAvoidAll=()=>[...mallAvoid,...rankAvoid,...worldBits.petrols.map(p=>({x:p.x,z:p.z,r:24})),...(worldBits.garages||[]).map(p=>({x:p.x,z:p.z,r:22}))];
   const zoneSpot=(p,dx,dz,hx,hz,seed)=>{
-    const s=findSpotRect(p.x+dx,p.z+dz,hx,hz,{prefer:62,roadGap:18,seed,rings:26,avoid:zoneAvoidAll()});
+    const s=findSpotRect(p.x+dx,p.z+dz,hx,hz,{prefer:72,roadGap:24,seed,rings:30,avoid:zoneAvoidAll()});
     mallAvoid.push({x:s.x,z:s.z,r:Math.max(hx,hz)+6});
     return {x:s.x,z:s.z,gy:heightAt(s.x,s.z)};
   };
@@ -2347,7 +2353,7 @@ export function buildWorld(THREE, scene){
     const px=z.x, pz=z.z-rows*4.6-4, py=heightAt(px,pz);
     const tap=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,1.2,6),zoneMat.tank); tap.position.set(px,py+0.6,pz); scene.add(tap);
     const basin=new THREE.Mesh(new THREE.BoxGeometry(2,0.5,1.2),zoneMat.concrete); basin.position.set(px,py+0.25,pz); scene.add(basin);
-    const park=new THREE.Mesh(new THREE.PlaneGeometry(14,8),zoneMat.grass); park.rotation.x=-Math.PI/2; park.position.set(z.x+cols*4.8,heightAt(z.x+cols*4.8,z.z)+0.05,z.z); scene.add(park);
+    const park=new THREE.Mesh(new THREE.PlaneGeometry(14,8),zoneMat.grass); park.rotation.x=-Math.PI/2; park.position.set(z.x+30,heightAt(z.x+30,z.z)+0.05,z.z); scene.add(park);
   }
 
   function buildSuburbZone(z,seed){
@@ -2429,9 +2435,9 @@ export function buildWorld(THREE, scene){
     { const conv=add(new THREE.BoxGeometry(24,0.8,1.6),zoneMat.dark,-2,9,8); conv.rotation.z=0.28; }
     for(let k=0;k<4;k++) add(new THREE.CylinderGeometry(1.8,1.8,8,12),zoneMat.tank,-20+k*4.2,4,-8);
     // slimes/tailings dam: broad flat-topped mound
-    add(new THREE.CylinderGeometry(20,24,4,20),new THREE.MeshStandardMaterial({color:0xc9b98a,roughness:1}),-6,2,-26);
+    add(new THREE.CylinderGeometry(15,18,4,20),new THREE.MeshStandardMaterial({color:0xc9b98a,roughness:1}),-6,2,-22);
     // ore stockpiles
-    for(let k=0;k<3;k++) add(new THREE.ConeGeometry(5,4,10),zoneMat.rust,24+k*7,2,12);
+    for(let k=0;k<3;k++) add(new THREE.ConeGeometry(5,4,10),zoneMat.rust,22+k*6,2,12);
     // haul trucks
     for(let k=0;k<2;k++){ const tx=8+k*9, tz=16; add(new THREE.BoxGeometry(6,2.2,3.4),zoneMat.shed,tx,1.6,tz);
       add(new THREE.BoxGeometry(3,1.6,3.0),zoneMat.dark,tx+2.6,2.2,tz);
@@ -2445,7 +2451,7 @@ export function buildWorld(THREE, scene){
   }
 
   for(let i=0;i<4;i++){ const p=PLACES[['khayelitsha','alexandra','umlazi','katlehong'][i]]; if(!p) continue;
-    const s=zoneSpot(p,[60,50,-45,45][i],[-40,30,35,-35][i],32,26,300+i*1.9); buildInformalZone(s,i);
+    const s=zoneSpot(p,[60,50,-45,45][i],[-40,30,35,-35][i],35,27,300+i*1.9); buildInformalZone(s,i);
     worldBits.pois.push({kind:'Informal settlement',name:p.name+' informal settlement',x:s.x,z:s.z,w:64,h:4,d:52,note:'Dense backyard shacks, communal water tank, spaza and washing lines.'}); }
   for(let i=0;i<3;i++){ const p=PLACES[['soweto','tembisa','khayelitsha'][i]]; if(!p) continue;
     const s=zoneSpot(p,[70,-50,-55][i],[30,40,-30][i],42,28,400+i*2.3); buildRdpZone(s,i);
@@ -2457,11 +2463,11 @@ export function buildWorld(THREE, scene){
     const s=zoneSpot(p,[60,-50][i],[-40,40][i],36,28,600+i*3.1); buildIndustrialZone(s,i);
     worldBits.pois.push({kind:'Industrial park',name:p.name+' industrial park',x:s.x,z:s.z,w:80,h:9,d:60,note:'Warehouses, silos, tank farm, container stacks and freight loading.'}); }
   for(let i=0;i<3;i++){ const p=PLACES[['mbombela','durban','gqeberha'][i]]; if(!p) continue;
-    const s=zoneSpot(p,[-90,-80,-80][i],[-50,-60,-50][i],42,34,700+i*3.3); const kind=i===2?'indigenous':'pine'; buildForestZone(s,i,kind);
+    const s=zoneSpot(p,[-90,-80,-80][i],[-50,-60,-50][i],46,40,700+i*3.3); const kind=i===2?'indigenous':'pine'; buildForestZone(s,i,kind);
     worldBits.pois.push({kind:kind==='indigenous'?'Indigenous forest':'Timber plantation',name:(kind==='indigenous'?'Knysna forest ':p.name+' plantation'),x:s.x,z:s.z,w:84,h:8,d:68,note:kind==='indigenous'?'Dense indigenous canopy on the Garden Route.':'Rows of commercial pine for timber.'}); }
   for(let i=0;i<4;i++){ const p=PLACES[['kimberley','rustenburg','germiston','upington'][i]]; if(!p) continue;
-    const s=zoneSpot(p,[-70,60,-70,60][i],[-40,-45,-40,-30][i],40,30,800+i*3.7); const kind=['diamond','platinum','gold','iron'][i]; buildMineZone(s,i,kind);
-    worldBits.pois.push({kind:'Mine',name:kind.charAt(0).toUpperCase()+kind.slice(1)+' mine',x:s.x,z:s.z,w:80,h:20,d:60,note:'Headgear, processing plant, conveyor, slimes dam, stockpiles and haul trucks.'}); }
+    const s=zoneSpot(p,[-70,60,-70,60][i],[-40,-45,-40,-30][i],38,44,800+i*3.7); const kind=['diamond','platinum','gold','iron'][i]; buildMineZone(s,i,kind);
+    worldBits.pois.push({kind:'Mine',name:kind.charAt(0).toUpperCase()+kind.slice(1)+' mine',x:s.x,z:s.z,w:76,h:20,d:88,note:'Headgear, processing plant, conveyor, slimes dam, stockpiles and haul trucks.'}); }
 
   // Parks: lawns, paths, trees, benches, playground, lamps (ponds at two)
   const parkDefs=[{name:'Riverside Park',near:'sandton'},{name:'Gold Reef Park',near:'joburg'},{name:'Jacques Park',near:'pretoria'},{name:'Willow Park',near:'alberton'},{name:'Kruger Park (mini)',near:'randburg',pond:true},{name:'Emfuleni Park',near:'kempton',pond:true}];
