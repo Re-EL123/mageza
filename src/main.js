@@ -198,12 +198,14 @@ function renderCareer(){ const c=careerForXp(S.xp); const prog=c.next?Math.round
 const PAINTS=[['White',0xf5f5f4],['Silver',0xc0c4cc],['Black',0x17191d],['Red',0xdc2626],['Blue',0x2563eb],['Gold',0xfacc15],['Orange',0xf97316],['Green',0x16a34a],['Purple',0x7c3aed],['Pink',0xec4899]];
 function isRental(){ return !S.owned.includes(S.vehicle); }
 function ownsTaxi(){ return S.owned.some(id=>VEHICLES[id]?.kind==='minibus'); }
+const VEHICLE_SCALE=1.12; // a touch larger so the taxi has presence on the road
 function playerVehicleOpts(){ const spec=VEHICLES[S.vehicle]; return {envMap:envTex, color:(S.colorFor===S.vehicle?S.vehicleColor:spec.color), rimStyle:S.rimStyle, trimColor:S.trimColor, association:S.association}; }
+function sizePlayerVehicle(v){ if(v) v.scale.setScalar(VEHICLE_SCALE); return v; }
 function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=playerVehicle.position.clone(), h=vehicleState.heading, sp=vehicleState.speed;
   const onboardPax=shift?shift.passengers.filter(q=>q.state==='onboard'&&q.seatIdx!==undefined):[];
   for(const q of onboardPax){ if(q.seatMesh){ q.seatMesh.parent?.remove(q.seatMesh); q.seatMesh=null; } }
   farePasses=[];
-  _glassKey=''; scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; worldRoot.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
+  _glassKey=''; scene.remove(playerVehicle); playerVehicle=sizePlayerVehicle(buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts())); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; worldRoot.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
   const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } }
   ensureCabin(); dropPhysics(); if(preset().physics) ensurePhysics(); }
 function syncCustomiseUI(){
@@ -982,7 +984,7 @@ async function buildGame(){
   await new Promise(r=>setTimeout(r,30));
   // Player vehicle at saved pos or Joburg rank
   const start=S.pos&&S.pos.x?S.pos:{x:-90,z:20,heading:0};
-  playerVehicle=buildVehicleMesh(THREE,S.vehicle||'quantum',playerVehicleOpts());
+  playerVehicle=sizePlayerVehicle(buildVehicleMesh(THREE,S.vehicle||'quantum',playerVehicleOpts()));
   const sy=(worldData.heightAt?worldData.heightAt(start.x,start.z):0)+(world.roadLiftAt?world.roadLiftAt(start.x,start.z):0.175);
   playerVehicle.position.set(start.x,sy,start.z); playerVehicle.rotation.y=start.heading||0; worldRoot.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();

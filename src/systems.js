@@ -363,7 +363,15 @@ export class TrafficCar{
         const rp=resolvePointOBB(this.pos.x,this.pos.z,c,margin); if(rp){ this.pos.x=rp.x; this.pos.z=rp.z; this.speed*=0.7; return true; } return false; }); }
     if(this.world.heightAt){ const fx=Math.sin(this.heading),fz=Math.cos(this.heading);
       const hC=groundY(this.world,this.pos.x,this.pos.z), hF=groundY(this.world,this.pos.x+fx*2.2,this.pos.z+fz*2.2), hB=groundY(this.world,this.pos.x-fx*2.2,this.pos.z-fz*2.2);
-      this.pos.y=hC; this.mesh.rotation.x=Math.atan2(hF-hB,4.4)*0.8; this.mesh.rotation.z=clamp(-diff*Math.abs(this.speed)*0.004,-0.06,0.06); }
+      // Suspension: the body lags the road with a spring-damper, so it pitches and rolls
+      // smoothly over crests and into corners instead of snapping to the slope.
+      const pitchT=Math.atan2(hF-hB,4.4)*0.8, rollT=clamp(-diff*Math.abs(this.speed)*0.004,-0.06,0.06);
+      const su=this._susp||(this._susp={p:0,pv:0,r:0,rv:0});
+      const dtc=Math.min(0.05,dt);
+      const k=90, c=9; // natural frequency a few Hz, well damped
+      su.pv+=((pitchT-su.p)*k-su.pv*c)*dtc; su.p+=su.pv*dtc;
+      su.rv+=((rollT-su.r)*k-su.rv*c)*dtc; su.r+=su.rv*dtc;
+      this.pos.y=hC; this.mesh.rotation.x=su.p; this.mesh.rotation.z=su.r; }
     else this.pos.y=0;
     this.mesh.rotation.y=this.heading+Math.PI; // vehicle model front is -Z
     // Brake lights when slowing/stopped, indicators when turning, headlights at night
