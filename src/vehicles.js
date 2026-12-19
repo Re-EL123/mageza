@@ -211,7 +211,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   // --- Minibus / bus dressing ---
   if(spec.kind==='minibus'||spec.kind==='bus'){
     const stripeCol=spec.retro==='supert'?0xdfe6ee: spec.retro==='zola'?(spec.accent||0xdc2626): spec.retro==='siyaya'?0x9aa3ad:0xfacc15;
-    const stripeH=spec.retro==='zola'?0.58:0.42;
+    const stripeH=spec.retro==='zola'?0.34:0.22; // slim livery line, not a wide slab
     const winCount=L>6.3?5:4;
     // Well-cut side glazing: front window is a trapezoid whose leading edge follows the A-pillar slope
     const sideWinGeo=pts=>{ const cut=[];
@@ -232,7 +232,11 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
       for(let i=0;i<rem;i++){ const cz=bandStart+slot*(i+0.5), hw2=slot*0.41;
         winList.push([[cz-hw2,winY0],[cz-hw2,winY1],[cz+hw2,winY1],[cz+hw2,winY0]]); } }
     for(const s of [-1,1]){
-      if(spec.retro!=='siyaya'){ const stripe=new THREE.Mesh(new RoundedBoxGeometry(0.07,stripeH,L*0.92,2,0.03),new THREE.MeshStandardMaterial({color:stripeCol,roughness:spec.retro==='supert'?0.3:0.4,metalness:spec.retro==='supert'?0.5:0.25,envMap,envMapIntensity:envMap?0.8:0})); stripe.position.set(s*(W/2+0.01),1.15,0); g.add(stripe); }
+      if(spec.retro!=='siyaya'){ const stripeMat=new THREE.MeshStandardMaterial({color:stripeCol,roughness:spec.retro==='supert'?0.3:0.4,metalness:spec.retro==='supert'?0.5:0.25,envMap,envMapIntensity:envMap?0.8:0});
+        // follow the body: one slim segment per side-window bay, so the line breaks at the pillars like real livery
+        const segs=Math.max(3,winList.length||4), span=L*0.90/segs;
+        for(let si=0;si<segs;si++){ const seg=new THREE.Mesh(new RoundedBoxGeometry(0.05,stripeH,span*0.92,2,0.02),stripeMat);
+          seg.position.set(s*(W/2+0.008),1.02,-L*0.44+span*(si+0.5)); g.add(seg); } }
       for(const pts of winList){
         const cen=pts.reduce((a,p)=>[a[0]+p[0]/pts.length,a[1]+p[1]/pts.length],[0,0]);
         const sealPts=pts.map(p=>[cen[0]+(p[0]-cen[0])*1.07+(p[0]>=cen[0]?0.02:-0.02),cen[1]+(p[1]-cen[1])*1.07+(p[1]>=cen[1]?0.02:-0.02)]);
@@ -278,7 +282,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
     { // two-tone lower band in the same livery colour as the waist stripe
       const bandMat=new THREE.MeshStandardMaterial({color:stripeCol,roughness:0.5,metalness:0.2,envMap,envMapIntensity:envMap?0.6:0});
       const amberMat=new THREE.MeshBasicMaterial({color:0xffaa22});
-      for(const sd of [-1,1]){ const band=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.20,L*0.9),bandMat); band.position.set(sd*(W/2+0.012),0.60,0); g.add(band);
+      for(const sd of [-1,1]){ const band=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.13,L*0.9),bandMat); band.position.set(sd*(W/2+0.01),0.62,0); g.add(band);
         // side repeater indicator on the front fender
         const rep2=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.08,0.14),amberMat); rep2.position.set(sd*(W/2+0.02),0.98,-L*0.40); g.add(rep2); }
       // five amber roof marker lights over the windscreen (very common on SA taxis)
