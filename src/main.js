@@ -2100,6 +2100,8 @@ function updateEnvironment(dt){
       a.phase+=dt*sp*(a.kind==='cat'?7:5.2);
       const sw=Math.sin(a.phase)*0.55;
       u.legs[0].rotation.x=sw; u.legs[3].rotation.x=sw; u.legs[1].rotation.x=-sw; u.legs[2].rotation.x=-sw;
+      u.legs.forEach((hip,li)=>{ const k=hip.userData.knee; if(k) k.rotation.x=Math.max(0,Math.sin(a.phase+(li%2?Math.PI:0)))*0.65; }); // knee flex on the forward swing
+      if(u.ears){ const f=Math.max(0,Math.sin(elapsed*3.3+a.phase))*0.3; u.ears[0].rotation.x=-0.2+f; u.ears[1].rotation.x=-0.2+f*0.6; }
       if(u.tail) u.tail.rotation.y=Math.sin(a.phase*0.5)*0.35;
       if(u.head) u.head.rotation.x=0;
       m.position.y+=Math.abs(Math.cos(a.phase))*0.015;

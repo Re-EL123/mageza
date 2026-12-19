@@ -71,22 +71,24 @@ export function makePerson(THREE,seed=1){
   const mkArm=s=>{ const pivot=new THREE.Group(); pivot.position.set(s*0.35,1.42,0);
     const longSleeve=rnd()<0.45;
     const upper=new THREE.Mesh(new THREE.CapsuleGeometry(0.078,longSleeve?0.3:0.15,2,7),shirt); upper.position.y=-0.17; pivot.add(upper);
-    const fore=new THREE.Mesh(new THREE.CapsuleGeometry(0.062,0.24,2,7),longSleeve?shirt:skin); fore.position.y=-0.43; pivot.add(fore);
-    const hand=new THREE.Group(); hand.position.y=-0.6; pivot.add(hand);
+    const elbow=new THREE.Group(); elbow.position.y=-0.33; pivot.add(elbow); // forearm and hand swing from here
+    const fore=new THREE.Mesh(new THREE.CapsuleGeometry(0.062,0.24,2,7),longSleeve?shirt:skin); fore.position.y=-0.13; elbow.add(fore);
+    const hand=new THREE.Group(); hand.position.y=-0.30; elbow.add(hand);
     const palm=new THREE.Mesh(new THREE.BoxGeometry(0.075,0.11,0.04),skin); palm.position.y=-0.04; hand.add(palm);
     const thumb=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.07,0.035),skin); thumb.position.set(-s*0.05,-0.03,0.012); thumb.rotation.z=s*0.5; hand.add(thumb);
-    g.add(pivot); return pivot; };
+    for(let fi=0;fi<4;fi++){ const finger=new THREE.Mesh(new THREE.BoxGeometry(0.015,0.055,0.028),skin); finger.position.set(-0.026+fi*0.017,-0.105,0); hand.add(finger); }
+    pivot.userData.elbow=elbow; g.add(pivot); return pivot; };
   const armL=mkArm(-1), armR=mkArm(1);
   // Legs: thigh + shin on a knee pivot + shoe with sole and toe (skin shins with shorts/skirt)
   const mkLeg=s=>{ const pivot=new THREE.Group(); pivot.position.set(s*0.14,0.82,0);
     const thigh=new THREE.Mesh(new THREE.CapsuleGeometry(0.105,0.28,2,7),pants); thigh.position.y=-0.19; pivot.add(thigh);
     const knee=new THREE.Group(); knee.position.y=-0.4; pivot.add(knee);
     const shin=new THREE.Mesh(new THREE.CapsuleGeometry(0.08,0.28,2,7),(shorts||hasSkirt)?skin:pants); shin.position.y=-0.18; knee.add(shin);
-    const shoeG=new THREE.Group(); shoeG.position.set(0,-0.36,0.02); knee.add(shoeG);
+    const shoeG=new THREE.Group(); shoeG.position.set(0,-0.36,0.02); knee.add(shoeG); // ankle pivot: heel strike / toe-off
     const shoe=new THREE.Mesh(new THREE.BoxGeometry(0.11,0.075,0.26),shoeMat); shoe.position.set(0,0.01,0.02); shoeG.add(shoe);
     const sole=new THREE.Mesh(new THREE.BoxGeometry(0.115,0.032,0.285),soleMat); sole.position.set(0,-0.028,0.02); shoeG.add(sole);
     const toe=new THREE.Mesh(new THREE.SphereGeometry(0.058,7,6),shoeMat); toe.scale.set(0.95,0.65,1); toe.position.set(0,0.005,0.15); shoeG.add(toe);
-    g.add(pivot); return {pivot,knee}; };
+    g.add(pivot); return {pivot,knee,ankle:shoeG}; };
   const ll=mkLeg(-1), lr=mkLeg(1);
   // Clothing variety: caps (brim forward +Z), carrying bags, dresses/skirts, backpacks (on the back, -Z)
   if(rnd()<0.3){ const capMat=new THREE.MeshStandardMaterial({color:PED_COLOURS[Math.floor(rnd()*PED_COLOURS.length)],roughness:0.9});
@@ -104,7 +106,7 @@ export function makePerson(THREE,seed=1){
   const body=new THREE.Group();
   for(const ch of [...g.children]) body.add(ch);
   g.add(body);
-  g.userData={legL:ll.pivot,legR:lr.pivot,shinL:ll.knee,shinR:lr.knee,armL,armR,body,head,phase:rnd()*6,
+  g.userData={legL:ll.pivot,legR:lr.pivot,shinL:ll.knee,shinR:lr.knee,ankleL:ll.ankle,ankleR:lr.ankle,armL,armR,body,head,phase:rnd()*6,
     gait:0.88+rnd()*0.26, pace:0.9+rnd()*0.24,                      // each walker moves differently
     sway:0.028+rnd()*0.028, shoulder:0.035+rnd()*0.035, bob:0.02+rnd()*0.02,
     lean:0.025+rnd()*0.05, posture:(rnd()-0.5)*0.07, fidgetSeed:rnd()*100,
@@ -126,8 +128,14 @@ export function animatePerson(g,t,speedFactor=1){
   u.armL.rotation.x=dampTo(u.armL.rotation.x,-s*0.8,14,dt);
   u.armR.rotation.x=dampTo(u.armR.rotation.x,s*0.8,14,dt);
   const c=Math.cos(ph); // heel-kick knee flex: only on the FORWARD swing (sin decreasing), or it reads as walking backwards
-  if(u.shinL) u.shinL.rotation.x=Math.max(0,-c)*0.62*mv;
-  if(u.shinR) u.shinR.rotation.x=Math.max(0,c)*0.62*mv;
+  const kneeL=Math.max(0,-c)*0.62*mv, kneeR=Math.max(0,c)*0.62*mv;
+  if(u.shinL) u.shinL.rotation.x=kneeL;
+  if(u.shinR) u.shinR.rotation.x=kneeR;
+  // elbows follow through (bend most when the arm swings forward), ankles roll heel-strike -> toe-off
+  if(u.armL.userData?.elbow) u.armL.userData.elbow.rotation.x=dampTo(u.armL.userData.elbow.rotation.x,-0.15-Math.max(0,-u.armL.rotation.x)*0.9,12,dt);
+  if(u.armR.userData?.elbow) u.armR.userData.elbow.rotation.x=dampTo(u.armR.userData.elbow.rotation.x,-0.15-Math.max(0,-u.armR.rotation.x)*0.9,12,dt);
+  if(u.ankleL) u.ankleL.rotation.x=dampTo(u.ankleL.rotation.x,Math.max(0,s)*0.35-kneeL*0.3,12,dt);
+  if(u.ankleR) u.ankleR.rotation.x=dampTo(u.ankleR.rotation.x,Math.max(0,-s)*0.35-kneeR*0.3,12,dt);
   const b=u.body;
   if(b){
     b.rotation.z=u.sway*Math.sin(ph)*mv;                    // hip sway
@@ -135,6 +143,7 @@ export function animatePerson(g,t,speedFactor=1){
     b.position.y=Math.abs(Math.cos(ph))*u.bob*mv;           // vertical bob at double step rate
     b.position.x=0;
     b.rotation.x=u.posture+u.lean*mv;                       // forward lean scales with pace
+    b.scale.y=1+Math.sin(t*1.7+u.fidgetSeed)*0.008*(1-Math.min(1,speedFactor*2)); // breathing
   }
   // Idle life: weight shifts, looking around, a phone check, a scratch. Blended by how still they are.
   const idle=1-Math.min(1,speedFactor*3);

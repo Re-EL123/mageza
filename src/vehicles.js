@@ -709,12 +709,23 @@ export function buildAnimalMesh(THREE,kind,opts={}){
   const tailSeg=new THREE.Mesh(new THREE.CylinderGeometry(cat?0.016:0.026,cat?0.012:0.018,tailLen,6),coatMat);
   tailSeg.position.y=tailLen/2; tail.add(tailSeg); tail.rotation.x=cat?-0.9:-1.15; // carried up/back
   const legs=[];
+  const upperLen=shoulder*0.52, lowerLen=shoulder*0.40;
   for(const [lx,lz] of [[-1,1],[1,1],[-1,-1],[1,-1]]){
     const hip=new THREE.Group(); hip.position.set(lx*(cat?0.055:0.085),shoulder,lz*L*0.34); g.add(hip);
-    const leg=new THREE.Mesh(new THREE.CapsuleGeometry(cat?0.022:0.035,shoulder*0.78,3,8),coatMat);
-    leg.position.y=-shoulder/2; leg.castShadow=true; hip.add(leg); legs.push(hip);
+    const upper=new THREE.Mesh(new THREE.CapsuleGeometry(cat?0.022:0.035,upperLen,3,8),coatMat);
+    upper.position.y=-upperLen/2; upper.castShadow=true; hip.add(upper);
+    const knee=new THREE.Group(); knee.position.y=-upperLen; hip.add(knee); // knee / hock joint
+    const lower=new THREE.Mesh(new THREE.CapsuleGeometry(cat?0.018:0.028,lowerLen,3,8),coatMat);
+    lower.position.y=-lowerLen/2; knee.add(lower);
+    const paw=new THREE.Mesh(new THREE.SphereGeometry(cat?0.028:0.042,6,5),coatMat); paw.position.y=-lowerLen; paw.scale.z=1.3; knee.add(paw);
+    hip.userData.knee=knee; legs.push(hip);
   }
-  g.userData={kind,legs,tail,head,body};
+  const ears=[];
+  for(const s of [-1,1]){
+    const ear=new THREE.Mesh(cat?new THREE.ConeGeometry(0.04,0.10,5):new THREE.ConeGeometry(0.05,0.11,5),coatMat);
+    ear.position.set(s*(cat?0.055:0.075),(cat?0.10:0.13),-0.015); ear.rotation.z=s*-0.25; ear.rotation.x=-0.2; head.add(ear); ears.push(ear);
+  }
+  g.userData={kind,legs,tail,head,body,ears};
   return g;
 }
 
