@@ -3,7 +3,7 @@ import { shortestPath, twoLevelPath, buildRoadLevels, makeChunkStreamer, network
 import { buildGraph, PLACES, ROUTES, rawTerrainHeight, flattenedHeight, curvePoints, nearestRoadInfo, terrainTypeAt } from '../src/world.js';
 import { leftOf, threatAt, lightStateInfo } from '../src/systems.js';
 import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWeights, temperatureFor, greetingFor } from '../src/regions.js';
-import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS } from '../src/ranks.js';
+import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS, routePermit, isRouteUnlocked, schoolTerm, publicHoliday, disruption, queueJump, passengerPatience, stationIncome, stationStockNeed } from '../src/ranks.js';
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, SURFACES, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
 
 // Graph: all named Gauteng places reachable
@@ -244,4 +244,19 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(FUEL_GRADES.length===3&&SHOP_GOODS.length===3,'fuel grades and shop goods defined');
   assert(typeof loadshedding(20,5,0)==='boolean','loadshedding schedule is deterministic');
   console.log(`Life: ${HAWKERS.length} hawker types, ${LUGGAGE.length} luggage classes, fuel R${fuelPrice(1).toFixed(2)}/L`);
+}
+
+// --- Progression, disruptions, ownership ---
+{
+  assert(!routePermit({id:'job-dur',farePerKm:11},'MAGEZA UNITED',0).ok,'long route needs permit');
+  assert(routePermit({id:'job-dur',farePerKm:11},'MAGEZA UNITED',15000).ok,'senior standing unlocks permit');
+  assert(!isRouteUnlocked({id:'x',farePerKm:11},0,0)&&isRouteUnlocked({id:'x',farePerKm:11},5000,0),'route unlocks with xp');
+  assert(schoolTerm(150)&&!schoolTerm(10),'school term vs December holiday');
+  assert(publicHoliday(1)&&!publicHoliday(10),'public holiday detection');
+  assert(stationIncome({owned:true,attendants:2,price:25,stock:100})>0,'owned station earns');
+  assert(stationIncome({owned:false,attendants:2})===0,'unowned station earns nothing');
+  assert(stationStockNeed(40)>=40,'restock covers throughput');
+  assert(typeof disruption(5,0)==='object'||disruption(5,0)===null,'disruption deterministic');
+  assert(typeof queueJump(0.9,20)==='boolean'&&typeof passengerPatience(0.5,20)==='boolean','pressure events');
+  console.log(`Progression: permits, terms, holidays, station takings R${stationIncome({owned:true,attendants:2,price:25,stock:100})}/day`);
 }

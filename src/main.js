@@ -6,7 +6,7 @@ import { buildWorld, PLACES, ROUTES, nearestRoadSurface, nearestRoadInfo, neares
 import { buildVehicleMesh, buildTrainMesh, buildCabinInterior, buildAnimalMesh, buildAircraftMesh, VEHICLES } from './vehicles.js';
 import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson, animateSeated, lightState, lightStateInfo, nearestNodeFor, normAngle, PHRASES } from './systems.js';
 import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } from './regions.js';
-import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS } from './ranks.js';
+import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS, routePermit, isRouteUnlocked, schoolTerm, publicHoliday, disruption, queueJump, passengerPatience, stationIncome, stationStockNeed } from './ranks.js';
 import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -147,12 +147,30 @@ const BIZ_DEFS=[
 function renderBiz(){ $('bizMoney').textContent=fmtR(S.wallet);
   $('bizList').innerHTML=BIZ_DEFS.map(b=>{ const owned=S.businesses.includes(b.id);
     return `<div class="veh-item"><div><b>${b.name}${owned?' • OWNED':''}</b><span>${b.desc} • ${b.income?fmtR(b.income)+'/day':''} • ${owned?'<b style="color:#4ade80">Earning daily</b>':fmtR(b.price)}</span></div>${owned?'<span style="color:#94a3b8">Active</span>':`<button class="btn primary" data-biz="${b.id}">Buy ${fmtR(b.price)}</button>`}</div>`; }).join('');
-  $('bizList').querySelectorAll('[data-biz]').forEach(btn=>btn.onclick=()=>buyBiz(btn.dataset.biz)); }
+  $('bizList').querySelectorAll('[data-biz]').forEach(btn=>btn.onclick=()=>buyBiz(btn.dataset.biz));
+  const sm=$('stationManage'); if(!sm) return;
+  if(S.businesses.includes('petrol')){
+    const st=S.station||(S.station={attendants:1,price:24.5,stock:100});
+    const income=stationIncome({attendants:st.attendants,price:st.price,stock:st.stock,owned:true});
+    sm.classList.remove('hidden');
+    sm.innerHTML=`<h3><i data-lucide="fuel"></i> Your MAGEZA Fuel station</h3>
+      <div class="stat"><span>Daily takings</span><b>≈ ${fmtR(income)}</b></div>
+      <div class="stat"><span>Attendants</span><b>${st.attendants} <button class="mini-btn" id="stHire">Hire R800</button></b></div>
+      <div class="stat"><span>Price / litre</span><b>R${st.price.toFixed(2)} <button class="mini-btn" id="stPrice">+R1</button></b></div>
+      <div class="stat"><span>Stock</span><b>${Math.round(st.stock)} L <button class="mini-btn" id="stRestock">Restock R2000</button></b></div>`;
+    sm.querySelector('#stHire').onclick=()=>{ if(S.wallet<800) return; S.wallet-=800; st.attendants++; saveGame(true); renderBiz(); };
+    sm.querySelector('#stPrice').onclick=()=>{ st.price=Math.min(35,st.price+1); saveGame(true); renderBiz(); };
+    sm.querySelector('#stRestock').onclick=()=>{ if(S.wallet<2000) return; S.wallet-=2000; st.stock=Math.min(1000,st.stock+stationStockNeed()); saveGame(true); renderBiz(); };
+    window.lucide?.createIcons?.();
+  } else sm.classList.add('hidden'); }
 function buyBiz(id){ const b=BIZ_DEFS.find(x=>x.id===id); if(!b||S.businesses.includes(id)) return;
   if(S.wallet<b.price){ pulseMoney(true); toast(`Not enough for ${b.name} — need ${fmtR(b.price-S.wallet)} more.`); return; }
   S.wallet-=b.price; S.businesses.push(id); audio.cash(); spawnConfetti();
   toast(`Purchased ${b.name}! ${b.income?fmtR(b.income)+' paid into your wallet every day.':b.desc}`); logDispatch('Bought '+b.name,'good'); saveGame(true); renderBiz(); }
 function applyBusinessIncome(){ let inc=0; for(const id of S.businesses){ const d=BIZ_DEFS.find(b=>b.id===id); if(d) inc+=d.income||0; }
+  if(S.businesses.includes('petrol')&&S.station){ const st=S.station;
+    inc+=stationIncome({attendants:st.attendants,price:st.price,stock:st.stock,owned:true});
+    st.stock=Math.max(0,st.stock-stationStockNeed()); }
   if(S.businesses.includes('house')) S.reputation=clamp(S.reputation+2,0,100);
   if(inc>0){ S.wallet+=inc; toast(`Business takings: +${fmtR(inc)} paid into your wallet`); logDispatch(`Business income +${fmtR(inc)}`,'good'); } }
 function renderCareer(){ const c=careerForXp(S.xp); const prog=c.next?Math.round((S.xp-c.xp)/(c.next.xp-c.xp)*100):100;
@@ -248,10 +266,16 @@ function renderRoutes(place){
   $('routeFrom').innerHTML=`You are at <b>${place.name}</b> rank. Pick a route — passengers will be waiting at the rank.${isRental()?`<br><span style="color:#fbbf24">Owner's taxi: R180 rental deducted per shift. Buy your own minibus in the Garage to stop the fees.</span>`:''}`;
   const list=routesFrom(place.id);
   const all=list.length?list:ROUTES;
-  const dlevel=demandLevel(place.district,clock,day);
+  let dlevel=demandLevel(place.district,clock,day);
+  if(!schoolTerm(day)) dlevel*=0.8; // learner traffic disappears in holidays
+  if(publicHoliday(day)) dlevel*=0.7;
   $('routeFrom').innerHTML+='<br><span style="color:#a7f3d0">Rank right now: '+demandLabel(dlevel)+' • departure fee '+fmtR(rankFee(worldData.ranks.find(r=>r.placeId===place.id)?.type||'formal',(S.rankRep||{})[place.id]??50))+'</span>';
-  $('routeList').innerHTML=all.map(r=>{ const km=routeKm(r); const fare=Math.round(fareForDistanceKm(km,1,100));
-    return `<div class="route-item"><div><b>${r.name}</b><span>${km.toFixed(1)} km • ≈${Math.max(4,Math.round(km/28*60))} min • fare ≈ ${fmtR(fare)} per passenger</span></div><button class="btn primary" data-route="${r.id}">Start shift</button></div>`;}).join('');
+  const dis=disruption(day,Object.keys(PLACES).indexOf(place.id)%3);
+  if(dis) $('routeFrom').innerHTML+=`<br><span style="color:#f87171">${dis.label} — expect delays.</span>`;
+  $('routeList').innerHTML=all.map(r=>{ const km=routeKm(r), fare=Math.round(fareForDistanceKm(km,1,100));
+    const unlocked=isRouteUnlocked(r,S.xp,S.trips), permit=routePermit(r,S.association||'MAGEZA UNITED',S.xp);
+    const why=!unlocked?'Unlocks at 5,000 XP / 12 trips':!permit.ok?permit.reason:'';
+    return `<div class="route-item"><div><b>${r.name}</b><span>${km.toFixed(1)} km • ≈${Math.max(4,Math.round(km/28*60))} min • fare ≈ ${fmtR(fare)} per passenger${why?' • <em style="color:#fbbf24">'+why+'</em>':''}</span></div><button class="btn primary" data-route="${r.id}" ${why?'disabled':''}>${why?'Locked':'Start shift'}</button></div>`;}).join('');
   $('routeList').querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>startShift(ROUTES.find(r=>r.id===b.dataset.route)));
   $('btnFillRoute').onclick=()=>{ const r=all[0]; startShift(r); setTimeout(()=>boardAllWaiting(),150); };
 }
@@ -324,7 +348,7 @@ function startShift(route){
     attachHailSign(mesh,route);
     const kind=commuterKind(i*37+Math.floor(Math.random()*500)), lug=luggageFor(kind);
     passengers.push({id:i,name:pickName(),destId,destName:PLACES[destId].name,pickupId,state:'waiting',mesh,x:mesh.position.x,z:mesh.position.z,hailX,hailZ,fareKm:routeKmBetween(pickupId,destId),phrase:randomPhrase(),urgent:Math.random()<0.16,kind,luggage:lug.kg,boardTime:lug.board});
-    { const px2=passengers[passengers.length-1]; registerPedInspector(mesh,()=>px2.state==='waiting'?('Waiting → '+px2.destName):px2.state==='onboard'?'On board your taxi':'Delivered'); }
+    { const px2=passengers[passengers.length-1]; registerPedInspector(mesh,()=>px2.state==='waiting'?('Waiting → '+px2.destName):px2.state==='onboard'?'On board your taxi':px2.state==='gone'?'Left the queue':'Delivered'); }
   }
   shift={route,passengers,origin,dest,stops,startedAt:elapsed};
   closeModal('routeModal'); paused=false; // opening the rank board paused the sim; starting the shift must resume it
@@ -2384,6 +2408,17 @@ function loop(now){
       if(onboardCount()>=capacity()){ S.xp+=20; toast('Ugcwele! Full taxi leaving the rank — sharp departure, +20 XP'); logDispatch('Full-load departure +20 XP','good'); spawnConfetti(); saveGame(true); }
       else { const waitingLeft=shift.passengers.filter(p=>p.state==='waiting').length;
         if(waitingLeft){ speech(`Marshal: taxi left before the queue loaded — ${waitingLeft} still waiting!`); logDispatch(`Departed ${o.name} rank with seats empty — ${waitingLeft} left in queue`,'alert'); } } } }
+  // Rank pressure: another taxi may jump the queue; waiting commuters eventually give up.
+  if(shift&&!shift.leftRank&&inVehicle&&elapsed-shift.startedAt>6&&elapsed-(shift._pressureAt||0)>12){
+    shift._pressureAt=elapsed;
+    const lvl=demandLevel(shift.origin.district,clock,day), rep=(S.rankRep||{})[shift.origin.id]??50;
+    if(queueJump(lvl,rep)){ speech('Marshal: "Hey! That taxi jumped the queue — wait your turn!"');
+      toast('Another taxi cut in front of you — the marshal moved you back.'); S.reputation=clamp(S.reputation-2,0,100); }
+    const waiting=shift.passengers.filter(p=>p.state==='waiting');
+    for(const p of waiting){ if(passengerPatience(lvl,(elapsed-shift.startedAt)/60)){
+      p.state='gone'; if(p.mesh){ scene.remove(p.mesh); } stats.missedStops=(stats.missedStops||0)+0;
+      speech(`${p.name}: "Eish, I'm late — I'm taking another taxi."`); logDispatch(`${p.name} left the queue after waiting`, 'alert'); } }
+  }
   if(shift&&inVehicle&&elapsed>marshalSayAt){ const o=shift.origin; const waitingHere=shift.passengers.filter(p=>p.state==='waiting').length;
     if(waitingHere&&(()=>{ const rk=rankFor(o.id); return Math.hypot(playerVehicle.position.x-(rk?rk.x:o.x),playerVehicle.position.z-(rk?rk.z:o.z))<32; })()){ marshalSayAt=elapsed+14; speech(`Marshal: ${shift.route.name} — ${waitingHere} in the queue, fill up!`); } }
   if(shift&&onboardCount()>0&&elapsed>chatterAt){ chatterAt=elapsed+16+Math.random()*14; speech(CHATTER[Math.floor(Math.random()*CHATTER.length)]+' — passenger'); }

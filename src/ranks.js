@@ -119,3 +119,55 @@ export const SHOP_GOODS = [
   { id: 'snack', label: 'Vetkoek & coffee', price: 15, stamina: 24 },
   { id: 'airtime', label: 'Airtime R20', price: 20, goodwill: 6 },
 ];
+
+// --- Progression, associations, disruptions and ownership ----------------------------------
+export const ASSOCIATIONS = ['MAGEZA UNITED', 'GOLDEN HIGHWAY TAXI ASSOC', 'IBHAYI TAXIS', 'KASI EXPRESS', 'SOWETO UNITED'];
+
+// Some long-distance routes are reserved for associations with standing (level/xp).
+export function routePermit(route, association, xp = 0) {
+  const restricted = /^job-dur$|^job-pre$|long/i.test(route.id) || route.farePerKm >= 11;
+  if (!restricted) return { ok: true, reason: '' };
+  if (xp >= 15000 && association === 'MAGEZA UNITED') return { ok: true, reason: '' };
+  if (xp >= 40000) return { ok: true, reason: '' };
+  return { ok: false, reason: 'Association permit required (senior standing / 15,000 XP)' };
+}
+export function isRouteUnlocked(route, xp = 0, trips = 0) {
+  if (route.xpRequired) return xp >= route.xpRequired;
+  if (route.farePerKm >= 11) return xp >= 5000 || trips >= 12;
+  return true;
+}
+
+// School terms roughly: holidays in Dec/Jan, Apr, Jul, Sep-Oct (day-of-year mod 360).
+export function schoolTerm(day = 1) {
+  const doy = ((day - 1) % 360) + 1;
+  if (doy <= 45 || (doy >= 96 && doy <= 115) || (doy >= 181 && doy <= 200) || (doy >= 256 && doy <= 280)) return false;
+  return true;
+}
+export function publicHoliday(day = 1) {
+  const doy = ((day - 1) % 360) + 1;
+  return [1, 21, 35, 60, 121, 146, 161, 201, 231, 286, 316, 356].includes(doy);
+}
+
+// Rare strike/shutdown: deterministic by day and area (0 = no disruption most days).
+export function disruption(day = 1, area = 0) {
+  const seed = (day * 37 + area * 91) % 29;
+  if (seed !== 0) return null;
+  return { type: area % 2 ? 'fuel-shortage' : 'taxi-strike', label: area % 2 ? 'Fuel shortage — queues at pumps' : 'Association strike — rank quiet' };
+}
+
+// Queue pressure: a taxi may jump the queue when load is high and your standing is low;
+// waiting passengers leave if kept waiting past their patience.
+export function queueJump(demand, rankRep = 50) {
+  return demand > 0.6 && rankRep < 45 && Math.random() < (demand - 0.6) * 0.5;
+}
+export function passengerPatience(level, waitedMins) {
+  return waitedMins > 6 + level * 8 && Math.random() < 0.25;
+}
+
+// Owned station economics: daily takings from throughput, attendants and stock.
+export function stationIncome({ attendants = 1, price = 24.5, throughput = 40, stock = 100, owned = false } = {}) {
+  if (!owned) return 0;
+  const served = Math.min(throughput, Math.max(0, stock));
+  return Math.round(served * (price - 17) * (0.5 + attendants * 0.25));
+}
+export function stationStockNeed(throughput = 40) { return Math.ceil(throughput * 1.1); }

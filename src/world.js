@@ -2,6 +2,7 @@ import { seededRandom, dist, buildRoadLevels, makeChunkStreamer, roadLevelOf, ch
 import { buildVehicleMesh } from './vehicles.js';
 import { OSM_CORRIDORS } from './osm_corridors.js';
 import { HAWKERS } from './ranks.js';
+import { provinceAt } from './regions.js';
 import { RAIL_LINES } from './rail_data.js';
 
 // Scaled Gauteng geography (1 unit ≈ 12 m). Real relative positions of places,
@@ -1257,7 +1258,9 @@ export function buildWorld(THREE, scene){
       addSignPosts(bx,bz-5,0,4.4,2.2);
       rank.bays.push({routeId:r?.id||null,dest:r?.to||null,x:bx,z:bz,yaw:0});
     }
-    const rs=signPlane(p.name.toUpperCase()+' RANK',dests,20,4.5,'#111827','#facc15'); rs.position.set(rank.x,rgy+6.4,rank.z-7.2); scene.add(rs); worldBits.signs.push(rs);
+    const langMap={Gauteng:'SEŠFIKILE • RANK', 'KwaZulu-Natal':'ISITESHI • RANK', 'Western Cape':'RANK • STASIE', 'Eastern Cape':'IRANKI • RANK'};
+    const rprov=provinceAt(p.x,p.z,PLACES);
+    const rs=signPlane(p.name.toUpperCase()+' RANK',(langMap[rprov]||'TAXI RANK')+' • '+dests,20,4.5,'#111827','#facc15'); rs.position.set(rank.x,rgy+6.4,rank.z-7.2); scene.add(rs); worldBits.signs.push(rs);
     const bench=new THREE.Mesh(new THREE.BoxGeometry(18,0.6,2),new THREE.MeshStandardMaterial({color:0x92400e})); bench.position.set(rank.x,rgy+0.8,rank.z+5); scene.add(bench);
     // Rank hawkers: stalls around the perimeter, with a vendor behind each. Cheap boxes/cylinders.
     rank.hawkers=[];
@@ -1272,6 +1275,14 @@ export function buildWorld(THREE, scene){
       const canopy=new THREE.Mesh(new THREE.BoxGeometry(2,0.08,1.2),new THREE.MeshStandardMaterial({color:hw.colors[1],roughness:0.9})); canopy.position.y=1.9; stall.add(canopy);
       for(const sx of [-0.8,0.8]){ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,1.9,6),steelMat); post.position.set(sx,0.95,0); stall.add(post); }
       for(let ci=0;ci<3;ci++){ const good=new THREE.Mesh(new THREE.SphereGeometry(0.1,6,5),new THREE.MeshStandardMaterial({color:hw.colors[ci%3],roughness:0.7})); good.position.set(-0.4+ci*0.4,1.0,0); stall.add(good); }
+      // type-specific art
+      if(hw.id==='braai'){ const drum=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.38,0.6,10),new THREE.MeshStandardMaterial({color:0x3f3f46,metalness:0.6,roughness:0.6})); drum.position.set(0.5,0.35,0.7); stall.add(drum);
+        const meat=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.05,0.2),new THREE.MeshStandardMaterial({color:0x7c2d12,roughness:0.8})); meat.position.set(0.5,0.68,0.7); stall.add(meat); }
+      if(hw.id==='barber'){ const chair=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.5,0.5),new THREE.MeshStandardMaterial({color:0x111827,roughness:0.6})); chair.position.set(0.4,0.45,0.8); stall.add(chair);
+        const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,1.2,8),new THREE.MeshStandardMaterial({color:0xef4444,roughness:0.5})); pole.position.set(0.95,0.7,0.8); stall.add(pole); }
+      if(hw.id==='airtime'||hw.id==='charger'){ for(let p=0;p<3;p++){ const phone=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.16,0.02),new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.4})); phone.position.set(-0.3+p*0.3,0.95,0.35); stall.add(phone); } }
+      if(hw.id==='drinks'){ for(let b=0;b<4;b++){ const bottle=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.28,8),new THREE.MeshStandardMaterial({color:hw.colors[b%3],roughness:0.3,transparent:true,opacity:0.8})); bottle.position.set(-0.45+b*0.3,1.02,0.15); stall.add(bottle); } }
+      if(hw.id==='shoes'){ for(let s2=0;s2<3;s2++){ const shoe=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.1,0.36),new THREE.MeshStandardMaterial({color:0x111827,roughness:0.8})); shoe.position.set(-0.4+s2*0.4,1.0,0.2); stall.add(shoe); } }
       stall.position.set(hx,hy,hz); stall.rotation.y=Math.atan2(rank.x-hx,rank.z-hz); scene.add(stall);
       // vendor: simple figure (one capsule + head + hi-vis or coloured apron)
       const vend=new THREE.Group();
@@ -1282,6 +1293,21 @@ export function buildWorld(THREE, scene){
       rank.hawkers.push({id:hw.id,label:hw.label,price:hw.price,stall,vendor:vend,arm,x:hx,z:hz});
     }
     // Security guard at formal/interchange ranks (visible association presence)
+    // Interchange ranks get a second level: a pedestrian bridge over the road with stairs and
+    // a raised concourse connecting the rank to the station/mall side (the Northgate direction).
+    if(type==='interchange'){
+      const deckMat=new THREE.MeshStandardMaterial({color:0x9aa3ad,roughness:0.85});
+      const deck=new THREE.Mesh(new THREE.BoxGeometry(30,0.7,5),deckMat);
+      deck.position.set(rank.x,rgy+5.6,rank.z-14); deck.castShadow=true; scene.add(deck);
+      for(const s of [-1,1]){
+        const stairs=new THREE.Mesh(new THREE.BoxGeometry(5,0.5,7),deckMat);
+        stairs.position.set(rank.x+s*13,rgy+2.8+ s*1.4,rank.z-14); stairs.rotation.x=s*0.32; stairs.castShadow=true; scene.add(stairs);
+        for(const dx of [-14,14]){ const col=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.5,5.6,8),steelMat);
+          col.position.set(rank.x+dx,rgy+2.8,rank.z-14); scene.add(col); addCircleCollider(rank.x+dx,rank.z-14,0.5); }
+        const rail=new THREE.Mesh(new THREE.BoxGeometry(30,0.9,0.2),steelMat); rail.position.set(rank.x,rgy+6.4,rank.z-14-(s>0?2.5:-2.5)); scene.add(rail); }
+      const isign=signPlane('PEDESTRIAN BRIDGE','STATION • MALL • RANK',10,2,'#14532d'); isign.position.set(rank.x,rgy+6.9,rank.z-11.5); scene.add(isign);
+      rank.levels=2;
+    } else rank.levels=1;
     // Umbrellas under the shelter — raised only when it rains (toggled from main.js).
     rank.umbrellas=[];
     for(let u=0;u<3;u++){
