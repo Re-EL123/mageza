@@ -839,10 +839,20 @@ async function buildGame(){
       scene.traverse(o=>{ if(o.isMesh){ const mats=Array.isArray(o.material)?o.material:[o.material]; for(const m of mats){ if(m&&m.isMeshStandardMaterial&&m.envMap){ m.envMap=hdrEnv; m.needsUpdate=true; } } } });
     }, undefined, err=>console.warn('HDRI failed - RoomEnvironment fallback kept', err)); }catch(err){ console.warn('HDRI loader',err); }
   // Gradient sky dome (horizon haze → zenith), colours driven by time of day
-  skyUniforms={top:{value:new THREE.Color(0x3a6ea8)},horizon:{value:new THREE.Color(0xcfe8f5)}};
+  skyUniforms={top:{value:new THREE.Color(0x3a6ea8)},horizon:{value:new THREE.Color(0xcfe8f5)},sunDir:{value:new THREE.Vector3(0,1,0)},sunColor:{value:new THREE.Color(0xfff3d6)},sunI:{value:0.2}};
   skyDome=new THREE.Mesh(new THREE.SphereGeometry(2600,24,14),new THREE.ShaderMaterial({uniforms:skyUniforms,side:THREE.BackSide,depthWrite:false,fog:false,
     vertexShader:'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader:'uniform vec3 top; uniform vec3 horizon; varying vec3 vP; void main(){ float h=clamp(normalize(vP).y*1.55+0.1,0.0,1.0); gl_FragColor=vec4(mix(horizon,top,pow(h,0.7)),1.0); }'}));
+    fragmentShader:`
+      uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float sunI;
+      varying vec3 vP;
+      void main(){
+        vec3 d=normalize(vP);
+        float h=clamp(d.y*1.55+0.1,0.0,1.0);
+        vec3 col=mix(horizon,top,pow(h,0.7));
+        float s=max(dot(d,normalize(sunDir)),0.0);
+        col+=sunColor*(pow(s,220.0)*2.2+pow(s,12.0)*0.34)*sunI; // disc + soft atmospheric glow
+        gl_FragColor=vec4(col,1.0);
+      }`}));
   skyDome.renderOrder=-1; scene.add(skyDome);
   hemi=new THREE.HemisphereLight(0xbfe3ff,0x8a7a5a,0.9); scene.add(hemi);
   sun=new THREE.DirectionalLight(0xffffff,2.2); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
@@ -1899,7 +1909,9 @@ function updateEnvironment(dt){
   sun.target.position.set(px-worldOrigin.x,0,pz-worldOrigin.z);
   { const ext=camMode===3?240:135; const sc=sun.shadow.camera; if(Math.abs(sc.right-ext)>2){ sc.left=-ext; sc.right=ext; sc.top=ext; sc.bottom=-ext; sc.updateProjectionMatrix(); } }
   scene.environmentIntensity=0.62*Math.max(0.12,sky.bSi/2.2)*(1-amtRain*0.35-amtFog*0.3); // HDRI dimmed by night/rain
-  if(skyDome&&skyUniforms){ skyDome.position.set(px,0,pz); skyUniforms.top.value.copy(scene.background).multiplyScalar(0.62); skyUniforms.horizon.value.copy(scene.fog.color); }
+  if(skyDome&&skyUniforms){ skyDome.position.set(px,0,pz); skyUniforms.top.value.copy(scene.background).multiplyScalar(0.62); skyUniforms.horizon.value.copy(scene.fog.color);
+    skyUniforms.sunDir.value.set(sun.position.x-px,sun.position.y,sun.position.z-pz);
+    skyUniforms.sunColor.value.copy(sun.color); skyUniforms.sunI.value=clamp(elev*1.4,0.04,1)*sky.si*0.5; }
   sun.intensity=sky.bSi*Math.max(0.3,1-amtRain*0.65-amtCloud*0.25-amtFog*0.5);
   hemi.intensity=sky.hi*Math.max(0.55,1-amtRain*0.2-amtCloud*0.1);
   const night=clock<6||clock>18.2;

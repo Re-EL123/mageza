@@ -1088,7 +1088,7 @@ export function buildWorld(THREE, scene){
 
   // Trees (instanced trunk+canopy, chunked into 700-unit cells so off-view chunks cull properly)
   const trees=scatter(700,()=>({x:-1400+rnd()*3000,z:-1300+rnd()*3100,clear:14}));
-  const trunkGeo=new THREE.CylinderGeometry(0.22,0.42,3.6,6), trunkMat=new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1});
+  const trunkGeo=new THREE.CylinderGeometry(0.16,0.44,3.8,7), trunkMat=new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1});
   const canopyGeo=new THREE.SphereGeometry(2.5,8,6), canopyMat=new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1});
   // GPU wind: sway in the vertex shader (nearly free on instanced canopies), with a gust front that
   // travels across the map rather than every tree moving in lockstep.
@@ -1107,13 +1107,46 @@ export function buildWorld(THREE, scene){
   for(const t of trees){ addCircleCollider(t.x,t.z,0.4); const k=Math.floor(t.x/700)+','+Math.floor(t.z/700); if(!treeChunks.has(k)) treeChunks.set(k,[]); treeChunks.get(k).push(t); }
   for(const list of treeChunks.values()){
     const trunk=new THREE.InstancedMesh(trunkGeo,trunkMat,list.length);
-    const canopy=new THREE.InstancedMesh(canopyGeo,canopyMat,list.length*3);
+    const canopy=new THREE.InstancedMesh(canopyGeo,canopyMat,list.length*5);
     list.forEach((t,i)=>{ const gy=heightAt(t.x,t.z); dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x,gy+1.8,t.z); dummy.scale.set(1,1,1); dummy.updateMatrix(); trunk.setMatrixAt(i,dummy.matrix);
       const s=0.75+rnd()*0.85;
-      const blobs=[[0,4.7,0,1],[1.5,4.0,0.6,0.72],[-1.4,4.15,-0.55,0.78]];
-      blobs.forEach(([ox,oy,oz,bs],bi)=>{ dummy.rotation.set(0,rnd()*Math.PI,0); dummy.position.set(t.x+ox*s,gy+oy*s,t.z+oz*s); dummy.scale.set(s*bs,s*bs*0.82,s*bs); dummy.updateMatrix(); canopy.setMatrixAt(i*3+bi,dummy.matrix); canopy.setColorAt(i*3+bi,new THREE.Color(canopyCols[Math.floor(rnd()*canopyCols.length)])); }); });
+      const spin=rnd()*Math.PI*2, lean=(rnd()-0.5)*0.18;
+      dummy.rotation.set(lean,spin,0); dummy.updateMatrix(); trunk.setMatrixAt(i,dummy.matrix);
+      // layered crown: a tall central leader plus four asymmetrically placed side blobs
+      const blobs=[[0,5.2,0,0.85],[1.45,4.35,0.55,0.78],[-1.35,4.45,-0.6,0.8],[0.4,3.85,-1.5,0.7],[-0.5,4.0,1.45,0.72]];
+      const base=new THREE.Color(canopyCols[Math.floor(rnd()*canopyCols.length)]);
+      blobs.forEach(([ox,oy,oz,bs],bi)=>{ const a2=spin+bi*1.9;
+        dummy.rotation.set(0,a2,0);
+        dummy.position.set(t.x+(ox*Math.cos(spin)-oz*Math.sin(spin))*s,gy+oy*s,t.z+(ox*Math.sin(spin)+oz*Math.cos(spin))*s);
+        dummy.scale.set(s*bs,s*bs*(bi===0?1.05:0.78),s*bs); dummy.updateMatrix();
+        canopy.setMatrixAt(i*5+bi,dummy.matrix);
+        const col=base.clone().multiplyScalar(bi===0?1.12:(bi<3?0.95:0.82));
+        canopy.setColorAt(i*5+bi,col); }); });
     canopy.castShadow=true; scene.add(trunk,canopy); }
   worldBits.treeWind=canopyMat;
+
+  // Roadside grass tufts: instanced cross-quads along verges, low cost, breaks up the flat ground.
+  { const tufts=[];
+    for(const [a,b] of edges){ if(surface[[a,b].sort().join('|')]==='highway') continue;
+      const A=graph[a],B=graph[b]; const len=Math.hypot(B.x-A.x,B.z-A.z)||1;
+      const nx=-(B.z-A.z)/len, nz=(B.x-A.x)/len;
+      const n=Math.min(14,Math.floor(len/16));
+      for(let i=0;i<n;i++){ const f=(i+0.5)/n, px=A.x+(B.x-A.x)*f, pz=A.z+(B.z-A.z)*f;
+        for(const sd of [-1,1]){ if(rnd()<0.35) continue;
+          const off=7+rnd()*5, gx=px+nx*sd*off, gz=pz+nz*sd*off;
+          const inf=nearestRoadInfo(world,gx,gz); if(inf.dist<6.5) continue;
+          tufts.push({x:gx,z:gz,y:heightAt(gx,gz),s:0.5+rnd()*0.7,r:rnd()*6.28}); } } }
+    if(tufts.length){
+      const gGeo=new THREE.BufferGeometry();
+      gGeo.setAttribute('position',new THREE.Float32BufferAttribute([-0.25,0,0,0.25,0,0,0,0.5,0, 0,0,-0.25,0,0,0.25,0,0.5,0],3));
+      gGeo.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,0.5,1, 0,0,1,0,0.5,1],2));
+      gGeo.computeVertexNormals();
+      const gMat=new THREE.MeshStandardMaterial({color:0xffffff,alphaMap:(()=>{ const c=document.createElement('canvas'); c.width=c.height=32; const x=c.getContext('2d');
+        x.fillStyle='#000'; x.fillRect(0,0,32,32); x.fillStyle='#fff'; for(let i=0;i<5;i++){ const px=4+i*6; x.beginPath(); x.moveTo(px,32); x.lineTo(px+2,6+((i*7)%10)); x.lineTo(px+4,32); x.fill(); } return new THREE.CanvasTexture(c); })(),transparent:true,alphaTest:0.35,side:THREE.DoubleSide,roughness:1});
+      const im=new THREE.InstancedMesh(gGeo,gMat,tufts.length); const cols=[0x6f8f45,0x8a9a55,0x5c7a3a,0x9aa063];
+      tufts.forEach((g,i)=>{ dummy.position.set(g.x,g.y,g.z); dummy.rotation.set(0,g.r,0); dummy.scale.set(g.s,g.s,g.s); dummy.updateMatrix(); im.setMatrixAt(i,dummy.matrix); im.setColorAt(i,new THREE.Color(cols[Math.floor(rnd()*cols.length)])); });
+      im.instanceMatrix.needsUpdate=true; im.frustumCulled=false; scene.add(im); worldBits.grassTufts=tufts.length; }
+  }
 
   // Streetlights along roads (instanced poles + lamp heads emissive at night)
   const lampPts=[];
