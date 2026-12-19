@@ -3,6 +3,7 @@ import { buildVehicleMesh } from './vehicles.js';
 import { OSM_CORRIDORS } from './osm_corridors.js';
 import { HAWKERS } from './ranks.js';
 import { provinceAt } from './regions.js';
+import { compressionFor } from './scale.js';
 import { RAIL_LINES } from './rail_data.js';
 
 // Scaled Gauteng geography (1 unit ≈ 12 m). Real relative positions of places,
@@ -289,6 +290,9 @@ export function buildWorld(THREE, scene){
   // physics rides exactly on the tarmac instead of the grass ground beneath it.
   world.roadLiftAt=(x,z)=>{ const inf=nearestRoadInfo(world,x,z); const half=inf.freeway?((inf.cls||'')[0]==='N'?11:9.5):(inf.cls||'').startsWith('R')?7.5:(inf.cls||'').startsWith('M')?7:inf.surf==='gravel'?4.5:6;
     const t=Math.max(0,Math.min(1,(inf.dist-(half-1))/2.7)); return 0.175*(1-t); };
+  // Local compression factor at a point: short/urban edges stay near-real, long open stretches compress.
+  world.roadScaleAt=(x,z)=>{ const inf=nearestRoadInfo(world,x,z); const len=Math.hypot(inf.bx-inf.ax,inf.bz-inf.az)||20;
+    return compressionFor(len,inf.cls||'local',len<120); };
   // Road-clash test for furniture placed along other corridors (rail stations etc.): true only if
   // the footprint is over a carriageway AND low enough to be an obstacle (elevated decks are fine).
   const roadHalfOf=inf=> inf.freeway?((inf.cls||'')[0]==='N'?11:9.5):(inf.cls||'').startsWith('R')?7.5:(inf.cls||'').startsWith('M')?7:inf.surf==='gravel'?4.5:6;

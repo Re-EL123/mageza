@@ -6,9 +6,10 @@ import { PROVINCES, PROVINCE_ORDER, provinceAt, seasonOf, monthOfDay, weatherWei
 import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS, routePermit, isRouteUnlocked, schoolTerm, publicHoliday, disruption, queueJump, passengerPatience, stationIncome, stationStockNeed } from '../src/ranks.js';
 import { magicFormula, frictionCircle, loadFactor, surfaceParams, SURFACES, torqueAt, TORQUE_DIESEL, TORQUE_PETROL, massProperties, axleLoads, rpmForSpeed, speedForRpm, drivetrainFor, aeroDrag, TYRE_LAT } from '../src/physics.js';
 import { PERSONALITIES, personalityFor, CAUSES, causeFor, comfortDelta, comfortComment, faultReason, repairQuote, towCost, loanOffer, recordEvent } from '../src/drivefeel.js';
+import { REAL_KM, anchoredForRoute, compressionFor, pathRealKm, fareForKm, fuelForKm, rangeKm, etaHours, fatigueAfter, waypointsFor, SCALE_NOTE } from '../src/scale.js';
 
 // Graph: all named Gauteng places reachable
-const {graph,edges}=buildGraph();
+const {graph,edges,meta}=buildGraph();
 for(const r of ROUTES){ const p=shortestPath(graph,edges,r.from,r.to); assert(p.length>=2, `route ${r.id} has path`); const km=pathLengthKm(graph,p,0.012); assert(km>0.5&&km<30, `route ${r.id} km sane ${km}`); /* OSM-fitted scale: Durban-Umlazi ~0.9km in-game */ console.log(`${r.name}: ${p.length} nodes, ${km.toFixed(1)} km`); }
 // Fare math
 assert(fareForDistanceKm(10,1,100)>fareForDistanceKm(10,1,40),'satisfaction affects fare');
@@ -278,4 +279,23 @@ console.log('ALL LOGIC TESTS PASSED');
   const store={enabled:true,events:[]}; recordEvent(store,'crash',100,200); assert(store.events.length===1,'telemetry records locally');
   store.enabled=false; recordEvent(store,'crash',1,2); assert(store.events.length===1,'telemetry respects opt-in');
   console.log(`Feel: ${Object.keys(PERSONALITIES).length} personalities, 4 congestion causes, comfort + fault helpers`);
+}
+
+// --- Scale model: game units vs represented kilometres ---
+{
+  assert(anchoredForRoute('job-dur')===560&&anchoredForRoute('job-cpt')===1400,'anchor distances');
+  assert(compressionFor(100,'local',true)<compressionFor(1600,'N1',false),'long national edges compress hardest');
+  assert(compressionFor(100,'local',false)>=2&&compressionFor(5000,'N1',false)<=80,'compression stays in range');
+  const g=Object.fromEntries(Object.entries(graph).map(([k,v])=>[k,{...v}]));
+  const p=shortestPath(graph,edges,'joburg','durban');
+  assert(pathRealKm(g,p,meta,'joburg','durban','job-dur')===560,'anchored path uses real distance');
+  assert(pathRealKm(g,p,meta)<=560,'unanchored estimate is sane');
+  assert(fareForKm(5,1,100)>fareForKm(20,1,100)*0.3,'short hops priced by band');
+  assert(fareForKm(560,1,100)/560<fareForKm(20,1,100)/20,'long trips cost less per km');
+  assert(fuelForKm(560,'minibus')>50&&rangeKm('minibus',55)>200,'fuel/range use real km');
+  assert(etaHours(560)>5&&etaHours(5)<0.5,'ETA in represented hours');
+  assert(fatigueAfter(2).steerPenalty===0&&fatigueAfter(6).steerPenalty>0,'fatigue grows with hours');
+  assert(waypointsFor('job-dur').includes('Harrismith')&&waypointsFor('job-cpt').includes('Beaufort West'),'waypoint towns');
+  assert(SCALE_NOTE.includes('condensed'),'scale is disclosed to player');
+  console.log(`Scale: Joburg-Durban anchored ${anchoredForRoute('job-dur')} km, diesel ${fuelForKm(560)} L, ETA ${etaHours(560)}h, ${waypointsFor('job-dur').length} waypoints`);
 }

@@ -8,6 +8,7 @@ import { TrafficCar, Pedestrian, Bicycle, AudioEngine, makePerson, animatePerson
 import { provinceAt, weatherWeights, temperatureFor, greetingFor, monthOfDay } from './regions.js';
 import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange, HAWKERS, LUGGAGE, commuterKind, luggageFor, loadshedding, fuelPrice, FUEL_GRADES, wrongFuel, SHOP_GOODS, routePermit, isRouteUnlocked, schoolTerm, publicHoliday, disruption, queueJump, passengerPatience, stationIncome, stationStockNeed } from './ranks.js';
 import { PERSONALITIES, CAUSES, causeFor, comfortDelta, comfortComment, faultReason, repairQuote, towCost, loanOffer, recordEvent } from './drivefeel.js';
+import { pathRealKm, fareForKm, fuelForKm, rangeKm, etaHours, fatigueAfter, waypointsFor, SCALE_NOTE, anchoredForRoute } from './scale.js';
 import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -273,7 +274,7 @@ function renderRoutes(place){
   $('routeFrom').innerHTML+='<br><span style="color:#a7f3d0">Rank right now: '+demandLabel(dlevel)+' • departure fee '+fmtR(rankFee(worldData.ranks.find(r=>r.placeId===place.id)?.type||'formal',(S.rankRep||{})[place.id]??50))+'</span>';
   const dis=disruption(day,Object.keys(PLACES).indexOf(place.id)%3);
   if(dis) $('routeFrom').innerHTML+=`<br><span style="color:#f87171">${dis.label} — expect delays.</span>`;
-  $('routeList').innerHTML=all.map(r=>{ const km=routeKm(r), fare=Math.round(fareForDistanceKm(km,1,100));
+  $('routeList').innerHTML=all.map(r=>{ const km=routeKm(r), fare=Math.round(fareForKm(km,1,100));
     const unlocked=isRouteUnlocked(r,S.xp,S.trips), permit=routePermit(r,S.association||'MAGEZA UNITED',S.xp);
     const why=!unlocked?'Unlocks at 5,000 XP / 12 trips':!permit.ok?permit.reason:'';
     return `<div class="route-item"><div><b>${r.name}</b><span>${km.toFixed(1)} km • ≈${Math.max(4,Math.round(km/28*60))} min • fare ≈ ${fmtR(fare)} per passenger${why?' • <em style="color:#fbbf24">'+why+'</em>':''}</span></div><button class="btn primary" data-route="${r.id}" ${why?'disabled':''}>${why?'Locked':'Start shift'}</button></div>`;}).join('');
@@ -286,7 +287,7 @@ function roadPath(fromId,toId){
   if(A && world?.streamer) world.streamer.update(A.x,A.z,vehicleState.heading);
   return twoLevelPath(world.graph,world.edges,world.levels,fromId,toId,{streamer:world?.streamer});
 }
-function routeKm(r){ const path=roadPath(r.from,r.to); return pathLengthKm(world.graph,path,0.012)||dist(PLACES[r.from],PLACES[r.to])*0.012; }
+function routeKm(r){ const path=roadPath(r.from,r.to); return pathRealKm(world.graph,path,world.meta,r.from,r.to,r.id)||dist(PLACES[r.from],PLACES[r.to])*0.012; }
 function dist(a,b){ return Math.hypot(a.x-b.x,a.z-b.z); }
 function startShift(route){
   if(!route) return;
@@ -367,7 +368,7 @@ function intermediatePlace(route){
   for(const p of Object.values(PLACES)){ if(p.id===route.from||p.id===route.to) continue; const d=distToSegment(p.x,p.z,a,b); const along=((p.x-a.x)*(b.x-a.x)+(p.z-a.z)*(b.z-a.z))/(dist(a,b)||1); if(d<90&&along>45&&along<dist(a,b)-45&&d<bd){bd=d;best=p;} }
   return best;
 }
-function routeKmBetween(fromId,toId){ const path=roadPath(fromId,toId); return pathLengthKm(world.graph,path,0.012)||dist(PLACES[fromId],PLACES[toId])*0.012; }
+function routeKmBetween(fromId,toId){ const path=roadPath(fromId,toId); return pathRealKm(world.graph,path,world.meta,fromId,toId)||dist(PLACES[fromId],PLACES[toId])*0.012; }
 function clearShiftMeshes(){ if(shift) for(const p of shift.passengers){ if(p.mesh) scene.remove(p.mesh); if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; } } farePasses=[]; }
 function capacity(){ const v=VEHICLES[S.vehicle]; if(v?.seats) return v.seats; const k=v?.kind; return k==='minibus'?15: k==='bus'?40: k==='truck'?2: k==='bakkie'?5:5; }
 function updateCapacityLabel(){ const el=$('passCount'); if(el) el.textContent=`${shift?onboardCount():0}/${capacity()}`; } // boarding counts as on board: one consistent number everywhere
@@ -496,7 +497,7 @@ function dropAllAt(destId){
   const lvlBefore=careerForXp(S.xp);
   let total=0,xp=0;
   const doorPos=doorWorldPos();
-  for(const p of alighting){ const f=Math.round(fareForDistanceKm(p.fareKm,1,sat)*(p.missedStop?0.6:1)); total+=f; xp+=Math.round(18+sat/4); p.state='leaving'; // missed stop -> discounted fare
+  for(const p of alighting){ const f=Math.round(fareForKm(p.fareKm,1,sat)*(p.missedStop?0.6:1)); total+=f; xp+=Math.round(18+sat/4); p.state='leaving'; // missed stop -> discounted fare
     if(p.seatMesh){ p.seatMesh.parent?.remove(p.seatMesh); p.seatMesh=null; }
     if(p.mesh){ p.mesh.visible=true; p.mesh.position.set(doorPos.x+(Math.random()*2-1),worldData?.heightAt?worldData.heightAt(doorPos.x,doorPos.z):0,doorPos.z+(Math.random()*2-1));
       leavingPax.push({mesh:p.mesh,t0:elapsed,dir:Math.random()*Math.PI*2,speed:2+Math.random()*1.4,name:p.name}); } }
@@ -1550,7 +1551,9 @@ function updatePlayer(dt){
             m4.compose(po,q,sc); skidMesh.setMatrixAt(skidIdx,m4); skidIdx=(skidIdx+1)%220; }
           skidMesh.instanceMatrix.needsUpdate=true; skidMesh.visible=true; } } }
     // fuel & damage wear
-    if(engineOn&&(fwdIn||backIn)) S.fuel=clamp(S.fuel-dt*(0.10+Math.abs(vehicleState.speed)*0.004+ (surf==='gravel'?0.03:0))*(comfort>80?0.9:comfort<40?1.12:1),0,100);
+    if(engineOn&&(fwdIn||backIn)){ const inf2=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
+      const du=Math.abs(vehicleState.speed)*dt, dkm=du*0.012*(world.roadScaleAt?world.roadScaleAt(playerVehicle.position.x,playerVehicle.position.z):2.5);
+      S.fuel=clamp(S.fuel-(fuelForKm(dkm,VEHICLES[S.vehicle].kind)/65*100)*(comfort>80?0.9:comfort<40?1.12:1),0,100); }
     if(S.fuel<=0&&Math.abs(vehicleState.speed)<0.5&&fwdIn) toast('Out of fuel! Engine sputtering — coast to a petrol station or walk to one.',3000); audio.beep(120,0.5,'sawtooth',0.15);
     // collisions buildings/props
     collideWorld(dt);
@@ -1589,7 +1592,9 @@ function updatePlayer(dt){
     playerVehicle.position.y=worldData?.heightAt?worldData.heightAt(playerVehicle.position.x,playerVehicle.position.z):0; playerVehicle.rotation.x=0; playerVehicle.rotation.z=0;
     audio.setEngine(0,false,0); audio.setDrive({speed:0,surface:'asphalt',slip:0,damage:0,inCabin:false});
   }
-  if(inVehicle){ const dkm=Math.abs(vehicleState.speed)*dt/1000; S.odometer=(S.odometer||0)+dkm; S.tripKm=(S.tripKm||0)+dkm; } // odometer + trip accumulate only while driving
+  if(inVehicle){ const inf=nearestRoadInfo(world,playerVehicle.position.x,playerVehicle.position.z);
+    const du=Math.abs(vehicleState.speed)*dt; const dkm=du*0.012*(world.roadScaleAt?world.roadScaleAt(playerVehicle.position.x,playerVehicle.position.z):2.5);
+    S.odometer=(S.odometer||0)+dkm; S.tripKm=(S.tripKm||0)+dkm; } // odometer reads represented km, not game units
 }
 const MASS_BY_KIND={minibus:2.2,bus:4,truck:3.5,bakkie:1.8,car:1.2,police:1.3};
 function vehicleMass(spec){ return MASS_BY_KIND[spec?.kind]||1.2; }
@@ -2291,6 +2296,8 @@ function drawMinimap(canvas,big=false){
     ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,y,big?8:5,0,7); ctx.fill(); ctx.fillStyle='#fff'; ctx.font='900 '+(big?11:8)+'px Arial'; ctx.textAlign='center'; ctx.fillText(L,x,y+(big?4:3)); }
   // destination pulse
   const destId=shift? (shift.passengers.find(p=>p.state==='onboard')?.destId||shift.origin.id) : (gpsDestId||customDest);
+  if(shift){ const left=routeKmBetween(nearestPlace(px,pz).id,destId), hrs=etaHours(left,VEHICLES[S.vehicle].kind,0);
+    ctx.fillStyle='#fde68a'; ctx.font='bold 12px Arial'; ctx.fillText('ETA '+Math.floor(hrs)+'h '+Math.round((hrs%1)*60)+'m (real distance)',10,H-16); }
   if(destId&&PLACES[destId]){ const [x,y]=worldToMap(PLACES[destId].x,PLACES[destId].z,W,H); ctx.strokeStyle='#22c55e'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x,y,10+Math.sin(elapsed*4)*3,0,7); ctx.stroke(); }
   // police flashing
   for(const p of policeCars){ const [x,y]=worldToMap(p.pos.x,p.pos.z,W,H); ctx.fillStyle=Math.floor(elapsed*3)%2?'#ef4444':'#3b82f6'; ctx.beginPath(); ctx.arc(x,y,big?6:4,0,7); ctx.fill(); }
@@ -2465,6 +2472,12 @@ function loop(now){
   }
   if(shift&&inVehicle&&elapsed>marshalSayAt){ const o=shift.origin; const waitingHere=shift.passengers.filter(p=>p.state==='waiting').length;
     if(waitingHere&&(()=>{ const rk=rankFor(o.id); return Math.hypot(playerVehicle.position.x-(rk?rk.x:o.x),playerVehicle.position.z-(rk?rk.z:o.z))<32; })()){ marshalSayAt=elapsed+14; speech(`Marshal: ${shift.route.name} — ${waitingHere} in the queue, fill up!`); } }
+  if(shift){ const wps=waypointsFor(shift.route.id);
+    if(wps.length&&!shift._wpIdx) shift._wpIdx=0;
+    if(wps.length&&shift._wpIdx<wps.length){ const wp=wps[shift._wpIdx];
+      const near=Math.hypot(px-(PLACES[shift.origin.id]?.x||0),pz-(PLACES[shift.origin.id]?.z||0));
+      if(near>shift._wpIdx*140+120){ shift._wpIdx++; if(shift._wpIdx<=wps.length)
+        speech(`Approaching ${wp} — ${['fuel stop','toll plaza','fresh passengers','rank stop'][Math.floor(Math.random()*4)]}.`); } } }
   if(shift&&onboardCount()>0&&elapsed>chatterAt){ chatterAt=elapsed+16+Math.random()*14; speech(CHATTER[Math.floor(Math.random()*CHATTER.length)]+' — passenger'); }
   updateSeatedPassengers(dtSim);
   updateFarePasses(dtSim);
@@ -2483,6 +2496,10 @@ function loop(now){
   updateDust(dt);
   try{ updateEnvironment(dtSim); }catch(err){ console.error('environment',err); }
   contextualHints();
+  if(shift&&inVehicle){ const driven=(elapsed-shift.startedAt)/45; const f=fatigueAfter(driven);
+    if(f.warn&&elapsed-(shift._fatigueAt||0)>180){ shift._fatigueAt=elapsed;
+      toast('Driver fatigue: pull over and rest — steering is getting less precise.'); audio.beep(180,0.4,'sawtooth',0.12); }
+    if(f.steerPenalty) driveInput.steer*=1-f.steerPenalty; }
   updateCamera(dt);
   updateCabin(dt); updateMirror(); updateDoor(dtSim);
   if(shakeAmp>0.004&&!reducedMotion){ camera.position.x+=(Math.random()-0.5)*shakeAmp; camera.position.y+=(Math.random()-0.5)*shakeAmp*0.7; shakeAmp*=Math.pow(0.0015,dt); }
@@ -2568,7 +2585,7 @@ function updateHoverTooltip(){
 // ---------- Wiring ----------
 function syncSettingsUI(){
   $('setGraphics').value=S.settings.graphics||'high'; $('setTraffic').value=S.settings.traffic||50; $('trafficVal').textContent=S.settings.traffic||50; $('setFov').value=String(S.settings.fov||72); $('fovVal').textContent=S.settings.fov||72;
-  $('setMute').checked=!!S.settings.muted; $('setFuelGrade').value=S.settings.fuelGrade||'diesel'; $('setTelemetry').checked=!!S.settings.telemetry; telemetry.enabled=!!S.settings.telemetry; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=['casual','standard','realistic'].includes(S.settings.handling)?S.settings.handling:'standard'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false; $('setRumble').checked=S.settings.rumble!==false; $('setRumbleStrength').value=String((S.settings.rumbleStrength||1)*6);
+  $('setMute').checked=!!S.settings.muted; $('setFuelGrade').value=S.settings.fuelGrade||'diesel'; $('setTelemetry').checked=!!S.settings.telemetry; telemetry.enabled=!!S.settings.telemetry; const sn=$('scaleNote'); if(sn) sn.textContent=SCALE_NOTE; $('setCamera').value=String(S.settings.camera||0); $('setControls').value=S.settings.controls||'auto'; $('setHandling').value=['casual','standard','realistic'].includes(S.settings.handling)?S.settings.handling:'standard'; $('setAbs').checked=S.settings.abs!==false; $('setTc').checked=S.settings.tc!==false; $('setRumble').checked=S.settings.rumble!==false; $('setRumbleStrength').value=String((S.settings.rumbleStrength||1)*6);
   $('radioSelect').value=S.settings.radio||'off';
 }
 async function startPlaying(continueGame=false){
