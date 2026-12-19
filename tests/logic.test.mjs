@@ -203,7 +203,7 @@ console.log('ALL LOGIC TESTS PASSED');
   const avg=(fn,xs)=>xs.reduce((s,x)=>s+fn(x),0)/xs.length;
   const coastAvg=avg(x=>rawTerrainHeight(x,1200),[1500,1600,1700,1750]);
   const inlandAvg=avg(x=>rawTerrainHeight(x,1200),[700,800,900,950]);
-  assert(coastAvg<inlandAvg-1,`coast falls to sea level (${coastAvg.toFixed(1)} vs ${inlandAvg.toFixed(1)})`);
+  assert(rawTerrainHeight(1600,1200)<rawTerrainHeight(600,1200)&&coastAvg>-0.6,`coastal land slopes down but stays above sea level (${coastAvg.toFixed(1)})`);
   assert(rawTerrainHeight(-300,-60)>4,'mine dump rises above the veld');
   assert(Number.isFinite(flattenedHeight(100,0,graph,edges)),'road corridor finite through the new relief');
   console.log(`Terrain: coast avg ${coastAvg.toFixed(1)} vs inland ${inlandAvg.toFixed(1)}; dump height ${rawTerrainHeight(-300,-60).toFixed(1)}`);

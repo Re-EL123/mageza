@@ -245,7 +245,7 @@ export function rawTerrainHeight(x,z){
   // Seasonal vleis: shallow wetland basins that hold water and stay lush green
   for(const [vx,vz,vr] of VLEIS){ const d=Math.hypot(x-vx,z-vz); if(d<vr*1.6){ const tt=Math.max(0,1-d/vr); h-=1.6*tt*tt; } }
   // KZN coastal plain: the land falls away to sea level east of Durban / Richards Bay
-  { const ct=smoothstep(1020,1760,x); h=h*(1-ct*0.92)+(-2.4)*ct*0.92; }
+  { const ct=smoothstep(1020,1760,x); h=h*(1-ct*0.92)+(0.5)*ct*0.92; } // coastal land stays ABOVE sea level (-0.6)
   // Bushveld beyond the Magaliesberg gentles out
   if(z<-950) h*=0.82;
   // Drakensberg wall along the N3 descent into KZN (segment 250,850 -> 560,1260)
@@ -326,7 +326,8 @@ export function buildWorld(THREE, scene){
   ground.position.set(0,0,300); ground.receiveShadow=true; ground.frustumCulled=false; scene.add(ground);
   // Indian Ocean off the KZN coast (east of Durban/Richards Bay)
   { const sea=new THREE.Mesh(new THREE.PlaneGeometry(1500,2100),new THREE.MeshStandardMaterial({color:0x1d6fb8,roughness:0.14,metalness:0.05}));
-    sea.rotation.x=-Math.PI/2; sea.position.set(1850,-0.6,1350); sea.frustumCulled=false; scene.add(sea); }
+    // starts x=1400, east of all coastal roads
+    sea.rotation.x=-Math.PI/2; sea.position.set(2150,-0.6,1350); sea.frustumCulled=false; scene.add(sea); }
 
   // --- Roads as merged ribbons with vertex colours ---
   const pos=[],col=[],idx=[]; let vi=0;
