@@ -1876,11 +1876,21 @@ function updateStopBoxes(dt){
     else clearStopBox('rank');
   } else clearStopBox('rank');
   if(shift){
-    // Pickup box at the nearest waiting commuter (only while a seat is free).
-    const wp=onboardCount()<capacity()?waitingNear(px,pz,60):null;
-    if(wp){ setStopBox('board',wp.hailX??wp.x,wp.hailZ??wp.z,5,0x22c55e);
-      if(insideStopBox({x:wp.hailX??wp.x,z:wp.hailZ??wp.z,r:5},px,pz)&&spd<1.5) boardPassenger(wp); }
-    else clearStopBox('board');
+    // Pickup boxes for EVERY commuter hailing along our route (hand up, going our way),
+    // each labelled with their destination, so the player has a place to stop for each one.
+    const wantedBoard=new Set();
+    if(onboardCount()<capacity()){
+      // one box per hailing spot+destination (several commuters at one bay share a box)
+      const groups=new Map();
+      for(const q of shift.passengers){ if(q.state!=='waiting') continue;
+        const hx=q.hailX??q.x, hz=q.hailZ??q.z, key=q.destId+'|'+Math.round(hx/3)+'|'+Math.round(hz/3);
+        const gp=groups.get(key)||{x:hx,z:hz,destId:q.destId,list:[]}; gp.list.push(q); groups.set(key,gp); }
+      const hail=[...groups.values()].map(o=>({...o,d:Math.hypot(o.x-px,o.z-pz)})).filter(o=>o.d<120).sort((a,b)=>a.d-b.d).slice(0,3);
+      for(const gp of hail){ const k='board_'+gp.destId+'_'+Math.round(gp.x)+'_'+Math.round(gp.z); wantedBoard.add(k);
+        setStopBox(k,gp.x,gp.z,5,0x22c55e,PLACES[gp.destId].name.split(' ')[0].toUpperCase()+(gp.list.length>1?' ×'+gp.list.length:''));
+        if(insideStopBox({x:gp.x,z:gp.z,r:5},px,pz)&&spd<1.5) for(const q of gp.list) boardPassenger(q); }
+    }
+    for(const k of [...stopBoxes.keys()]) if(k.startsWith('board_')&&!wantedBoard.has(k)) clearStopBox(k);
     // A box at EVERY onboard passenger's stop, not just the nearest: each destination gets its
     // own labelled box, so a passenger getting off somewhere that is not the route destination
     // still has a clear place to be dropped. Boxes fade out once that stop is behind us.
@@ -1891,7 +1901,7 @@ function updateStopBoxes(dt){
     for(const it of dropList){ if(it.d>=90) continue; const k='drop_'+it.destId; wanted.add(k);
       setStopBox(k,it.x,it.z,10,0x38bdf8,PLACES[it.destId].name.split(' ')[0].toUpperCase()+(it.n>1?' ×'+it.n:'')); }
     for(const k of [...stopBoxes.keys()]) if(k.startsWith('drop_')&&!wanted.has(k)) clearStopBox(k);
-  } else { clearStopBox('board'); for(const k of [...stopBoxes.keys()]) if(k.startsWith('drop_')) clearStopBox(k); }
+  } else { for(const k of [...stopBoxes.keys()]) if(k.startsWith('board_')||k.startsWith('drop_')) clearStopBox(k); }
   updateTrafficStop(dt);
   // pulse
   for(const b of stopBoxes.values()){ if(!b.active) continue;
