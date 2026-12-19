@@ -2270,6 +2270,199 @@ export function buildWorld(THREE, scene){
     const s=bigSpot(p,60+i*7,-45,16,14,200+i*2.1); facilityBits.push(buildChurch(name,s,s.gy,style,i)); }
   worldBits.pois.push(...facilityBits.map(f=>({kind:f.kind,name:f.name,x:f.x,z:f.z,w:f.kind==='Airport'?116:46,h:f.kind==='Airport'?18:14,d:f.kind==='Airport'?60:36,yaw:f.yaw,note:f.kind==='Airport'?'Runway, taxiway, apron, terminal, control tower and hangars.':f.kind==='Hospital'?'Wards, emergency department, ambulance bay and helipad.':'Place of worship.'})));
 
+  // --- Districts: informal settlements, RDP housing, suburbs, industrial estates, forests, mines ---
+  const zoneMat={
+    dirt:new THREE.MeshStandardMaterial({color:0x8a7350,roughness:1}),
+    shack:new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:0.85,metalness:0.4}),
+    zinc:new THREE.MeshStandardMaterial({color:0x6e747a,roughness:0.7,metalness:0.5}),
+    rdpWall:new THREE.MeshStandardMaterial({color:0xd8cfc0,roughness:0.9}),
+    rdpRoof:new THREE.MeshStandardMaterial({color:0x8b4b3b,roughness:0.85}),
+    house:new THREE.MeshStandardMaterial({color:0xe6e0d4,roughness:0.85}),
+    tile:new THREE.MeshStandardMaterial({color:0x7c3f2f,roughness:0.8}),
+    wall:new THREE.MeshStandardMaterial({color:0xb8a88e,roughness:0.95}),
+    pool:new THREE.MeshStandardMaterial({color:0x3b82f6,roughness:0.2,metalness:0.3}),
+    grass:new THREE.MeshStandardMaterial({color:0x6b9a4a,roughness:1}),
+    tree:new THREE.MeshStandardMaterial({color:0x3f6b2c,roughness:1}),
+    bark:new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}),
+    pine:new THREE.MeshStandardMaterial({color:0x2f5d3a,roughness:1}),
+    shed:new THREE.MeshStandardMaterial({color:0xb9c0c6,roughness:0.7,metalness:0.3}),
+    rust:new THREE.MeshStandardMaterial({color:0x8a5a33,roughness:0.9}),
+    concrete:new THREE.MeshStandardMaterial({color:0x9a978f,roughness:0.95}),
+    tank:new THREE.MeshStandardMaterial({color:0xd9dde1,roughness:0.5,metalness:0.5}),
+    water:new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.3}),
+    dark:new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.8}),
+  };
+  const zoneAvoidAll=()=>[...mallAvoid,...rankAvoid,...worldBits.petrols.map(p=>({x:p.x,z:p.z,r:24})),...(worldBits.garages||[]).map(p=>({x:p.x,z:p.z,r:22}))];
+  const zoneSpot=(p,dx,dz,hx,hz,seed)=>{
+    const s=findSpotRect(p.x+dx,p.z+dz,hx,hz,{prefer:62,roadGap:18,seed,rings:26,avoid:zoneAvoidAll()});
+    mallAvoid.push({x:s.x,z:s.z,r:Math.max(hx,hz)+6});
+    return {x:s.x,z:s.z,gy:heightAt(s.x,s.z)};
+  };
+  const zoneInst=(geo,mat,n)=>{ const m=new THREE.InstancedMesh(geo,mat,n); m.instanceMatrix.setUsage(THREE.StaticDrawUsage); m.frustumCulled=false; scene.add(m); return m; };
+  const putInst=(mesh,i,x,y,z,ry,sx=1,sy=1,sz=1)=>{ dummy.position.set(x,y,z); dummy.rotation.set(0,ry,0); dummy.scale.set(sx,sy,sz); dummy.updateMatrix(); mesh.setMatrixAt(i,dummy.matrix); };
+
+  function buildInformalZone(z,seed){
+    const rr=seededRandom(seed*17+3), cols=9, rows=7, n=cols*rows;
+    const walls=zoneInst(new THREE.BoxGeometry(4,2.4,3),zoneMat.shack,n);
+    const roofs=zoneInst(new THREE.BoxGeometry(4.4,0.12,3.5),zoneMat.zinc,n);
+    const pal=[0x9aa0a6,0x8b8f94,0x7d8288,0xa8a29a,0x8a5a33,0x6b7280,0x5b6166,0x9c6b4a,0x4a5568];
+    let i=0;
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+      const lx=(c-(cols-1)/2)*6.5+(rr()-0.5)*1.8, lz=(r-(rows-1)/2)*6.0+(rr()-0.5)*1.8;
+      const wx=z.x+lx, wz=z.z+lz, y=heightAt(wx,wz), sc=0.8+rr()*0.4;
+      putInst(walls,i,wx,y+1.2*sc,wz,(rr()-0.5)*0.3,sc,0.8+rr()*0.35,sc);
+      walls.setColorAt(i,new THREE.Color(pal[Math.floor(rr()*pal.length)]));
+      putInst(roofs,i,wx,y+2.45*sc,wz,0,sc,1,sc);
+      addColliders(wx,wz,4*sc,3*sc);
+      i++;
+    }
+    walls.instanceColor.needsUpdate=true;
+    // communal tank, spaza container and toilets
+    const tx=z.x+cols*3.6, tz=z.z-rows*3.2, ty=heightAt(tx,tz);
+    const tank=new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,2.4,12),zoneMat.water); tank.position.set(tx,ty+1.2,tz); scene.add(tank); addCircleCollider(tx,tz,1.2);
+    const spaza=new THREE.Mesh(new THREE.BoxGeometry(6,2.6,2.4),new THREE.MeshStandardMaterial({color:0x2563eb,roughness:0.8})); spaza.position.set(z.x-cols*3.4,heightAt(z.x-cols*3.4,z.z)+1.3,z.z+2); scene.add(spaza); addColliders(z.x-cols*3.4,z.z+2,6,2.4);
+    const spSign=signPlane('SPAZA','AIRTIME • BREAD • COLD DRINK',5,1.4,'#1d4ed8'); spSign.position.set(z.x-cols*3.4,heightAt(z.x-cols*3.4,z.z)+3.2,z.z+0.7); scene.add(spSign);
+    for(let k=0;k<3;k++){ const px=z.x+(rr()-0.5)*cols*6, pz=z.z+(rr()-0.5)*rows*5, py=heightAt(px,pz);
+      const loo=new THREE.Mesh(new THREE.BoxGeometry(1.2,1.8,1.2),zoneMat.rust); loo.position.set(px,py+0.9,pz); scene.add(loo); }
+    // washing lines
+    const lineMat=new THREE.MeshBasicMaterial({color:0xe5e7eb});
+    for(let k=0;k<4;k++){ const px=z.x+(rr()-0.5)*cols*6, pz=z.z+(rr()-0.5)*rows*5, py=heightAt(px,pz);
+      const ln=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.03,4),lineMat); ln.position.set(px,py+2.1,pz); scene.add(ln); }
+  }
+
+  function buildRdpZone(z,seed){
+    const rr=seededRandom(seed*23+5), rows=4, cols=10, n=rows*cols;
+    const walls=zoneInst(new THREE.BoxGeometry(5,2.6,4.2),zoneMat.rdpWall,n);
+    const roofs=zoneInst(new THREE.BoxGeometry(5.5,0.18,4.8),zoneMat.rdpRoof,n);
+    const yard=zoneInst(new THREE.BoxGeometry(7.6,1.2,0.18),zoneMat.wall,n);
+    let i=0;
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+      const lx=(c-(cols-1)/2)*8.4, lz=(r-(rows-1)/2)*9.2, wx=z.x+lx, wz=z.z+lz, y=heightAt(wx,wz);
+      putInst(walls,i,wx,y+1.3,wz,0); putInst(roofs,i,wx,y+2.7,wz,0);
+      addColliders(wx,wz,5,4.2);
+      putInst(yard,i,wx,y+0.6,wz+3.0,0);
+      i++;
+    }
+    // communal tap and a small play park
+    const px=z.x, pz=z.z-rows*4.6-4, py=heightAt(px,pz);
+    const tap=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,1.2,6),zoneMat.tank); tap.position.set(px,py+0.6,pz); scene.add(tap);
+    const basin=new THREE.Mesh(new THREE.BoxGeometry(2,0.5,1.2),zoneMat.concrete); basin.position.set(px,py+0.25,pz); scene.add(basin);
+    const park=new THREE.Mesh(new THREE.PlaneGeometry(14,8),zoneMat.grass); park.rotation.x=-Math.PI/2; park.position.set(z.x+cols*4.8,heightAt(z.x+cols*4.8,z.z)+0.05,z.z); scene.add(park);
+  }
+
+  function buildSuburbZone(z,seed){
+    const rr=seededRandom(seed*29+7), rows=3, cols=6, n=rows*cols;
+    const walls=zoneInst(new THREE.BoxGeometry(7,3.2,5.5),zoneMat.house,n);
+    const roofs=zoneInst(new THREE.BoxGeometry(7.8,0.22,6.2),zoneMat.tile,n);
+    const fences=zoneInst(new THREE.BoxGeometry(9,1.5,0.22),zoneMat.wall,n);
+    const pools=zoneInst(new THREE.BoxGeometry(3,0.12,1.6),zoneMat.pool,n);
+    const trunks=zoneInst(new THREE.CylinderGeometry(0.16,0.22,2.0,6),zoneMat.bark,cols*rows);
+    const crowns=zoneInst(new THREE.IcosahedronGeometry(1.4,1),zoneMat.tree,cols*rows);
+    let i=0;
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+      const lx=(c-(cols-1)/2)*12, lz=(r-(rows-1)/2)*13, wx=z.x+lx, wz=z.z+lz, y=heightAt(wx,wz);
+      putInst(walls,i,wx,y+1.6,wz,0); putInst(roofs,i,wx,y+3.3,wz,0);
+      addColliders(wx,wz,7,5.5);
+      putInst(fences,i,wx,y+0.75,wz+5.0,0);
+      const hasPool=rr()<0.55; putInst(pools,i,wx+1.2,y+0.1,wz-1.2,0,hasPool?1:0,1,hasPool?1:0);
+      putInst(trunks,i,wx-5,y+1.0,wz+6.5,0); putInst(crowns,i,wx-5,y+2.6,wz+6.5,0);
+      i++;
+    }
+  }
+
+  function buildIndustrialZone(z,seed){
+    const rr=seededRandom(seed*31+11);
+    const g=new THREE.Group(); g.position.set(z.x,z.gy,z.z); scene.add(g);
+    const add=(geo,mat,x,y,zz)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,zz); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
+    // four warehouses with gable roofs and roller doors
+    for(let i=0;i<4;i++){
+      const lx=-24+i*16, lz=-8;
+      add(new THREE.BoxGeometry(13,6,16),zoneMat.shed,lx,3,lz);
+      for(const sd of [-1,1]){ const r=add(new THREE.BoxGeometry(7.2,0.25,16.4),zoneMat.rust,lx+sd*3.1,7.0,lz); r.rotation.z=sd*0.5; }
+      for(let k=-1;k<=1;k++) add(new THREE.BoxGeometry(3.2,4.2,0.15),zoneMat.dark,lx+k*4,2.1,lz+8.05);
+      addColliders(z.x+lx,z.z+lz,13,16);
+    }
+    // silos, chimney, tank farm
+    for(let i=0;i<4;i++) add(new THREE.CylinderGeometry(2.2,2.2,9,12),zoneMat.tank,28,4.5,-4+i*4.6);
+    add(new THREE.CylinderGeometry(1.4,2.0,22,12),zoneMat.concrete,-32,11,10); add(new THREE.CylinderGeometry(1.5,1.5,1.0,12),zoneMat.dark,-32,22.4,10);
+    for(let i=0;i<3;i++) add(new THREE.CylinderGeometry(3,3,5,14),zoneMat.tank,-8+i*8,2.5,12);
+    // container stacks
+    const cCols=[0xb91c1c,0x1d4ed8,0x15803d,0xd97706,0x6b7280];
+    for(let i=0;i<10;i++){ const lx=-30+i*6.2, ly=(i%3)*2.6, lz=6+(i%2)*2.6;
+      add(new THREE.BoxGeometry(6,2.5,2.4),new THREE.MeshStandardMaterial({color:cCols[i%cCols.length],roughness:0.7}),lx,ly+1.25,lz); }
+    // loading canopy and a truck
+    add(new THREE.BoxGeometry(20,0.4,8),zoneMat.shed,8,6,-20);
+    for(const lx of [-1,17]) add(new THREE.CylinderGeometry(0.2,0.2,6,6),zoneMat.tank,lx,3,-20);
+    const truck=buildVehicleMesh(THREE,'ranger',{color:0xd9dde1,plain:true}); truck.position.set(6,0.1,-15); truck.rotation.y=Math.PI/2; g.add(truck);
+    const sign=signPlane('INDUSTRIAL PARK','WAREHOUSES • FREIGHT • LOGISTICS',10,2.6,'#111827'); sign.position.set(0,7.5,22); g.add(sign);
+    const keep=new Set(); g.traverse(o=>{ if(o.isMesh&&Array.isArray(o.material)) keep.add(o); });
+    mergeStaticMeshes(THREE,g,keep);
+  }
+
+  function buildForestZone(z,seed,kind){
+    const rr=seededRandom(seed*37+13), rows=kind==='indigenous'?10:12, cols=kind==='indigenous'?16:20, n=rows*cols;
+    const trunks=zoneInst(new THREE.CylinderGeometry(kind==='indigenous'?0.22:0.12,kind==='indigenous'?0.3:0.18,kind==='indigenous'?3.4:4.2,6),zoneMat.bark,n);
+    const crowns=zoneInst(kind==='indigenous'?new THREE.IcosahedronGeometry(1.7,1):new THREE.ConeGeometry(1.5,5.0,7),kind==='indigenous'?zoneMat.tree:zoneMat.pine,n);
+    let i=0;
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+      const lx=(c-(cols-1)/2)*(kind==='indigenous'?6.5:6.0)+(rr()-0.5)*2.2, lz=(r-(rows-1)/2)*6.5+(rr()-0.5)*2.2;
+      const wx=z.x+lx, wz=z.z+lz, y=heightAt(wx,wz), sc=0.8+rr()*0.5;
+      putInst(trunks,i,wx,y+(kind==='indigenous'?1.7:2.1)*sc,wz,0,sc,sc,sc);
+      putInst(crowns,i,wx,y+(kind==='indigenous'?4.2:6.0)*sc,wz,rr()*3,sc,sc*1.1,sc);
+      i++;
+    }
+  }
+
+  function buildMineZone(z,seed,kind){
+    const rr=seededRandom(seed*43+17);
+    const g=new THREE.Group(); g.position.set(z.x,z.gy,z.z); scene.add(g);
+    const add=(geo,mat,x,y,zz)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,zz); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
+    // headgear: four legs, cross braces and the sheave wheel
+    for(const [sx,sz] of [[-3,-3],[3,-3],[-3,3],[3,3]]){ const leg=add(new THREE.BoxGeometry(0.35,18,0.35),zoneMat.rust,sx,9,sz); leg.rotation.z=sx*0.05; leg.rotation.x=-sz*0.05; }
+    for(let k=2;k<16;k+=3){ add(new THREE.BoxGeometry(6.4,0.18,0.18),zoneMat.rust,0,k,-3); add(new THREE.BoxGeometry(6.4,0.18,0.18),zoneMat.rust,0,k,3); add(new THREE.BoxGeometry(0.18,0.18,6.4),zoneMat.rust,-3,k,0); add(new THREE.BoxGeometry(0.18,0.18,6.4),zoneMat.rust,3,k,0); }
+    add(new THREE.BoxGeometry(7,0.4,7),zoneMat.dark,0,18.2,0);
+    { const wheel=add(new THREE.CylinderGeometry(2.6,2.6,0.5,16),zoneMat.rust,0,19.6,0); wheel.rotation.x=Math.PI/2; }
+    addColliders(z.x,z.z,8,8);
+    // processing plant and conveyor
+    add(new THREE.BoxGeometry(14,8,10),zoneMat.shed,16,4,-6); addColliders(z.x+16,z.z-6,14,10);
+    add(new THREE.BoxGeometry(10,5,8),zoneMat.rust,16,2.5,8);
+    { const conv=add(new THREE.BoxGeometry(24,0.8,1.6),zoneMat.dark,-2,9,8); conv.rotation.z=0.28; }
+    for(let k=0;k<4;k++) add(new THREE.CylinderGeometry(1.8,1.8,8,12),zoneMat.tank,-20+k*4.2,4,-8);
+    // slimes/tailings dam: broad flat-topped mound
+    add(new THREE.CylinderGeometry(20,24,4,20),new THREE.MeshStandardMaterial({color:0xc9b98a,roughness:1}),-6,2,-26);
+    // ore stockpiles
+    for(let k=0;k<3;k++) add(new THREE.ConeGeometry(5,4,10),zoneMat.rust,24+k*7,2,12);
+    // haul trucks
+    for(let k=0;k<2;k++){ const tx=8+k*9, tz=16; add(new THREE.BoxGeometry(6,2.2,3.4),zoneMat.shed,tx,1.6,tz);
+      add(new THREE.BoxGeometry(3,1.6,3.0),zoneMat.dark,tx+2.6,2.2,tz);
+      for(const wx of [-2,2]) for(const sd of [-1,1]) add(new THREE.CylinderGeometry(0.9,0.9,0.7,10),zoneMat.dark,tx+wx,0.9,tz+sd*1.8); }
+    // office, fence and warning sign
+    add(new THREE.BoxGeometry(8,4,6),zoneMat.shed,-26,2,10); addColliders(z.x-26,z.z+10,8,6);
+    for(let k=-30;k<=30;k+=6) add(new THREE.CylinderGeometry(0.07,0.07,1.8,5),zoneMat.dark,k,0.9,24);
+    const sign=signPlane(kind.toUpperCase()+' MINE','AUTHORISED ACCESS ONLY • DANGER',10,2.6,'#b45309'); sign.position.set(0,3.6,24.2); g.add(sign);
+    const keep=new Set(); g.traverse(o=>{ if(o.isMesh&&Array.isArray(o.material)) keep.add(o); });
+    mergeStaticMeshes(THREE,g,keep);
+  }
+
+  for(let i=0;i<4;i++){ const p=PLACES[['khayelitsha','alexandra','umlazi','katlehong'][i]]; if(!p) continue;
+    const s=zoneSpot(p,[60,50,-45,45][i],[-40,30,35,-35][i],32,26,300+i*1.9); buildInformalZone(s,i);
+    worldBits.pois.push({kind:'Informal settlement',name:p.name+' informal settlement',x:s.x,z:s.z,w:64,h:4,d:52,note:'Dense backyard shacks, communal water tank, spaza and washing lines.'}); }
+  for(let i=0;i<3;i++){ const p=PLACES[['soweto','tembisa','khayelitsha'][i]]; if(!p) continue;
+    const s=zoneSpot(p,[70,-50,-55][i],[30,40,-30][i],42,28,400+i*2.3); buildRdpZone(s,i);
+    worldBits.pois.push({kind:'RDP housing',name:p.name+' RDP extension',x:s.x,z:s.z,w:84,h:4,d:56,note:'Rows of state-built houses, yard walls, communal tap and a play park.'}); }
+  for(let i=0;i<3;i++){ const p=PLACES[['sandton','alberton','capeTown'][i]]; if(!p) continue;
+    const s=zoneSpot(p,[60,-55,-70][i],[40,35,45][i],36,26,500+i*2.7); buildSuburbZone(s,i);
+    worldBits.pois.push({kind:'Suburb',name:p.name+' suburb',x:s.x,z:s.z,w:72,h:6,d:52,note:'Walled family homes with tiled roofs, driveways, pools and street trees.'}); }
+  for(let i=0;i<2;i++){ const p=PLACES[['germiston','boksburg'][i]]; if(!p) continue;
+    const s=zoneSpot(p,[60,-50][i],[-40,40][i],36,28,600+i*3.1); buildIndustrialZone(s,i);
+    worldBits.pois.push({kind:'Industrial park',name:p.name+' industrial park',x:s.x,z:s.z,w:80,h:9,d:60,note:'Warehouses, silos, tank farm, container stacks and freight loading.'}); }
+  for(let i=0;i<3;i++){ const p=PLACES[['mbombela','durban','gqeberha'][i]]; if(!p) continue;
+    const s=zoneSpot(p,[-90,-80,-80][i],[-50,-60,-50][i],42,34,700+i*3.3); const kind=i===2?'indigenous':'pine'; buildForestZone(s,i,kind);
+    worldBits.pois.push({kind:kind==='indigenous'?'Indigenous forest':'Timber plantation',name:(kind==='indigenous'?'Knysna forest ':p.name+' plantation'),x:s.x,z:s.z,w:84,h:8,d:68,note:kind==='indigenous'?'Dense indigenous canopy on the Garden Route.':'Rows of commercial pine for timber.'}); }
+  for(let i=0;i<4;i++){ const p=PLACES[['kimberley','rustenburg','germiston','upington'][i]]; if(!p) continue;
+    const s=zoneSpot(p,[-70,60,-70,60][i],[-40,-45,-40,-30][i],40,30,800+i*3.7); const kind=['diamond','platinum','gold','iron'][i]; buildMineZone(s,i,kind);
+    worldBits.pois.push({kind:'Mine',name:kind.charAt(0).toUpperCase()+kind.slice(1)+' mine',x:s.x,z:s.z,w:80,h:20,d:60,note:'Headgear, processing plant, conveyor, slimes dam, stockpiles and haul trucks.'}); }
+
   // Parks: lawns, paths, trees, benches, playground, lamps (ponds at two)
   const parkDefs=[{name:'Riverside Park',near:'sandton'},{name:'Gold Reef Park',near:'joburg'},{name:'Jacques Park',near:'pretoria'},{name:'Willow Park',near:'alberton'},{name:'Kruger Park (mini)',near:'randburg',pond:true},{name:'Emfuleni Park',near:'kempton',pond:true}];
   { const trunkGeoP=new THREE.CylinderGeometry(0.18,0.3,2.8,6), canGeoP=new THREE.SphereGeometry(1.9,8,6), canGeoP2=new THREE.SphereGeometry(1.35,8,6);
