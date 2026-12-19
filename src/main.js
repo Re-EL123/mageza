@@ -38,9 +38,9 @@ const driveInput={steer:0,throttle:0,brake:0};
 const ramp=(cur,tgt,upRate,downRate,dt)=>{ const r=tgt>cur?upRate:downRate; return cur+clamp(tgt-cur,-r*dt,r*dt); };
 // Handling presets: one table drives grip, assists, damage and steering smoothing. No pile of sliders.
 const HANDLING_PRESETS={
-  casual:   {grip:1.20, assist:0.9, damage:0.5, label:'Casual — forgiving grip, strong stability, gentle damage'},
-  standard: {grip:1.00, assist:0.25, damage:1.0, label:'Standard — balanced weight transfer and light assists'},
-  realistic:{grip:0.97, assist:0, damage:1.3, label:'Realistic — full tyre model, no assists, real consequences'}
+  casual:   {grip:1.20, assist:0.9, damage:0.5, physics:false, label:'Casual — forgiving, stable, easy control'},
+  standard: {grip:1.00, assist:0.25, damage:1.0, physics:false, label:'Standard — balanced, controlled handling'},
+  realistic:{grip:0.97, assist:0, damage:1.3, physics:true, label:'Realistic — per-wheel tyre model, no assists'}
 };
 const preset=()=>HANDLING_PRESETS[S.settings.handling]||HANDLING_PRESETS.standard;
 let traffic=[], policeCars=[], peds=[], rankPeds=[], bikes=[], marshals=[], parkedMeshes=[], hailers=[], trains=[];
@@ -180,7 +180,7 @@ function rebuildPlayerVehicle(){ if(!playerVehicle||!built) return; const p=play
   farePasses=[];
   _glassKey=''; scene.remove(playerVehicle); playerVehicle=buildVehicleMesh(THREE,S.vehicle,playerVehicleOpts()); playerVehicle.position.copy(p); playerVehicle.rotation.y=h; scene.add(playerVehicle); vehicleState.speed=sp; setupHeadlights(); registerVehicleInspector(playerVehicle,{player:true}); if(delivery) attachParcel();
   const layout=seatLayout(); for(const q of onboardPax){ const s=layout[q.seatIdx]; if(s){ q.seat=s; q.seatMesh=makeSeatedPassenger(q,s); } }
-  ensureCabin(); dropPhysics(); ensurePhysics(); }
+  ensureCabin(); dropPhysics(); if(preset().physics) ensurePhysics(); }
 function syncCustomiseUI(){
   $('setRim').value=S.rimStyle||'modern'; $('setTrim').value=(S.trimColor??0x14181d).toString(16).padStart(6,'0'); $('setAssoc').value=S.association||'MAGEZA UNITED';
   const sw=$('swatches'); if(sw){ sw.innerHTML=PAINTS.map(([nm,hex])=>`<button class="swatch ${S.colorFor===S.vehicle&&S.vehicleColor===hex?'on':''}" data-paint="${hex}" title="${nm}" style="background:#${hex.toString(16).padStart(6,'0')}"></button>`).join('');
@@ -910,7 +910,7 @@ async function buildGame(){
   playerVehicle.position.set(start.x,sy,start.z); playerVehicle.rotation.y=start.heading||0; scene.add(playerVehicle);
   vehicleState.heading=start.heading||0; setupHeadlights();
   registerVehicleInspector(playerVehicle,{player:true});
-  ensureCabin(); ensurePhysics();
+  ensureCabin(); if(preset().physics) ensurePhysics();
   initMultiplayer();
   // Diegetic GPS beacon (vertical light pillar + pulsing ground ring at destination)
   { const beam=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,80,14,1,true),new THREE.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.16,side:THREE.DoubleSide,depthWrite:false}));
@@ -1350,14 +1350,14 @@ function updatePlayer(dt){
     if(Math.abs(padInput.steer||0)>0.06) rawSteer=-padInput.steer; // gamepad already analog
     if(S.settings.controls==='tilt') rawSteer=clamp(rawSteer+tiltSteer*1.6,-1,1);
     if(Math.abs(rawSteer)<0.06) rawSteer=0; // dead zone for noisy sticks/tilt
-    rawSteer=clamp(rawSteer,-1,1)*clamp(1-Math.abs(vehicleState.speed)/150,0.38,1); // speed-sensitive steering
+    if(preset().physics) rawSteer=clamp(rawSteer,-1,1)*clamp(1-Math.abs(vehicleState.speed)/150,0.38,1); // speed-sensitive lock only in realistic
     driveInput.steer=ramp(driveInput.steer,rawSteer,5.0,12.0,dt);      // ~0.2s in, ~0.08s out
     driveInput.throttle=ramp(driveInput.throttle,(fwdIn&&engineOn)?1:0,3.0,6.0,dt);
     driveInput.brake=ramp(driveInput.brake,backIn?1:0,5.0,9.0,dt);
     const topUnits=spec.topKmh/3;
     const manual=S.settings.controls==='manual';
     const clutchIn=manual&&(keyDown('ShiftLeft','ShiftRight')||padInput.clutch);
-    if(physicsRig&&physicsRig.ready){
+    if(preset().physics&&physicsRig&&physicsRig.ready){
       // per-wheel raycast vehicle: Rapier owns terrain, buildings, bridges and near traffic
       physicsRig.step(dt,{ throttle:driveInput.throttle, brake:driveInput.brake, steer:driveInput.steer, handbrake:hand?1:0,
         manual, gear:vehicleState.gear||0, clutch:clutchIn, abs:S.settings.abs!==false, tc:S.settings.tc!==false, engineOn, traffic });
@@ -2093,7 +2093,7 @@ function updateDoor(dt){
 // ---------- Realistic vehicle physics (Rapier, lazy) ----------
 async function ensurePhysics(){
   if(physicsRig||physicsInitTried||!playerVehicle) return physicsRig;
-  // all presets use the per-wheel physics model; the preset only changes assists/grip
+  if(!preset().physics) return null; // arcade presets do not create a physics rig
   physicsInitTried=true;
   try{
     const RAPIER=await import('@dimforge/rapier3d-compat'); await RAPIER.init();
@@ -2447,7 +2447,7 @@ function wireUI(){
     if(S.wallet<8000){ pulseMoney(true); toast(`Sound system costs R8,000 — you have ${fmtR(S.wallet)}.`); return; }
     S.wallet-=8000; S.soundSystem=true; audio.soundBoost=true; if(audio.master) audio.master.gain.value=0.85; audio.cash(); syncCustomiseUI(); saveGame(true); toast('Sound system installed — radio thumps through the rank.'); };
   $('btnSaveSettings').onclick=()=>{
-    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; S.settings.rumble=$('setRumble').checked; S.settings.rumbleStrength=$('setRumbleStrength').value/6; ensurePhysics();
+    S.settings.graphics=$('setGraphics').value; S.settings.traffic=parseInt($('setTraffic').value); S.settings.weather='auto'; S.settings.muted=$('setMute').checked; S.settings.camera=parseInt($('setCamera').value); camMode=S.settings.camera; S.settings.fov=parseInt($('setFov').value)||72; S.settings.controls=$('setControls').value; S.settings.handling=$('setHandling').value; S.settings.abs=$('setAbs').checked; S.settings.tc=$('setTc').checked; S.settings.rumble=$('setRumble').checked; S.settings.rumbleStrength=$('setRumbleStrength').value/6; if(!preset().physics) dropPhysics(); else ensurePhysics();
     audio.muted=S.settings.muted; if(audio.muted) audio.stopRadio();
     weather.mode=S.settings.weather; if(weather.mode!=='auto') weather.current=weather.mode;
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }
