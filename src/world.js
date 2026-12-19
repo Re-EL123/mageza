@@ -2469,6 +2469,53 @@ export function buildWorld(THREE, scene){
     const s=zoneSpot(p,[-70,60,-70,60][i],[-40,-45,-40,-30][i],38,44,800+i*3.7); const kind=['diamond','platinum','gold','iron'][i]; buildMineZone(s,i,kind);
     worldBits.pois.push({kind:'Mine',name:kind.charAt(0).toUpperCase()+kind.slice(1)+' mine',x:s.x,z:s.z,w:76,h:20,d:88,note:'Headgear, processing plant, conveyor, slimes dam, stockpiles and haul trucks.'}); }
 
+  // --- Bus terminals and stops, taxi stops ---
+  const stopMat={
+    body:new THREE.MeshStandardMaterial({color:0xf3f4f6,roughness:0.5}),
+    glass:new THREE.MeshPhysicalMaterial({color:0x2d4a5a,roughness:0.12,metalness:0.3,transparent:true,opacity:0.6}),
+    tyre:new THREE.MeshStandardMaterial({color:0x14171a,roughness:0.9}),
+    steel:new THREE.MeshStandardMaterial({color:0x6b7280,metalness:0.6,roughness:0.5}),
+    roof:new THREE.MeshStandardMaterial({color:0x9ca3af,roughness:0.8}),
+    concrete:new THREE.MeshStandardMaterial({color:0x9a978f,roughness:0.95}),
+    dark:new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.7}),
+  };
+  function buildBus(colour){
+    const g=new THREE.Group();
+    const add=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); g.add(m); return m; };
+    add(new THREE.BoxGeometry(11,2.6,2.5),stopMat.body,0,1.9,0);
+    add(new THREE.BoxGeometry(10.6,0.9,2.54),stopMat.glass,0,2.45,0);
+    add(new THREE.BoxGeometry(11.02,0.5,2.52),new THREE.MeshStandardMaterial({color:colour,roughness:0.55}),0,1.45,0);
+    add(new THREE.BoxGeometry(2.6,0.4,0.1),stopMat.dark,3.6,3.05,1.28);
+    add(new THREE.BoxGeometry(1.1,1.9,0.06),stopMat.glass,-3.2,1.9,1.28);
+    add(new THREE.BoxGeometry(0.5,0.25,0.2),stopMat.dark,-5.5,1.1,0.9);
+    for(const wx of [-3.8,3.8]) for(const sd of [-1,1]){ const wh=add(new THREE.CylinderGeometry(0.62,0.62,0.35,14),stopMat.tyre,wx,0.62,sd*1.15); wh.rotation.x=Math.PI/2; }
+    mergeStaticMeshes(THREE,g); return g;
+  }
+  function busShelter(g,lx,lz,colour,title,sub){
+    const add=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); g.add(m); return m; };
+    add(new THREE.BoxGeometry(7,0.18,2.4),stopMat.roof,lx,2.6,lz);
+    for(const dx of [-3,3]) add(new THREE.CylinderGeometry(0.09,0.09,2.6,6),stopMat.steel,lx+dx,1.3,lz);
+    add(new THREE.BoxGeometry(7,1.6,0.08),stopMat.glass,lx,1.5,lz-1.1);
+    add(new THREE.BoxGeometry(5,0.12,0.5),stopMat.steel,lx,0.55,lz-0.6);
+    add(new THREE.CylinderGeometry(0.07,0.07,3.2,6),stopMat.steel,lx+3.6,1.6,lz);
+    const sign=signPlane(title,sub,4.5,1.3,'#'+colour.toString(16).padStart(6,'0')); sign.position.set(lx+3.6,3.4,lz); g.add(sign);
+  }
+  const busDefs=[['joburg','Rea Vaya',0xf59e0b],['capeTown','MyCiTi',0xdc2626],['durban','People Mover',0x2563eb],['pretoria','A Re Yeng',0x16a34a],['gqeberha','Algoa Bus',0xf97316],['polokwane','Leeto la Polokwane',0x7c3aed]];
+  for(let i=0;i<busDefs.length;i++){ const [pid,sys,col]=busDefs[i]; const p=PLACES[pid]; if(!p) continue;
+    const s=zoneSpot(p,72,-50,28,19,900+i*1.3);
+    const g=new THREE.Group(); g.position.set(s.x,s.gy,s.z); scene.add(g);
+    const pad=new THREE.Mesh(new THREE.PlaneGeometry(44,28),stopMat.concrete); pad.rotation.x=-Math.PI/2; pad.position.y=0.05; pad.receiveShadow=true; g.add(pad);
+    busShelter(g,-13,3,col,sys,'BUS TERMINAL • BRT');
+    for(let b=0;b<2;b++){ const bus=buildBus(col); bus.position.set(-5+b*8,0.1,6-b*6); bus.rotation.y=b?0.12:-0.08; g.add(bus); addColliders(s.x-5+b*8,s.z+6-b*6,11,2.5); }
+    const sign=signPlane(sys.toUpperCase(),'BUS • BRT • TICKETS',12,3,'#'+col.toString(16).padStart(6,'0')); sign.position.set(0,4.2,13); g.add(sign); addSignPosts(s.x,s.z+13,0,12,4.2);
+    worldBits.pois.push({kind:'Bus terminal',name:sys+' bus terminal',x:s.x,z:s.z,w:56,h:6,d:38,note:'Bus/BRT shelters, parked buses and a ticket sign. Buses run on the main corridors.'}); }
+  const taxiStopDefs=[['soweto',0xd97706],['sandton',0x2563eb],['khayelitsha',0xdc2626],['umlazi',0x0891b2],['tembisa',0x16a34a],['katlehong',0xf59e0b],['mthatha',0x7c3aed],['bloemfontein',0xbe123c]];
+  for(let i=0;i<taxiStopDefs.length;i++){ const [pid,col]=taxiStopDefs[i]; const p=PLACES[pid]; if(!p) continue;
+    const s=zoneSpot(p,-58,44,15,11,1000+i*1.7);
+    const g=new THREE.Group(); g.position.set(s.x,s.gy,s.z); scene.add(g);
+    busShelter(g,0,0,col,'TAXI STOP','HAND SIGN • PICK UP');
+    worldBits.pois.push({kind:'Taxi stop',name:p.name+' taxi stop',x:s.x,z:s.z,w:18,h:5,d:13,note:'Roadside commuters hail taxis with hand signs showing the direction they are going.'}); }
+
   // Parks: lawns, paths, trees, benches, playground, lamps (ponds at two)
   const parkDefs=[{name:'Riverside Park',near:'sandton'},{name:'Gold Reef Park',near:'joburg'},{name:'Jacques Park',near:'pretoria'},{name:'Willow Park',near:'alberton'},{name:'Kruger Park (mini)',near:'randburg',pond:true},{name:'Emfuleni Park',near:'kempton',pond:true}];
   { const trunkGeoP=new THREE.CylinderGeometry(0.18,0.3,2.8,6), canGeoP=new THREE.SphereGeometry(1.9,8,6), canGeoP2=new THREE.SphereGeometry(1.35,8,6);

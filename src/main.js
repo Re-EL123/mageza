@@ -2452,6 +2452,21 @@ function mapExtent(){ if(_mapExtent) return _mapExtent;
   return _mapExtent={x0:x0-pad,x1:x1+pad,z0:z0-pad,z1:z1+pad}; }
 function worldToMap(x,z,w,h){ const e=mapExtent(); const s=Math.max((e.x1-e.x0)/w,(e.z1-e.z0)/h); const cx=(e.x0+e.x1)/2, cz=(e.z0+e.z1)/2;
   return [w/2+(x-cx)/s, h/2+(z-cz)/s]; }
+// Full navigation: the actual road route from the player to the current destination
+// (shift drop-off first, else GPS), as graph nodes. Cached until the destination or the
+// player's nearest node changes, and shared by the big map and the minimap.
+let navCache={key:'',pts:null};
+function navPointsFor(destId){
+  if(!destId||!PLACES[destId]||!playerVehicle||!world) return null;
+  const from=nearestNodeFor(world,playerVehicle.position.x,playerVehicle.position.z);
+  const key=destId+'|'+from;
+  if(navCache.key===key) return navCache.pts;
+  const to=nearestNodeFor(world,PLACES[destId].x,PLACES[destId].z);
+  const ids=from===to?[from]:(shortestPath(world.graph,world.edges,from,to)||[from]);
+  const pts=ids.map(id=>world.graph[id]).filter(Boolean).map(n=>({x:n.x,z:n.z}));
+  pts.push({x:PLACES[destId].x,z:PLACES[destId].z});
+  navCache={key,pts}; return pts;
+}
 function drawMinimap(canvas,big=false){
   if(!world||!canvas) return; const ctx=canvas.getContext('2d'); const W=canvas.width,H=canvas.height;
   ctx.fillStyle=big?'#13241a':'#0d2018'; ctx.fillRect(0,0,W,H);
@@ -2492,6 +2507,20 @@ function drawMinimap(canvas,big=false){
   if(shift){ const left=routeKmBetween(nearestPlace(px,pz).id,destId), hrs=etaHours(left,VEHICLES[S.vehicle].kind,0);
     ctx.fillStyle='#fde68a'; ctx.font='bold 12px Arial'; ctx.fillText('ETA '+Math.floor(hrs)+'h '+Math.round((hrs%1)*60)+'m (real distance)',10,H-16); }
   if(destId&&PLACES[destId]){ const [x,y]=worldToMap(PLACES[destId].x,PLACES[destId].z,W,H); ctx.strokeStyle='#22c55e'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x,y,10+Math.sin(elapsed*4)*3,0,7); ctx.stroke(); }
+  // navigation line along the real road route + an arrow to the next waypoint
+  { const np=navPointsFor(destId);
+    if(np&&np.length>1){ const [pmx,pmy]=worldToMap(px,pz,W,H);
+      ctx.strokeStyle='#22d3ee'; ctx.lineWidth=big?7:4; ctx.lineJoin='round'; ctx.lineCap='round'; ctx.globalAlpha=0.92;
+      ctx.beginPath(); np.forEach((q,i)=>{ const [mx,my]=worldToMap(q.x,q.z,W,H); i?ctx.lineTo(mx,my):ctx.moveTo(mx,my); }); ctx.stroke(); ctx.globalAlpha=1;
+      const nxt=np.find(q=>Math.hypot(q.x-px,q.z-pz)>30)||np[np.length-1];
+      const [nx2,ny2]=worldToMap(nxt.x,nxt.z,W,H), ang=Math.atan2(ny2-pmy,nx2-pmx);
+      ctx.save(); ctx.translate(nx2,ny2); ctx.rotate(ang); ctx.fillStyle='#22d3ee';
+      ctx.beginPath(); ctx.moveTo(big?12:8,0); ctx.lineTo(big?-7:-5,big?7:5); ctx.lineTo(big?-7:-5,big?-7:-5); ctx.closePath(); ctx.fill(); ctx.restore(); } }
+  // bus terminals and taxi stops
+  for(const poi of worldData.pois||[]){ const [mx,my]=worldToMap(poi.x,poi.z,W,H);
+    if(poi.kind==='Bus terminal'){ ctx.fillStyle='#f59e0b'; ctx.beginPath(); ctx.arc(mx,my,big?8:5,0,7); ctx.fill();
+      ctx.fillStyle='#111827'; ctx.font='900 '+(big?11:8)+'px Arial'; ctx.textAlign='center'; ctx.fillText('B',mx,my+(big?4:3)); }
+    else if(poi.kind==='Taxi stop'){ ctx.fillStyle='#facc15'; ctx.fillRect(mx-(big?4:2.5),my-(big?4:2.5),big?8:5,big?8:5); } }
   // police flashing
   for(const p of policeCars){ const [x,y]=worldToMap(p.pos.x,p.pos.z,W,H); ctx.fillStyle=Math.floor(elapsed*3)%2?'#ef4444':'#3b82f6'; ctx.beginPath(); ctx.arc(x,y,big?6:4,0,7); ctx.fill(); }
   // player arrow
@@ -2670,7 +2699,7 @@ function loop(now){
   if(shift){ const wps=waypointsFor(shift.route.id);
     if(wps.length&&!shift._wpIdx) shift._wpIdx=0;
     if(wps.length&&shift._wpIdx<wps.length){ const wp=wps[shift._wpIdx];
-      const near=Math.hypot(px-(PLACES[shift.origin.id]?.x||0),pz-(PLACES[shift.origin.id]?.z||0));
+      const near=Math.hypot(playerVehicle.position.x-(PLACES[shift.origin.id]?.x||0),playerVehicle.position.z-(PLACES[shift.origin.id]?.z||0));
       if(near>shift._wpIdx*140+120){ shift._wpIdx++; if(shift._wpIdx<=wps.length)
         speech(`Approaching ${wp} — ${['fuel stop','toll plaza','fresh passengers','rank stop'][Math.floor(Math.random()*4)]}.`); } } }
   if(shift&&onboardCount()>0&&elapsed>chatterAt){ chatterAt=elapsed+16+Math.random()*14; speech(CHATTER[Math.floor(Math.random()*CHATTER.length)]+' — passenger'); }
