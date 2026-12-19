@@ -299,13 +299,24 @@ export function buildWorld(THREE, scene){
   const roadClash=(x,z,yBottom,clear=9)=>{ const inf=nearestRoadInfo(world,x,z); return inf.dist<roadHalfOf(inf)+clear && yBottom<heightAt(x,z)+4.5; };
 
   // --- Ground: displaced Highveld terrain, vertex-coloured by height (dry highs, green dips, rocky ridge) ---
-  const groundTex=canvasTexture(512,512,(g,w,h)=>{ g.fillStyle='#7d8f4e'; g.fillRect(0,0,w,h);
-    for(let i=0;i<260;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a','#5f7440'][i%5]; g.globalAlpha=0.16; g.beginPath(); g.ellipse(rnd()*w,rnd()*h,6+rnd()*26,4+rnd()*14,rnd()*3,0,7); g.fill(); }
+  // Four small tiling detail textures, blended by region in a custom shader (Slow Roads-style
+  // stochastic texturing: small source textures, multiple scales, no large downloads).
+  const detailTex=(base,specks,streaks)=>canvasTexture(256,256,(g,w,h)=>{
+    g.fillStyle=base; g.fillRect(0,0,w,h);
+    for(let i=0;i<260;i++){ g.fillStyle=specks[i%specks.length]; g.globalAlpha=0.12+rnd()*0.18;
+      g.beginPath(); g.ellipse(rnd()*w,rnd()*h,3+rnd()*18,2+rnd()*10,rnd()*3,0,7); g.fill(); }
     g.globalAlpha=1;
-    for(let i=0;i<9000;i++){ g.fillStyle=['#8aa05a','#6f8145','#97a86b','#a89a6a'][i%4]; g.fillRect(rnd()*w,rnd()*h,2+rnd()*4,2+rnd()*3);} });
-  groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping; groundTex.repeat.set(85,85); groundTex.anisotropy=8;
+    for(let i=0;i<3000;i++){ g.fillStyle=specks[i%specks.length]; g.globalAlpha=0.3; g.fillRect(rnd()*w,rnd()*h,1+rnd()*3,1+rnd()*3); }
+    g.globalAlpha=0.16; g.strokeStyle=streaks; g.lineWidth=1.4;
+    for(let i=0;i<14;i++){ g.beginPath(); let x=rnd()*w,y=rnd()*h; g.moveTo(x,y); for(let k=0;k<5;k++){ x+=(rnd()-0.5)*40; y+=(rnd()-0.5)*40; g.lineTo(x,y); } g.stroke(); }
+    g.globalAlpha=1; });
+  const groundTex=detailTex('#7d8f4e',['#8aa05a','#6f8145','#97a86b','#a89a6a'],'#3f5029');
+  const dirtTex=detailTex('#8a7350',['#9c8260','#6f5c3f','#b09670','#7a6647'],'#4a3a26');
+  const rockTex=detailTex('#8d8b86',['#9b9993','#6e6d69','#adaaa3','#7c7a76'],'#454440');
+  const sandTex=detailTex('#d7c698',['#e2d3a8','#bcae82','#eee0b5','#c8ba8e'],'#8a7c55');
+  for(const tx of [groundTex,dirtTex,rockTex,sandTex]){ tx.wrapS=tx.wrapT=THREE.RepeatWrapping; tx.anisotropy=8; }
   const groundGeo=new THREE.PlaneGeometry(5600,5600,200,200); groundGeo.rotateX(-Math.PI/2); // 28u grid: interpolation near roads stays below the ribbon
-  { const pa=groundGeo.attributes.position; const cols=[]; const cDip=new THREE.Color(0x9fc184),cMid=new THREE.Color(0xffffff),cDry=new THREE.Color(0xe6d29a),cRock=new THREE.Color(0x9b938a),tmp=new THREE.Color();
+  { const pa=groundGeo.attributes.position; const cols=[]; const regions=[]; const cDip=new THREE.Color(0x9fc184),cMid=new THREE.Color(0xffffff),cDry=new THREE.Color(0xe6d29a),cRock=new THREE.Color(0x9b938a),tmp=new THREE.Color();
     const cSand=new THREE.Color(0xe6d3a3),cWetSand=new THREE.Color(0xb9a67e),cOchre=new THREE.Color(0xc9a86a),cBush=new THREE.Color(0x7e8f5f),cWet=new THREE.Color(0x74a856);
     for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)+300; let h=heightAt(wx,wz); // mesh offset is z+300: sample at WORLD coords so ground matches roads/objects
       // Keep the ground under the road surface near carriageways: with ~47u quads a slope between
@@ -320,9 +331,35 @@ export function buildWorld(THREE, scene){
       else if(tt==='bushveld') tmp.copy(cBush).lerp(cDry,Math.min(1,Math.max(0,h)/10)*0.6);
       else if(h<0.5) tmp.copy(cDip); else if(h<4) tmp.copy(cMid).lerp(cDry,(h-0.5)/3.5); else tmp.copy(cDry).lerp(cRock,Math.min(1,(h-4)/7));
       if(tt==='rocky'&&h>3) tmp.lerp(cRock,Math.min(1,(h-3)/6));
-      cols.push(tmp.r,tmp.g,tmp.b); }
-    groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3)); groundGeo.computeVertexNormals(); }
-  const ground=new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({map:groundTex,vertexColors:true,roughness:1}));
+      cols.push(tmp.r,tmp.g,tmp.b);
+      // blend weights: grass, dirt, rock, sand (smooth, based on region and slope/height)
+      let g=0.7,d=0.2,r=0,s=0;
+      if(tt==='coast'){ g=0.1; d=0.2; s=0.9; }
+      else if(tt==='mine-dump'){ g=0.05; d=0.85; r=0.25; }
+      else if(tt==='wetland'){ g=0.9; d=0.15; }
+      else if(tt==='bushveld'){ g=0.55; d=0.45; }
+      else if(tt==='rocky'||h>5){ g=0.2; d=0.3; r=Math.min(1,(h-3)/6); }
+      const tot=g+d+r+s||1; regions.push(g/tot,d/tot,r/tot,s/tot); }
+    groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
+    groundGeo.setAttribute('region',new THREE.Float32BufferAttribute(regions,4));
+    groundGeo.computeVertexNormals(); }
+  const groundMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
+  groundMat.onBeforeCompile=sh=>{
+    sh.uniforms.tGrass={value:groundTex}; sh.uniforms.tDirt={value:dirtTex}; sh.uniforms.tRock={value:rockTex}; sh.uniforms.tSand={value:sandTex};
+    sh.vertexShader='attribute vec4 region; varying vec4 vRegion; varying vec2 vWorldXZ;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n vRegion=region; vWorldXZ=position.xz+vec2(0.0,300.0);');
+    sh.fragmentShader='uniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tRock; uniform sampler2D tSand; varying vec4 vRegion; varying vec2 vWorldXZ;\n'+
+      sh.fragmentShader.replace('#include <map_fragment>',`
+        vec2 uvA=vWorldXZ*0.022, uvB=vWorldXZ*0.085;
+        vec3 grass=texture2D(tGrass,uvA).rgb*0.65+texture2D(tGrass,uvB).rgb*0.35;
+        vec3 dirt =texture2D(tDirt, uvA).rgb*0.65+texture2D(tDirt, uvB).rgb*0.35;
+        vec3 rock =texture2D(tRock, uvA).rgb*0.65+texture2D(tRock, uvB).rgb*0.35;
+        vec3 sand =texture2D(tSand, uvA).rgb*0.65+texture2D(tSand, uvB).rgb*0.35;
+        vec3 blend=grass*vRegion.x+dirt*vRegion.y+rock*vRegion.z+sand*vRegion.w;
+        diffuseColor.rgb*=blend*1.35;
+      `);
+  };
+  const ground=new THREE.Mesh(groundGeo, groundMat);
   ground.position.set(0,0,300); ground.receiveShadow=true; ground.frustumCulled=false; scene.add(ground);
   // Indian Ocean off the KZN coast (east of Durban/Richards Bay)
   { const sea=new THREE.Mesh(new THREE.PlaneGeometry(1500,2100),new THREE.MeshStandardMaterial({color:0x1d6fb8,roughness:0.14,metalness:0.05}));
