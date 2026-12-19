@@ -1878,31 +1878,167 @@ export function buildWorld(THREE, scene){
     }
   }
   function darkMat(){ return new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4}); }
-  // Malls with parking lots
-  const mallDefs=[{name:'Northgate Mall',near:'randburg',dx:55,dz:-35,ry:0.5,bg:'#7c2d12'},{name:'Eastgate Centre',near:'kempton',dx:65,dz:25,ry:-0.35,bg:'#14532d'},{name:'Southgate Mall',near:'alberton',dx:-60,dz:35,ry:0.9,bg:'#1e3a8a'}];
-  for(const md of mallDefs){
-    const p=PLACES[md.near]; const s=spotNear(p.x+md.dx,p.z+md.dz,98,Math.floor(rnd()*4),60);
-    const gy=heightAt(s.x,s.z);
-    const grp=new THREE.Group(); grp.position.set(s.x,gy,s.z); grp.rotation.y=md.ry; scene.add(grp);
-    const addLocal=(mesh)=>{ mesh.castShadow=true; mesh.receiveShadow=true; grp.add(mesh); return mesh; };
-    const main=new THREE.Mesh(new THREE.BoxGeometry(56,13,38),new THREE.MeshStandardMaterial({color:0xd9d2c2,roughness:0.8})); main.position.y=6.5; addLocal(main);
-    const roof=new THREE.Mesh(new THREE.BoxGeometry(58,0.9,40),new THREE.MeshStandardMaterial({color:0x8a8578,roughness:0.9})); roof.position.y=13.4; addLocal(roof);
-    for(const sd of [-1,1]){ const wing=new THREE.Mesh(new THREE.BoxGeometry(22,9,32),new THREE.MeshStandardMaterial({color:sd<0?0xcdbfa8:0xc4d2dc,roughness:0.8})); wing.position.set(sd*38,4.5,-2); addLocal(wing); }
-    const glassBand=new THREE.Mesh(new THREE.BoxGeometry(46,4.2,0.4),new THREE.MeshPhysicalMaterial({color:0x1d3448,roughness:0.08,metalness:0.2})); glassBand.position.set(0,3.1,19.2); addLocal(glassBand);
-    const canopy=new THREE.Mesh(new THREE.BoxGeometry(22,0.5,6),new THREE.MeshStandardMaterial({color:0x374151,roughness:0.6,metalness:0.4})); canopy.position.set(0,5.6,22); addLocal(canopy);
-    for(const px2 of [-9,-3,3,9]){ const pil=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,5.6,8),darkMat()); pil.position.set(px2,2.8,24.4); addLocal(pil); }
-    const sign=signPlane(md.name,'SHOPPING • FOOD COURT • PARKING',38,6.5,md.bg); sign.position.set(0,11,19.6); grp.add(sign);
-    const lot=new THREE.Mesh(new THREE.PlaneGeometry(118,62),new THREE.MeshStandardMaterial({color:0x2e3236,roughness:0.95})); lot.rotation.x=-Math.PI/2; lot.position.set(0,0.06,52); lot.receiveShadow=true; grp.add(lot);
-    const lineMat=new THREE.MeshBasicMaterial({color:0xd8dde2});
-    for(let bx=-52;bx<=52;bx+=8.5){ for(const rz of [36,68]){ const ln=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.03,5.4),lineMat); ln.position.set(bx,0.1,rz); grp.add(ln); } }
+  // --- Shopping malls: large contemporary SA mall exteriors ---
+  // Glazed frontage with mullions, entrance portal and canopy, anchor tenant signs, a parking
+  // garage wing, landscaped plaza, parking rows with cars, shoppers, pylon and trolley bay.
+  const mallMat={
+    concrete:new THREE.MeshStandardMaterial({color:0x8a8678,roughness:0.8}),
+    dark:new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.7,metalness:0.2}),
+    white:new THREE.MeshStandardMaterial({color:0xd1cdc2,roughness:0.8}),
+    glass:new THREE.MeshPhysicalMaterial({color:0x1d3448,roughness:0.08,metalness:0.4,transparent:true,opacity:0.45}),
+    glassLight:new THREE.MeshPhysicalMaterial({color:0x2d4a5a,roughness:0.15,metalness:0.3}),
+    metal:new THREE.MeshStandardMaterial({color:0x8a9499,roughness:0.35,metalness:0.7}),
+    black:new THREE.MeshStandardMaterial({color:0x14171a,roughness:0.9}),
+    asphalt:new THREE.MeshStandardMaterial({color:0x2e3236,roughness:0.95}),
+    line:new THREE.MeshBasicMaterial({color:0xd8dde2}),
+    grass:new THREE.MeshStandardMaterial({color:0x6b9a4a,roughness:1}),
+    green:new THREE.MeshStandardMaterial({color:0x3f6b2c,roughness:1}),
+    bark:new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1}),
+    yellow:new THREE.MeshStandardMaterial({color:0xf59e0b,roughness:0.6}),
+    red:new THREE.MeshStandardMaterial({color:0xb91c1c,roughness:0.7}),
+    blue:new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.7}),
+    skin:new THREE.MeshStandardMaterial({color:0x7a4a21,roughness:0.7}),
+    clothes:[new THREE.MeshStandardMaterial({color:0x1e293b,roughness:0.9}),new THREE.MeshStandardMaterial({color:0x7f1d1d,roughness:0.9}),
+      new THREE.MeshStandardMaterial({color:0x92703a,roughness:0.9}),new THREE.MeshStandardMaterial({color:0x1f2937,roughness:0.9})],
+    light:new THREE.MeshStandardMaterial({color:0xfff4d6,emissive:0xfff4d6,emissiveIntensity:1.2,roughness:0.4}),
+    interior:new THREE.MeshStandardMaterial({color:0xffe9b8,emissive:0xffd98a,emissiveIntensity:1.4,roughness:0.8}),
+  };
+  const mallTextMats=new Map();
+  const mallTextPanel=(body,sub,w,h,bg,fg)=>{
+    const key=body+'|'+sub+'|'+bg+'|'+fg;
+    let m=mallTextMats.get(key);
+    if(!m){ const tex=canvasTexture(512,128,(c,cw,ch)=>{ c.fillStyle=bg; c.fillRect(0,0,cw,ch);
+      c.fillStyle=fg; c.textAlign='center'; c.font='900 64px Arial'; c.fillText(body,cw/2,sub?74:88);
+      if(sub){ c.font='700 26px Arial'; c.fillStyle='#facc15'; c.fillText(sub,cw/2,110); } });
+      m=new THREE.MeshBasicMaterial({map:tex}); mallTextMats.set(key,m); }
+    return new THREE.Mesh(new THREE.PlaneGeometry(w,h),m);
+  };
+  function buildMall(md,s,gy){
+    const M=mallMat, g=new THREE.Group(); g.position.set(s.x,gy,s.z); scene.add(g);
+    const inf=nearestRoadInfo(world,s.x,s.z);
+    const yaw=Math.atan2(inf.px-s.x,inf.pz-s.z)||0;
+    g.rotation.y=yaw;
+    const cs=Math.cos(yaw), sn=Math.sin(yaw);
+    const toW=(lx,lz)=>({x:s.x+lx*cs+lz*sn,z:s.z-lx*sn+lz*cs});
+    const gY=(lx,lz)=>heightAt(s.x+lx,s.z+lz)-gy;
+    const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+    const put=(geo,mat,x,y,z)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; g.add(m); return m; };
+    const coll=(lx,lz,w,d)=>{ const c=toW(lx,lz); addColliders(c.x,c.z,w,d,yaw); };
+    const tree=(lx,lz,sc=1)=>{ const py=gY(lx,lz); put(new THREE.CylinderGeometry(0.19*sc,0.24*sc,2.0*sc,12),M.bark,lx,py+1.0*sc,lz);
+      const crown=put(new THREE.IcosahedronGeometry(1.0*sc,1),M.green,lx,py+2.55*sc,lz); crown.scale.set(1.05,1.25,1.0); };
+    const rr=seededRandom(md.seed*53+11);
+
+    // --- site, forecourt, parking lot and road edge ---
+    { const geo=new THREE.PlaneGeometry(56,64,8,8); geo.rotateX(-Math.PI/2);
+      const pa=geo.attributes.position;
+      for(let i=0;i<pa.count;i++) pa.setY(i,gY(pa.getX(i),pa.getZ(i))+0.02);
+      geo.computeVertexNormals();
+      const site=new THREE.Mesh(geo,M.asphalt); site.position.z=2; site.receiveShadow=true; g.add(site); }
+    put(bx(47,0.22,12),M.concrete,0,0.11,1);
+    put(bx(56,0.25,7),M.asphalt,0,0.1,32);
+    for(let x=-24;x<=24;x+=5) put(bx(2.3,0.025,0.12),M.line,x,0.24,32);
+    for(let x=-24;x<=24;x+=3) put(bx(0.075,0.025,12),M.line,x,0.24,10);
+    for(let x=-21;x<=21;x+=6) put(bx(5.6,0.025,0.075),M.line,x+2.8,0.24,6);
+    for(const rz of [18,26]){ for(let x=-21;x<=21;x+=6) put(bx(5.6,0.025,0.075),M.line,x+2.8,0.24,rz+6); }
+    for(let x=-24;x<=24;x+=3) put(bx(0.075,0.025,20),M.line,x,0.24,20);
+
+    // --- main mall massing ---
+    put(bx(40,15,18),M.concrete,0,7.5,-14);
+    put(bx(40.2,2.0,0.55),M.dark,0,14.1,-5.15);
+    put(bx(36,8.8,0.16),M.glass,0,5.3,-4.9);
+    put(bx(35,8.2,0.02),M.interior,0,5.2,-4.98); // lit mall interior just behind the glazing
+    for(let x=-18;x<=18;x+=2) put(bx(0.075,8.7,0.11),M.metal,x,5.3,-4.86);
+    for(const z of [1.2,4.0,7.8,9.65]) put(bx(36,0.075,0.11),M.metal,0,z,-4.86);
+    put(bx(30,2.4,0.13),M.glassLight,0,11.6,-4.88);
+    for(let x=-15;x<=15;x+=2) put(bx(0.07,2.35,0.1),M.metal,x,11.6,-4.86);
+    // entrance portal, doors and canopy projecting over the drop-off
+    put(bx(13,7.5,0.65),M.dark,0,4.0,-4.6);
+    put(bx(8.7,4.7,0.08),M.glassLight,0,3.1,-4.25);
+    for(const x of [-3.5,-1.75,0,1.75,3.5]) put(bx(0.055,4.6,0.06),M.metal,x,3.1,-4.2);
+    put(bx(17,0.48,5.0),M.dark,0,7.35,-1.5);
+    for(let x=-7;x<=7;x+=2) put(new THREE.CylinderGeometry(0.11,0.11,0.035,16),M.light,x,7.08,-1.5);
+    // mall name fascia
+    put(bx(22,1.55,0.45),M.dark,0,13.7,-4.75);
+    { const nm=mallTextPanel(md.name,'SHOPPING • FOOD COURT • CINEMA',22,1.55,'#111827','#f8fafc'); nm.position.set(0,13.7,-4.5); g.add(nm); }
+    // corner features and yellow accents
+    for(const x of [-20.4,20.4]){ put(bx(1.3,15.7,0.8),M.white,x,8.0,-4.9);
+      for(const z of [3.0,5.5,8.0,10.5,13.0]) put(bx(1.45,0.10,0.15),M.yellow,x,z,-4.45); }
+    // rooftop plant
+    for(const x of [-14,-7,0,7,14]){ put(bx(3.0,1.1,2.3),M.dark,x,15.55,-12);
+      for(const dx of [-0.8,-0.4,0,0.4,0.8]) put(bx(0.08,0.75,0.04),M.metal,x+dx,15.55,-10.82); }
+    coll(0,-14,40,18);
+
+    // --- anchor tenant signs ---
+    for(const [x,label,mat] of [[-14,'CHECKERS',M.red],[-7,'WOOLWORTHS',M.black],[7,'PICK n PAY',M.blue],[14,'GAME',M.red]]){
+      put(bx(6.0,1.1,0.32),mat,x,9.45,-4.7);
+      const tp=mallTextPanel(label,'',6.0,1.1,'#'+mat.color.getHexString(),'#ffffff'); tp.position.set(x,9.45,-4.51); g.add(tp); }
+
+    // --- parking garage wing ---
+    put(bx(8,14,18),M.dark,24,7.0,-12);
+    for(const z of [2.5,5.0,7.5,10.0,12.5]){ put(bx(0.15,0.9,17.2),M.glassLight,19.92,z,-12);
+      for(let y=-6;y<=6;y+=3) put(bx(0.2,0.85,0.12),M.metal,19.8,z,y-12); }
+    put(bx(6.5,1.2,0.35),M.blue,24,12.4,-2.85);
+    { const tp=mallTextPanel('PARKING','',6.5,1.2,'#1d4ed8','#ffffff'); tp.position.set(24,12.4,-2.65); g.add(tp); }
+    coll(24,-12,8,18);
+
+    // --- landscaped plaza: planters, trees, bollards, benches, palms ---
+    for(const x of [-20,-14,-8,8,14,20]){
+      const py=gY(x,1);
+      put(bx(3.2,0.8,2.0),M.dark,x,py+0.4,1);
+      put(bx(2.85,0.08,1.65),M.grass,x,py+0.83,1);
+      tree(x,1,0.8); coll(x,1,3.2,2.0); }
+    for(const x of [-8,-6,-4,4,6,8]) put(new THREE.CylinderGeometry(0.16,0.16,1.1,16),M.metal,x,0.55,7);
+    for(const x of [-12,12]){ const py=gY(x,4); put(bx(2.6,0.16,0.45),M.bark,x,py+0.65,4);
+      for(const dx of [-0.9,0.9]) put(bx(0.1,0.55,0.1),M.metal,x+dx,py+0.3,4); }
+    for(const x of [-24,24]){ const py=gY(x,-2); put(new THREE.CylinderGeometry(0.22,0.26,4.0,12),M.bark,x,py+2.0,-2);
+      for(let a=0;a<360;a+=45){ const leaf=put(bx(2.0,0.06,0.35),M.green,x+Math.cos(a*Math.PI/180)*1.0,py+4.1,-2+Math.sin(a*Math.PI/180)*1.0);
+        leaf.rotation.y=-a*Math.PI/180; leaf.rotation.z=0.28; } }
+
+    // --- parked cars in the bays ---
     const carTypes=['corolla','polo','golf','hilux','ranger','quantum','hiace','foton'];
     const carCols=[0xffffff,0xc0c4cc,0x111827,0xdc2626,0x2563eb,0xf97316,0xfacc15];
-    for(let ci=0;ci<5;ci++){ const car=buildVehicleMesh(THREE,carTypes[Math.floor(rnd()*carTypes.length)],{color:carCols[Math.floor(rnd()*carCols.length)],plain:true});
-      const row=ci%2?36:68; car.position.set(-48+ci*12+(rnd()*4-2),0.1,row+(ci%3-1)*2); car.rotation.y=ci%2?0:Math.PI; grp.add(car);
-      { const lxv=car.position.x, lzv=car.position.z, cs=car.userData.spec;
-        addColliders(s.x+lxv*Math.cos(md.ry)+lzv*Math.sin(md.ry), s.z-lxv*Math.sin(md.ry)+lzv*Math.cos(md.ry), cs.wid, cs.len, md.ry+car.rotation.y); } }
-    addColliders(s.x,s.z,56,38,md.ry);
-    worldBits.pois.push({kind:'Shopping mall',name:md.name,x:s.x,z:s.z,w:110,h:15,d:95,note:'Full parking lot, food court and the big directional sign out front.'});
+    for(let ci=0;ci<4;ci++){ const car=buildVehicleMesh(THREE,carTypes[Math.floor(rr()*carTypes.length)],{color:carCols[Math.floor(rr()*carCols.length)],plain:true});
+      const lx=-18+ci*7.2, lz=(ci%3===0?10:ci%3===1?20:28)+(rr()*2-1);
+      car.position.set(lx,0.1,lz); car.rotation.y=(ci%2?0:Math.PI); g.add(car);
+      const cs2=car.userData.spec, c=toW(lx,lz);
+      addColliders(c.x,c.z,cs2.wid,cs2.len,yaw+car.rotation.y); }
+
+    // --- pylon, crossing, trolley bay ---
+    { const px=25, pz=29, py=gY(px,pz);
+      put(bx(1.2,4.0,1.0),M.dark,px,py+2.0,pz);
+      put(bx(4.2,2.2,0.55),M.blue,px,py+5.1,pz);
+      const tp=mallTextPanel('MALL','SHOPS • FOOD • CINEMA',4.2,2.2,'#1d4ed8','#ffffff'); tp.position.set(px,py+5.1,pz+0.3); g.add(tp);
+      const c=toW(px,pz); addCircleCollider(c.x,c.z,0.9); }
+    for(let x=-5;x<=5;x+=2) put(bx(1.0,0.035,1.6),M.line,x,0.24,31);
+    put(bx(3.0,0.15,1.4),M.metal,17,1.5,8);
+    for(const x of [15.8,18.2]) put(bx(0.1,2.8,0.1),M.metal,x,1.4,8);
+
+    // --- shoppers ---
+    for(let i=0;i<5;i++){ const lx=(rr()*2-1)*14, lz=2+rr()*6, py=gY(lx,lz), pg=new THREE.Group();
+      const body=new THREE.Mesh(new THREE.CapsuleGeometry(0.22,0.6,4,8),M.clothes[i%4]); body.position.y=1.05; pg.add(body);
+      const head=new THREE.Mesh(new THREE.SphereGeometry(0.17,10,8),M.skin); head.position.y=1.65; pg.add(head);
+      for(const sd of [-1,1]){ const leg=new THREE.Mesh(new THREE.CapsuleGeometry(0.07,0.6,3,6),M.black); leg.position.set(sd*0.1,0.4,0); pg.add(leg); }
+      pg.position.set(lx,py,lz); pg.rotation.y=rr()*6.28; g.add(pg); }
+
+    // merge the static exterior by material; keep transparent glazing
+    const keep=new Set();
+    g.traverse(o=>{ if(o.isMesh&&(Array.isArray(o.material)||o.material.transparent)) keep.add(o); });
+    mergeStaticMeshes(THREE,g,keep);
+    return yaw;
+  }
+  const mallDefs=[
+    {name:'Northgate Mall',near:'randburg',dx:55,dz:-35,seed:1},
+    {name:'Eastgate Centre',near:'kempton',dx:65,dz:25,seed:2},
+    {name:'Southgate Mall',near:'alberton',dx:-60,dz:35,seed:3},
+    {name:'Gateway Mall',near:'durban',dx:70,dz:-45,seed:4},
+    {name:'Canal Walk',near:'capeTown',dx:-70,dz:40,seed:5}];
+  const mallAvoid=[];
+  for(const md of mallDefs){ const p=PLACES[md.near]; if(!p) continue;
+    const s=findSpotRect(p.x+md.dx,p.z+md.dz,28,32,{prefer:66,roadGap:24,seed:md.seed*1.9,rings:24,avoid:[...rankAvoid,...worldBits.petrols.map(pt=>({x:pt.x,z:pt.z,r:26})),...(worldBits.garages||[]).map(g0=>({x:g0.x,z:g0.z,r:24})),...mallAvoid]});
+    const gy=heightAt(s.x,s.z);
+    const yaw=buildMall(md,s,gy);
+    mallAvoid.push({x:s.x,z:s.z,r:36});
+    worldBits.pois.push({kind:'Shopping mall',name:md.name,x:s.x,z:s.z,w:56,h:15,d:64,yaw,note:'Glazed frontage, anchor stores, parking garage, landscaped plaza and a full parking lot.'});
   }
   // Parks: lawns, paths, trees, benches, playground, lamps (ponds at two)
   const parkDefs=[{name:'Riverside Park',near:'sandton'},{name:'Gold Reef Park',near:'joburg'},{name:'Jacques Park',near:'pretoria'},{name:'Willow Park',near:'alberton'},{name:'Kruger Park (mini)',near:'randburg',pond:true},{name:'Emfuleni Park',near:'kempton',pond:true}];
