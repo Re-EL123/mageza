@@ -10,6 +10,7 @@ import { demandLevel, demandLabel, rankFee, waitingCount, marshalLine, repChange
 import { PERSONALITIES, CAUSES, causeFor, comfortDelta, comfortComment, faultReason, repairQuote, towCost, loanOffer, recordEvent } from './drivefeel.js';
 import { pathRealKm, fareForKm, fuelForKm, rangeKm, etaHours, fatigueAfter, waypointsFor, SCALE_NOTE, anchoredForRoute } from './scale.js';
 import { shouldShift, newOrigin, shiftDelta, toRender } from './origin.js';
+import { gradeAt, gradedExposure } from './grading.js';
 import { shortestPath, twoLevelPath, probeDistance, pathLengthKm, fareForDistanceKm, fuelCost, fineForOffence, satisfactionScore, careerForXp, satOBB, circleOBB, colliderIndexFor, resolvePointOBB } from './logic.js';
 import { loadSave, storeSave, clearSave } from './save.js';
 import { seededRandom } from './logic.js';
@@ -1890,10 +1891,11 @@ function spawnAircraft(a){
 }
 function updateEnvironment(dt){
   clock+=dt*(1/45); if(clock>=24){ clock-=24; day++; toast(`Day ${day} in ${currentProvince()}`); applyBusinessIncome(); spawnDayCauses(); }
-  const sky=skyAt(clock);
+  const sky=skyAt(clock), grade=gradeAt(clock);
   const amtRain=_wxAmt('rain'), amtFog=_wxAmt('fog'), amtCloud=_wxAmt('cloudy');
   const isRain=weather.current==='rain', isFog=weather.current==='fog', isCloud=weather.current==='cloudy';
   weather.wet=amtRain>0.35;
+  const _colSun=new THREE.Color(grade.sun), _colSky=new THREE.Color(grade.sky), _colGround=new THREE.Color(grade.ground), _colTint=new THREE.Color(grade.tint);
   scene.background.copy(sky.bg);
   if(amtCloud>0.01) scene.background.lerp(new THREE.Color(0x9aa5b1),amtCloud*0.45);
   if(amtRain>0.01) scene.background.lerp(new THREE.Color(0x5b6b7a),amtRain*0.5);
@@ -1914,6 +1916,11 @@ function updateEnvironment(dt){
     skyUniforms.sunColor.value.copy(sun.color); skyUniforms.sunI.value=clamp(elev*1.4,0.04,1)*sky.si*0.5; }
   sun.intensity=sky.bSi*Math.max(0.3,1-amtRain*0.65-amtCloud*0.25-amtFog*0.5);
   hemi.intensity=sky.hi*Math.max(0.55,1-amtRain*0.2-amtCloud*0.1);
+  // single graded palette: sun, sky light, bounced ground light and ground tint all agree
+  sun.color.copy(_colSun);
+  hemi.color.copy(_colSky); hemi.groundColor.copy(_colGround);
+  if(worldData.groundMaterial){ worldData.groundMaterial.color.copy(_colWhite).lerp(_colTint,0.45); } // grade, don't wash out the region colours
+  if(renderer) renderer.toneMappingExposure=gradedExposure(grade,{rain:amtRain,fog:amtFog,cloud:amtCloud});
   const night=clock<6||clock>18.2;
   if(worldData.lampMaterial) worldData.lampMaterial.emissive.setHex(night?0xffb84d:0x000000), worldData.lampMaterial.emissiveIntensity=night?1.6:0;
   if(worldData.buildingMats) for(const m of worldData.buildingMats) m.emissiveIntensity=night?(1.25-amtRain*0.5):(amtCloud*0.25);

@@ -359,6 +359,7 @@ export function buildWorld(THREE, scene){
         diffuseColor.rgb*=blend*1.35;
       `);
   };
+  groundMat.color=new THREE.Color(0xffffff); worldBits.groundMaterial=groundMat;
   const ground=new THREE.Mesh(groundGeo, groundMat);
   ground.position.set(0,0,300); ground.receiveShadow=true; ground.frustumCulled=false; scene.add(ground);
   // Indian Ocean off the KZN coast (east of Durban/Richards Bay)

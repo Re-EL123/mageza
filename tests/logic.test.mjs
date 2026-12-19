@@ -8,6 +8,7 @@ import { magicFormula, frictionCircle, loadFactor, surfaceParams, SURFACES, torq
 import { PERSONALITIES, personalityFor, CAUSES, causeFor, comfortDelta, comfortComment, faultReason, repairQuote, towCost, loanOffer, recordEvent } from '../src/drivefeel.js';
 import { REAL_KM, anchoredForRoute, compressionFor, pathRealKm, fareForKm, fuelForKm, rangeKm, etaHours, fatigueAfter, waypointsFor, SCALE_NOTE } from '../src/scale.js';
 import { shouldShift, newOrigin, shiftDelta, toRender } from '../src/origin.js';
+import { gradeAt, gradedExposure, GRADE_KEYS } from '../src/grading.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges,meta}=buildGraph();
@@ -310,4 +311,17 @@ console.log('ALL LOGIC TESTS PASSED');
   const d=shiftDelta({x:0,z:0},o); assert(d.x===123000&&d.z===-99000,'delta matches');
   const r=toRender(123456,-98765,o); assert(Math.abs(r.x)<1000&&Math.abs(r.z)<1000,'render coords stay near origin');
   console.log(`Origin: dormant under ${40000}u, shifts to ${JSON.stringify(o)} and renders within 1000u`);
+}
+
+// --- Time-of-day colour grading ---
+{
+  const noon=gradeAt(12), dusk=gradeAt(18), night=gradeAt(0);
+  assert(GRADE_KEYS.length>=6,'palette covers the day');
+  assert(((noon.sun>>16)&255)>200,'noon sun is near white');
+  assert(((dusk.sun>>16)&255)>200&&((dusk.sun&255)<120),'dusk sun is orange');
+  assert(((night.sun>>16)&255)<120,'night sun is cool');
+  assert(noon.exp>dusk.exp&&dusk.exp>night.exp,'exposure follows daylight');
+  assert(gradedExposure(noon,{rain:0.8})<noon.exp,'rain dims exposure');
+  assert(gradeAt(25).sun===gradeAt(1).sun,'hour wraps');
+  console.log(`Grade: noon exp ${noon.exp}, dusk exp ${dusk.exp}, night exp ${night.exp}`);
 }
