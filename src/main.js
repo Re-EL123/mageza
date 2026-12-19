@@ -1533,7 +1533,7 @@ function updatePlayer(dt){
       grade=clamp((hF-hB)/(specL*0.64),-0.6,0.6); pitchT=Math.atan2(hF-hB,specL*0.64); vehicleState.speed-=grade*7*dt; }
     playerVehicle.position.x+=fx*vehicleState.speed*dt;
     playerVehicle.position.z+=fz*vehicleState.speed*dt;
-    playerVehicle.position.x=clamp(playerVehicle.position.x,-1700,1700); playerVehicle.position.z=clamp(playerVehicle.position.z,-1500,2150);
+    playerVehicle.position.x=clamp(playerVehicle.position.x,-4200,4200); playerVehicle.position.z=clamp(playerVehicle.position.z,-4200,4200);
     vehicleState.surface=surf;
     // gravel bounce + body roll/pitch + terrain height
     const bump=sp.bump&&Math.abs(vehicleState.speed)>2? Math.sin(elapsed*26+playerVehicle.position.x*0.3)*sp.bump:0;
@@ -2324,7 +2324,14 @@ async function ensurePhysics(){
 }
 function dropPhysics(){ if(physicsRig){ try{ physicsRig.dispose(); }catch(e){} physicsRig=null; } physicsInitTried=false; }
 // ---------- Minimaps ----------
-function worldToMap(x,z,w,h){ const mx=(x+1250)/2900*w; const my=(z+1500)/3400*h; return [mx,my]; } // OSM-fitted extent
+let _mapExtent=null;
+function mapExtent(){ if(_mapExtent) return _mapExtent;
+  let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+  for(const n of Object.values(world.graph)){ x0=Math.min(x0,n.x);x1=Math.max(x1,n.x);z0=Math.min(z0,n.z);z1=Math.max(z1,n.z); }
+  const pad=260;
+  return _mapExtent={x0:x0-pad,x1:x1+pad,z0:z0-pad,z1:z1+pad}; }
+function worldToMap(x,z,w,h){ const e=mapExtent(); const s=Math.max((e.x1-e.x0)/w,(e.z1-e.z0)/h); const cx=(e.x0+e.x1)/2, cz=(e.z0+e.z1)/2;
+  return [w/2+(x-cx)/s, h/2+(z-cz)/s]; }
 function drawMinimap(canvas,big=false){
   if(!world||!canvas) return; const ctx=canvas.getContext('2d'); const W=canvas.width,H=canvas.height;
   ctx.fillStyle=big?'#13241a':'#0d2018'; ctx.fillRect(0,0,W,H);

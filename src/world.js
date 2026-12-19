@@ -27,6 +27,26 @@ export const PLACES = {
   umlazi:{id:'umlazi',name:'Umlazi',x:621,z:1559,district:'township',province:'KwaZulu-Natal'},
   pietermaritzburg:{id:'pietermaritzburg',name:'Pietermaritzburg',x:276,z:1356,district:'suburban',province:'KwaZulu-Natal'},
   richardsbay:{id:'richardsbay',name:'Richards Bay',x:1339,z:1087,district:'industrial',province:'KwaZulu-Natal'},
+  // Limpopo
+  polokwane:{id:'polokwane',name:'Polokwane',x:80,z:-1150,district:'cbd',province:'Limpopo'},
+  musina:{id:'musina',name:'Musina',x:120,z:-1450,district:'suburban',province:'Limpopo'},
+  // Mpumalanga
+  mbombela:{id:'mbombela',name:'Mbombela (Nelspruit)',x:760,z:-620,district:'cbd',province:'Mpumalanga'},
+  // North West
+  rustenburg:{id:'rustenburg',name:'Rustenburg',x:-700,z:-520,district:'industrial',province:'North West'},
+  mahikeng:{id:'mahikeng',name:'Mahikeng',x:-1150,z:-420,district:'cbd',province:'North West'},
+  // Free State
+  bloemfontein:{id:'bloemfontein',name:'Bloemfontein',x:-900,z:1150,district:'cbd',province:'Free State'},
+  // Northern Cape
+  kimberley:{id:'kimberley',name:'Kimberley',x:-1500,z:1050,district:'cbd',province:'Northern Cape'},
+  upington:{id:'upington',name:'Upington',x:-2600,z:800,district:'suburban',province:'Northern Cape'},
+  // Western Cape
+  capeTown:{id:'capeTown',name:'Cape Town',x:-3200,z:2600,district:'cbd',province:'Western Cape'},
+  khayelitsha:{id:'khayelitsha',name:'Khayelitsha',x:-3130,z:2700,district:'township',province:'Western Cape'},
+  // Eastern Cape
+  gqeberha:{id:'gqeberha',name:'Gqeberha (PE)',x:-1900,z:2650,district:'cbd',province:'Eastern Cape'},
+  eastLondon:{id:'eastLondon',name:'East London',x:-1350,z:2750,district:'cbd',province:'Eastern Cape'},
+  mthatha:{id:'mthatha',name:'Mthatha',x:-750,z:2250,district:'cbd',province:'Eastern Cape'},
 };
 export { RAIL_LINES };
 export const ROUTES = [
@@ -41,6 +61,13 @@ export const ROUTES = [
   {id:'dur-um',signLabel:'Umlazi',signColor:'#0891b2',gesture:{raise:2.8,wave:true},from:'durban',to:'umlazi',name:'Durban CBD → Umlazi',farePerKm:9},
   {id:'dur-pmb',signLabel:'PMBURG',signColor:'#65a30d',gesture:{raise:2.3,wave:false},from:'durban',to:'pietermaritzburg',name:'Durban → Pietermaritzburg',farePerKm:10},
   {id:'job-dur',signLabel:'DURBAN',signColor:'#0891b2',gesture:{raise:2.85,wave:true},from:'joburg',to:'durban',name:'Johannesburg → Durban (N3 long-haul)',farePerKm:11},
+  {id:'job-cpt',signLabel:'CAPE TOWN',signColor:'#0e7490',gesture:{raise:2.7,wave:true},from:'joburg',to:'capeTown',name:'Johannesburg → Cape Town (N1 long-haul)',farePerKm:11},
+  {id:'job-pol',signLabel:'POLOKWANE',signColor:'#b45309',gesture:{raise:2.5,wave:false},from:'joburg',to:'polokwane',name:'Johannesburg → Polokwane (N1 North)',farePerKm:10},
+  {id:'job-mb',signLabel:'MBOMBELA',signColor:'#15803d',gesture:{raise:2.3,wave:false},from:'joburg',to:'mbombela',name:'Johannesburg → Mbombela (N4)',farePerKm:10},
+  {id:'job-blo',signLabel:'BLOEMFONTEIN',signColor:'#a16207',gesture:{raise:2.6,wave:true},from:'joburg',to:'bloemfontein',name:'Johannesburg → Bloemfontein (N1)',farePerKm:10},
+  {id:'cpt-gqb',signLabel:'GQEBERHA',signColor:'#0369a1',gesture:{raise:2.8,wave:true},from:'capeTown',to:'gqeberha',name:'Cape Town → Gqeberha (N2 Garden Route)',farePerKm:10},
+  {id:'job-rust',signLabel:'RUSTENBURG',signColor:'#7c3aed',gesture:{raise:2.2,wave:false},from:'joburg',to:'rustenburg',name:'Johannesburg → Rustenburg (N4)',farePerKm:9},
+  {id:'blo-kim',signLabel:'KIMBERLEY',signColor:'#be123c',gesture:{raise:2.4,wave:false},from:'bloemfontein',to:'kimberley',name:'Bloemfontein → Kimberley (R64)',farePerKm:9},
 ];
 
 export function buildGraph(){
@@ -112,6 +139,23 @@ export function buildGraph(){
     ['durban','umlazi','main','local',false,''],
     ['durban','empangeni','highway','N2',true,'N2 North'],
     ['empangeni','richardsbay','highway','N2',true,'N2'],
+    // --- national corridors to the other provinces ---
+    ['joburg','bloemfontein','highway','N1',true,'N1 South'],
+    ['bloemfontein','capeTown','highway','N1',true,'N1 Cape Town'],
+    ['capeTown','gqeberha','highway','N2',true,'N2 Garden Route'],
+    ['gqeberha','eastLondon','highway','N2',true,'N2'],
+    ['eastLondon','mthatha','highway','N2',true,'N2 Wild Coast'],
+    ['mthatha','durban','highway','N2',true,'N2'],
+    ['joburg','polokwane','highway','N1',true,'N1 North'],
+    ['polokwane','musina','highway','N1',true,'N1 to Zimbabwe'],
+    ['pretoria','rustenburg','highway','N4',true,'N4'],
+    ['joburg','mbombela','highway','N4',true,'N4 East'],
+    ['rustenburg','mahikeng','main','R503',false,'R503'],
+    ['joburg','kimberley','highway','N12',true,'N12'],
+    ['kimberley','bloemfontein','main','R64',false,'R64'],
+    ['kimberley','upington','main','N8',false,'N8'],
+    ['capeTown','khayelitsha','main','local',false,''],
+    ['bloemfontein','mthatha','main','R56',false,'R56'],
   ];
   for(const [a,b,t,cls,fw,nm] of arterials) addEdge(a,b,t,cls,fw,nm);
   // Extra gravel spurs (township / rural driving)
@@ -315,7 +359,7 @@ export function buildWorld(THREE, scene){
   const rockTex=detailTex('#8d8b86',['#9b9993','#6e6d69','#adaaa3','#7c7a76'],'#454440');
   const sandTex=detailTex('#d7c698',['#e2d3a8','#bcae82','#eee0b5','#c8ba8e'],'#8a7c55');
   for(const tx of [groundTex,dirtTex,rockTex,sandTex]){ tx.wrapS=tx.wrapT=THREE.RepeatWrapping; tx.anisotropy=8; }
-  const groundGeo=new THREE.PlaneGeometry(5600,5600,200,200); groundGeo.rotateX(-Math.PI/2); // 28u grid: interpolation near roads stays below the ribbon
+  const groundGeo=new THREE.PlaneGeometry(7600,7600,272,272); groundGeo.rotateX(-Math.PI/2); // 28u grid across the whole country layout
   { const pa=groundGeo.attributes.position; const cols=[]; const regions=[]; const cDip=new THREE.Color(0x9fc184),cMid=new THREE.Color(0xffffff),cDry=new THREE.Color(0xe6d29a),cRock=new THREE.Color(0x9b938a),tmp=new THREE.Color();
     const cSand=new THREE.Color(0xe6d3a3),cWetSand=new THREE.Color(0xb9a67e),cOchre=new THREE.Color(0xc9a86a),cBush=new THREE.Color(0x7e8f5f),cWet=new THREE.Color(0x74a856);
     for(let i=0;i<pa.count;i++){ const wx=pa.getX(i), wz=pa.getZ(i)+300; let h=heightAt(wx,wz); // mesh offset is z+300: sample at WORLD coords so ground matches roads/objects
@@ -921,7 +965,7 @@ export function buildWorld(THREE, scene){
     if(c.district==='industrial') return {x,z,w:22+rnd()*30,d:16+rnd()*22,h:7+rnd()*8,rot:(rnd()*0.4-0.2),district:'industrial'};
     return {x,z,w:9+rnd()*6,d:8+rnd()*5,h:3.5+rnd()*3,rot:rnd()*Math.PI,district:'suburban'};
   }
-  const buildings=scatter(900,clusterItem);
+  const buildings=scatter(1350,clusterItem);
   buildings.forEach(b=>{ const cs=Math.cos(b.rot),sn=Math.sin(b.rot); let mn=Infinity;
     for(const [lx,lz] of [[-b.w/2,-b.d/2],[b.w/2,-b.d/2],[b.w/2,b.d/2],[-b.w/2,b.d/2]])
       mn=Math.min(mn,heightAt(b.x+lx*cs+lz*sn, b.z-lx*sn+lz*cs));
@@ -1125,7 +1169,7 @@ export function buildWorld(THREE, scene){
       m.position.set(b.x+dirx*(b.d/2+0.16), b.gy+b.h*0.44, b.z+dirz*(b.d/2+0.16)); m.rotation.y=b.rot; scene.add(m); worldBits.signs.push(m); } }
 
   // Trees (instanced trunk+canopy, chunked into 700-unit cells so off-view chunks cull properly)
-  const trees=scatter(700,()=>({x:-1400+rnd()*3000,z:-1300+rnd()*3100,clear:14}));
+  const trees=scatter(1150,()=>({x:-3500+rnd()*5000,z:-1700+rnd()*4600,clear:14}));
   const trunkGeo=new THREE.CylinderGeometry(0.16,0.44,3.8,7), trunkMat=new THREE.MeshStandardMaterial({color:0x6b4226,roughness:1});
   const canopyGeo=new THREE.SphereGeometry(2.5,8,6), canopyMat=new THREE.MeshStandardMaterial({color:0x4a7038,roughness:1});
   // GPU wind: sway in the vertex shader (nearly free on instanced canopies), with a gust front that
@@ -1406,7 +1450,8 @@ export function buildWorld(THREE, scene){
     const ss=signPlane(sec.name.toUpperCase(), sec.kind==='informal'?'INFORMAL EXT • GRAVEL TRACKS':sec.kind==='rdp'?'RDP EXTENSION • TAXI ROUTE':'OLD SECTION • TAXI ROUTE',18,4.2,'#7c2d12','#ffffff');
     ss.position.set(spot.x,sgy+5,spot.z); ss.rotation.y=Math.atan2(sec.x-spot.x,sec.z-spot.z); scene.add(ss); worldBits.signs.push(ss);
     addSignPosts(spot.x,spot.z,ss.rotation.y,18,5); }
-  const petrolDefs=[['joburg',-40],['germiston',30],['soweto',20],['pretoria',-30],['tembisa',10],['sandton',15],['katlehong',-15]];
+  const petrolDefs=[['joburg',-40],['germiston',30],['soweto',20],['pretoria',-30],['tembisa',10],['sandton',15],['katlehong',-15],
+    ['capeTown',20],['gqeberha',-20],['eastLondon',15],['mthatha',-10],['bloemfontein',25],['kimberley',-25],['polokwane',20],['mbombela',-15],['rustenburg',15],['mahikeng',-20],['upington',10],['khayelitsha',-15],['musina',20]];
   let petrolSeed=0;
   for(const [pid,off] of petrolDefs){ const p=PLACES[pid];
     // Forecourt is a 24x18 footprint: find clear ground beside the road (never on it), away from the rank
@@ -1441,7 +1486,7 @@ export function buildWorld(THREE, scene){
     worldBits.petrols.push({placeId:pid,name:p.name+' Petrol',x,z,y:gy,attendant:att,guard,seller}); }
   // --- Garages / workshops: drive-in service bays with a shed, canopy, lift and sign ---
   worldBits.garages=[];
-  { const garageDefs=[['joburg',-90],['pretoria',70],['tembisa',-60],['soweto',60],['katlehong',40],['durban',-50]];
+  { const garageDefs=[['joburg',-90],['pretoria',70],['tembisa',-60],['soweto',60],['katlehong',40],['durban',-50],['capeTown',-40],['gqeberha',30],['bloemfontein',-30],['polokwane',40]];
     let gSeed=0;
     const shedMat=new THREE.MeshStandardMaterial({color:0xb8bcc0,roughness:0.8,metalness:0.15});
     const bayMat=new THREE.MeshStandardMaterial({color:0x1d4ed8,roughness:0.6});

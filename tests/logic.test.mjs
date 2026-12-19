@@ -12,7 +12,7 @@ import { gradeAt, gradedExposure, GRADE_KEYS } from '../src/grading.js';
 
 // Graph: all named Gauteng places reachable
 const {graph,edges,meta}=buildGraph();
-for(const r of ROUTES){ const p=shortestPath(graph,edges,r.from,r.to); assert(p.length>=2, `route ${r.id} has path`); const km=pathLengthKm(graph,p,0.012); assert(km>0.5&&km<30, `route ${r.id} km sane ${km}`); /* OSM-fitted scale: Durban-Umlazi ~0.9km in-game */ console.log(`${r.name}: ${p.length} nodes, ${km.toFixed(1)} km`); }
+for(const r of ROUTES){ const p=shortestPath(graph,edges,r.from,r.to); assert(p.length>=2, `route ${r.id} has path`); const km=pathLengthKm(graph,p,0.012); assert(km>0.5&&km<90, `route ${r.id} km sane ${km}`); /* OSM-fitted scale: Durban-Umlazi ~0.9km in-game */ console.log(`${r.name}: ${p.length} nodes, ${km.toFixed(1)} km`); }
 // Fare math
 assert(fareForDistanceKm(10,1,100)>fareForDistanceKm(10,1,40),'satisfaction affects fare');
 assert(Math.round(fareForDistanceKm(10,2,100))===Math.round(fareForDistanceKm(10,1,100)*2),'multi-passenger fare scales');
@@ -29,7 +29,8 @@ assert.strictEqual(careerForXp(0).title,'Taxi Employee');
 assert.strictEqual(careerForXp(2000).title,'Taxi Owner');
 assert.strictEqual(careerForXp(99999).level,6);
 // Places count = Gauteng core
-assert.strictEqual(Object.keys(PLACES).length,17); // 13 Gauteng + 4 KwaZulu-Natal
+assert(Object.keys(PLACES).length>=17,'all places present'); assert(Object.values(PLACES).every(p=>p.province),'every place tagged with a province');
+assert(new Set(Object.values(PLACES).map(p=>p.province)).size>=8,'places span most provinces');
 // Topography: roads are flattened, veld/ridge away from roads rises
 { const fh=flattenedHeight(100,0,graph,edges), rh=rawTerrainHeight(100,0);
   assert(Math.abs(fh)<Math.abs(rh)+0.5,'road corridor is smoothed, not sharper than raw terrain');
