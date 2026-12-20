@@ -681,6 +681,19 @@ export function buildCabinInterior(THREE,spec){
   const indMatR=new THREE.MeshBasicMaterial({color:0x23c55e,transparent:true,opacity:0.15});
   const indL=new THREE.Mesh(new THREE.PlaneGeometry(0.035,0.03),indMatL); indL.position.set(eyeX-0.21,dashTop-0.16,dashFace+0.02); g.add(indL);
   const indR=new THREE.Mesh(new THREE.PlaneGeometry(0.035,0.03),indMatR); indR.position.set(eyeX+0.21,dashTop-0.16,dashFace+0.02); g.add(indR);
+  // analogue tachometer + fuel/temperature gauges with warm backlight (Quantum cluster style)
+  { const faceMat=new THREE.MeshStandardMaterial({color:0x0b0f14,emissive:0x22323d,emissiveIntensity:0.75,roughness:0.5});
+    const needleMat=new THREE.MeshBasicMaterial({color:0xffa64d});
+    const ringMat=new THREE.MeshStandardMaterial({color:0x9aa3ad,metalness:0.7,roughness:0.35});
+    const tickMat=new THREE.MeshBasicMaterial({color:0xf8fafc});
+    for(const [gx,gr] of [[eyeX-0.34,0.075],[eyeX-0.49,0.055]]){
+      const face=new THREE.Mesh(new THREE.CircleGeometry(gr,20),faceMat); face.position.set(gx,dashTop-0.16,dashFace+0.012); g.add(face);
+      const ring=new THREE.Mesh(new THREE.TorusGeometry(gr,0.008,6,20),ringMat); ring.position.copy(face.position); g.add(ring);
+      for(let k=0;k<7;k++){ const ang=-2.2+k*0.73; const tk=new THREE.Mesh(new THREE.PlaneGeometry(0.005,0.014),tickMat);
+        tk.position.set(gx+Math.cos(ang)*gr*0.78,dashTop-0.16+Math.sin(ang)*gr*0.78,dashFace+0.016); tk.rotation.z=ang; g.add(tk); }
+      const ndGeo=new THREE.BoxGeometry(gr*0.85,0.006,0.004); ndGeo.translate(gr*0.42,0,0);
+      const nd=new THREE.Mesh(ndGeo,needleMat); nd.position.set(gx,dashTop-0.16,dashFace+0.018); nd.rotation.z=0.9; g.add(nd);
+    } }
 
   // GPS screen (canvas texture updated from main)
   const gpsCanvas=document.createElement('canvas'); gpsCanvas.width=256; gpsCanvas.height=128;
