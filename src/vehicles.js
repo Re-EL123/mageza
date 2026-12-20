@@ -32,7 +32,7 @@ export function mergeStaticMeshes(THREE, root, keep){
 
 export const VEHICLES = {
   quantum:{id:'quantum',name:'Toyota Quantum — Mageza Edition',short:'Quantum',price:0,topKmh:150,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:15,sideLabel:'MAGEZA TAXI • 15 SEATER',destLabel:'MAGEZA'},
-  hiace:{id:'hiace',name:"Toyota HiAce Ses'fikile",short:"HiAce Ses'fikile",price:380000,topKmh:145,accel:13,brake:25,grip:1.0,color:0xe7e5e4,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:16,sideLabel:"HIACE SES'FIKILE • 16 SEATER",destLabel:"SES'FIKILE"},
+  hiace:{id:'hiace',name:"Toyota HiAce Ses'fikile",short:"HiAce Ses'fikile",cabOver:true,price:380000,topKmh:145,accel:13,brake:25,grip:1.0,color:0xe7e5e4,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:16,sideLabel:"HIACE SES'FIKILE • 16 SEATER",destLabel:"SES'FIKILE"},
   nv350:{id:'nv350',name:'Nissan NV350 Impendulo',short:'NV350 Impendulo',price:410000,topKmh:142,accel:12.5,brake:25,grip:1.0,color:0xd6d3d1,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:16,sideLabel:'NV350 IMPENDULO • 16 SEATER',destLabel:'IMPENDULO'},
   foton:{id:'foton',name:'Foton Asambe 16 (2.8 Diesel)',short:'Foton Asambe',price:265000,topKmh:138,accel:11.5,brake:24,grip:0.98,color:0xffffff,len:5.4,wid:1.95,h:2.45,kind:'minibus',seats:16,note:'Budget 16-seater challenger • diesel torque',sideLabel:'FOTON ASAMBE • 16 SEATER',destLabel:'ASAMBE'},
   sprinter:{id:'sprinter',name:'Mercedes-Benz Sprinter 22',short:'Sprinter 22',price:720000,topKmh:145,accel:10,brake:24,grip:0.95,color:0xdfe7ee,len:7.2,wid:2.0,h:2.8,kind:'minibus',seats:22,note:'22-seater • high-volume corridors & long-distance',sideLabel:'SPRINTER • 22 SEATER',destLabel:'SPRINTER 22'},
@@ -71,16 +71,25 @@ function buildProfile(THREE,spec,lenOverride){
   const meta={beltY:1.02};
   const F=-L/2, R=L/2; // front / rear z
   if(kind==='minibus'||kind==='bus'){
-    const nose=spec.retro?L*0.09:(L>6.3?L*0.17:L*0.14);
-    const hoodY=Math.min(1.34,H*0.54), shieldTopZ=F+nose+(spec.retro?0.6:1.0);
-    const shieldBaseZ=F+nose+(spec.retro?0.16:0.34);
-    meta.beltY=1.18; meta.shieldBase={z:shieldBaseZ,y:hoodY+0.16}; meta.shieldTop={z:shieldTopZ,y:H-0.3}; meta.roofFrontZ=shieldTopZ+0.55;
+    const flat=!!spec.cabOver; // HiAce Ses'fikile: cab-over, flat nose, upright screen, engine under the cabin
+    const nose=flat?L*0.035:(spec.retro?L*0.09:(L>6.3?L*0.17:L*0.14));
+    const hoodY=Math.min(1.34,H*0.54), shieldTopZ=F+(flat?0.52:nose+(spec.retro?0.6:1.0));
+    const shieldBaseZ=F+(flat?0.20:nose+(spec.retro?0.16:0.34));
+    meta.beltY=1.18; meta.shieldBase={z:shieldBaseZ,y:flat?hoodY:hoodY+0.16}; meta.shieldTop={z:shieldTopZ,y:H-0.3}; meta.roofFrontZ=shieldTopZ+0.55;
     sh.moveTo(F+0.22,0.36);
-    sh.lineTo(F+0.05,0.55); sh.quadraticCurveTo(F,0.98,F+0.14,1.2);
-    sh.quadraticCurveTo(F+nose*0.75,hoodY+0.06,F+nose,hoodY);
-    // rounded bonnet crown, then a convex curved windscreen (no hard corner at the cowl)
-    sh.quadraticCurveTo(F+nose+0.16,hoodY+0.15,shieldBaseZ,hoodY+0.16);
-    sh.quadraticCurveTo(shieldBaseZ+(shieldTopZ-shieldBaseZ)*0.32,(hoodY+H-0.3)*0.55,shieldTopZ,H-0.3);
+    sh.lineTo(F+0.05,0.55);
+    if(flat){
+      // flat cab-over face: short blunt nose, tall near-upright windscreen
+      sh.quadraticCurveTo(F-0.02,1.05,F+0.10,1.24);
+      sh.quadraticCurveTo(F+0.14,hoodY,F+0.22,hoodY+0.03);
+      sh.quadraticCurveTo(F+0.38,H*0.80,shieldTopZ,H-0.3);
+    } else {
+      sh.quadraticCurveTo(F,0.98,F+0.14,1.2);
+      sh.quadraticCurveTo(F+nose*0.75,hoodY+0.06,F+nose,hoodY);
+      // rounded bonnet crown, then a convex curved windscreen (no hard corner at the cowl)
+      sh.quadraticCurveTo(F+nose+0.16,hoodY+0.15,shieldBaseZ,hoodY+0.16);
+      sh.quadraticCurveTo(shieldBaseZ+(shieldTopZ-shieldBaseZ)*0.32,(hoodY+H-0.3)*0.55,shieldTopZ,H-0.3);
+    }
     sh.quadraticCurveTo(shieldTopZ+0.18,H-0.03,shieldTopZ+0.6,H-0.04);
     sh.lineTo(R-0.85,H-0.03);
     sh.quadraticCurveTo(R-0.16,H-0.05,R-0.1,H-0.45);
