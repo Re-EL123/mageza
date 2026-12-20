@@ -245,15 +245,17 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
       const verts=[0,cen[1],cen[0]]; for(const p of cut) verts.push(0,p[1],p[0]);
       const idx=[]; for(let i=1;i<=cut.length;i++) idx.push(0,1+(i%cut.length),i);
       const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo; };
-    // HiAce reference (hiace_pwd.png): tall glazing and a long sliding-door window
-    const winY0=spec.id==='hiace'?1.26:1.31, winY1=spec.id==='hiace'?1.97:1.93, winList=[];
+    // HiAce reference (hiace_pwd.png): tall glazing and a long sliding-door window.
+    // The modern Quantum face gets a deeper, near-continuous glazing band with slim black pillars.
+    const modernGlass=spec.face==='modern';
+    const winY0=modernGlass?1.24:spec.id==='hiace'?1.26:1.31, winY1=modernGlass?1.99:spec.id==='hiace'?1.97:1.93, winList=[];
     if(meta?.shieldBase&&meta?.shieldTop){
       const pzAt=y=>meta.shieldBase.z+(meta.shieldTop.z-meta.shieldBase.z)*((y-meta.shieldBase.y)/Math.max(0.1,meta.shieldTop.y-meta.shieldBase.y));
       const fBot=pzAt(winY0)+0.14, fTop=pzAt(winY1)+0.14;
       const fRearTop=fTop+Math.max(0.34,L*0.07), fRearBot=Math.min(fRearTop,fBot+0.85);
       winList.push([[fBot,winY0],[fTop,winY1],[fRearTop,winY1],[fRearBot,winY0]]);
       const bandStart=fRearTop+0.14, bandEnd=L*(spec.id==='hiace'?0.45:0.40), rem=Math.max(1,winCount-1), slot=(bandEnd-bandStart)/rem;
-      for(let i=0;i<rem;i++){ const cz=bandStart+slot*(i+0.5), hw2=slot*0.41;
+      for(let i=0;i<rem;i++){ const cz=bandStart+slot*(i+0.5), hw2=slot*(modernGlass?0.485:0.41);
         winList.push([[cz-hw2,winY0],[cz-hw2,winY1],[cz+hw2,winY1],[cz+hw2,winY0]]); } }
     for(const s of [-1,1]){
       if(spec.retro!=='siyaya'){ const stripeMat=new THREE.MeshStandardMaterial({color:stripeCol,roughness:spec.retro==='supert'?0.3:0.4,metalness:spec.retro==='supert'?0.5:0.25,envMap,envMapIntensity:envMap?0.8:0});
