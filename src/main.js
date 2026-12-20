@@ -827,7 +827,7 @@ async function buildGame(){
   await new Promise(r=>setTimeout(r,30));
   const canvas=$('gameCanvas');
   renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
-  renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
+  renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,1.25)); // software WebGL: cap the fill rate
   renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05; renderer.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene(); scene.background=new THREE.Color(0x87b5d9); scene.fog=new THREE.Fog(0xcfe8f5,300,2600); // sunny Highveld: see across the metro, rain/mist still closes in
@@ -2779,7 +2779,7 @@ function stepDownQuality(fps){
   if(perfLevel===1&&composer){ composer=null; postfxWanted=false; logDispatch(`Auto quality: post-processing off (${fps.toFixed(0)} fps)`,'alert'); toast('Performance mode: post-processing off for smoother driving'); return; }
   if(world?.streamer) world.streamer.maxActive=Math.max(24,64-perfLevel*8); // shed only distant street chunks when quality drops
   if(perfLevel<=3){ const pr=Math.max(1,(renderer.getPixelRatio()||1)-0.3); renderer.setPixelRatio(pr);
-    if(perfLevel===3&&sun){ sun.castShadow=false; toast('Performance mode: shadows off, resolution lowered'); }
+    if(perfLevel>=2&&sun&&sun.castShadow){ sun.castShadow=false; toast('Performance mode: shadows off, resolution lowered'); }
     logDispatch(`Auto quality: resolution x${pr.toFixed(2)} (${fps.toFixed(0)} fps)`,'alert'); }
 }
 function updateVisibilityCulling(){

@@ -6,7 +6,7 @@ export const DEFAULT_SAVE=()=>({
   rimStyle:'modern', trimColor:0x14181d, association:'MAGEZA UNITED', soundSystem:false,
   relationships:{}, businesses:[], rentalPaid:0, rankRep:{}, station:{attendants:1,price:24.5,stock:100},
   fuel:55, damage:0, licenceValid:true, overloadWarned:false,
-  settings:{graphics:'high',traffic:50,weather:'auto',muted:false,radio:'kasi',camera:0,controls:'auto',handling:'standard',abs:true,tc:true,rumble:true,fuelGrade:'diesel',telemetry:false,rumbleStrength:1,gameSpeed:1,overlay:'off',pip:false},
+  settings:{graphics:'medium',traffic:36,weather:'auto',muted:false,radio:'kasi',camera:0,controls:'auto',handling:'standard',abs:true,tc:true,rumble:true,fuelGrade:'diesel',telemetry:false,rumbleStrength:1,gameSpeed:1,overlay:'off',pip:false},
   odometer:0, tripKm:0, pos:{x:-90,z:10,heading:0}, day:1, clock:8,
 });
 export function loadSave(){ try{ const raw=localStorage.getItem(KEY); if(!raw) return DEFAULT_SAVE(); const s={...DEFAULT_SAVE(),...JSON.parse(raw)}; s.settings={...DEFAULT_SAVE().settings,...(JSON.parse(raw).settings||{})}; return s; }catch(e){ return DEFAULT_SAVE(); } }
