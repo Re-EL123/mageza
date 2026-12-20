@@ -1218,7 +1218,11 @@ function updateTrains(dt){
     // jerk limiting: the acceleration itself eases in, so the consist never lurches
     const accWant=Math.max(-accelDn,Math.min(accelUp,(target-tr.speedCur)*1.4));
     tr.accelCur=(tr.accelCur===undefined?accWant:tr.accelCur+(accWant-tr.accelCur)*Math.min(1,dt*2.2));
-    tr.speedCur=Math.max(0,tr.speedCur+tr.accelCur*dt);
+    // physics: gravity along the rail (grade) plus rolling resistance, so a loaded
+    // consist slows on the climb and runs on down the other side like a real train
+    const railY=(ss)=>{ if(!tr.rowsY||tr.rowsY.length<2||!tr.rowStep) return 0; const f=Math.max(0,Math.min(tr.rowsY.length-1,Math.max(0,Math.min(tr.len,ss))/tr.rowStep)), i0=Math.floor(f), i1=Math.min(tr.rowsY.length-1,i0+1); return tr.rowsY[i0]+(tr.rowsY[i1]-tr.rowsY[i0])*(f-i0); };
+    const grade=(railY(tr.s+8)-railY(tr.s-8))/16; // rise per unit of travel
+    tr.speedCur=Math.max(0,tr.speedCur+(tr.accelCur-grade*9.81*0.45-Math.min(0.5,tr.speedCur*0.012))*dt);
     if(tr.dwell<=0){ tr.s=Math.max(minS,Math.min(maxS,tr.s+tr.dir*tr.speedCur*dt)); }
     // --- place cars: fixed physical order (car 0 toward +s), orientation from the bogie chord, left-hand track ---
     // Crossover zones: after departing a terminus the train traverses the points to its correct left track over ~80u
