@@ -569,7 +569,7 @@ export function buildCabinInterior(THREE,spec){
   const chromeMat=new THREE.MeshStandardMaterial({color:0xbfc7cf,roughness:0.25,metalness:0.85});
   const fabricMat=new THREE.MeshStandardMaterial({color:0x4a3f36,roughness:1,emissive:0x050404});
   const fabricMat2=new THREE.MeshStandardMaterial({color:0x3f4650,roughness:1,emissive:0x050404});
-  const glassMat=new THREE.MeshStandardMaterial({color:0x0e1a24,roughness:0.08,metalness:0.6,transparent:true,opacity:0.85});
+  const glassMat=new THREE.MeshStandardMaterial({color:0x0e1a24,roughness:0.08,metalness:0.6,transparent:true,opacity:0.85,side:THREE.DoubleSide}); // visible from inside and outside at every angle
   const screenMat=new THREE.MeshBasicMaterial({color:0x0e2a44});
   const box=(w,h,d,mat,x,y,z,rx=0,ry=0,rz=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.rotation.set(rx,ry,rz); g.add(m); return m; };
   const cyl=(rt,rb,h,seg,mat,x,y,z,rx=0,ry=0,rz=0)=>{ const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),mat); m.position.set(x,y,z); m.rotation.set(rx,ry,rz); g.add(m); return m; };
