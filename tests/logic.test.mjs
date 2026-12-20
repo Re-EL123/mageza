@@ -364,3 +364,17 @@ import { PROVINCES as PROVINCE_DATA, PROVINCE_IDS, NATIONAL_NETWORK, POTHOLE_DEN
   assert(NATIONAL_NETWORK.pastDesignLifePercent >= 80, 'most of the network is past design life');
   console.log(`Provinces: ${PROVINCE_IDS.length} loaded, surface mixes valid, ${NATIONAL_NETWORK.sanralKm} km SANRAL network`);
 }
+
+// --- Province road decisions: condition, surfaces and grip from the dossier ---
+import { conditionFor, surfaceSample, roadLook } from '../src/province_roads.js';
+{
+  assert(conditionFor('GP','N') > conditionFor('GP','local'), 'national roads maintained better than local');
+  assert(conditionFor('EC','R') < conditionFor('WC','R'), 'Eastern Cape roads worse than Western Cape');
+  let acc = { asphalt: 0, gravel: 0 };
+  for (let i = 0; i < 100; i++) acc[surfaceSample('EC', i / 100) === 'gravel' ? 'gravel' : 'asphalt']++;
+  assert(acc.gravel > 20 && acc.gravel < 45, 'Eastern Cape gravel share near its 30% mix');
+  const look = roadLook('MP', 'R', 0.3);
+  assert(look.gripMultiplier >= 0.85 && look.gripMultiplier <= 1, 'grip stays bounded');
+  assert(look.potholePer100m > 0 && look.patchChance >= 0, 'potholes and patches are non-negative');
+  console.log(`Province roads: EC gravel ${acc.gravel}%, grip ${look.gripMultiplier.toFixed(2)}, patches ${(look.patchChance * 100).toFixed(0)}%`);
+}
