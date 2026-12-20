@@ -73,11 +73,14 @@ function buildProfile(THREE,spec,lenOverride){
   if(kind==='minibus'||kind==='bus'){
     const nose=spec.retro?L*0.09:(L>6.3?L*0.17:L*0.14);
     const hoodY=Math.min(1.34,H*0.54), shieldTopZ=F+nose+(spec.retro?0.6:1.0);
-    meta.beltY=1.18; meta.shieldBase={z:F+nose,y:hoodY}; meta.shieldTop={z:shieldTopZ,y:H-0.3}; meta.roofFrontZ=shieldTopZ+0.55;
+    const shieldBaseZ=F+nose+(spec.retro?0.16:0.34);
+    meta.beltY=1.18; meta.shieldBase={z:shieldBaseZ,y:hoodY+0.16}; meta.shieldTop={z:shieldTopZ,y:H-0.3}; meta.roofFrontZ=shieldTopZ+0.55;
     sh.moveTo(F+0.22,0.36);
     sh.lineTo(F+0.05,0.55); sh.quadraticCurveTo(F,0.98,F+0.14,1.2);
     sh.quadraticCurveTo(F+nose*0.75,hoodY+0.06,F+nose,hoodY);
-    sh.lineTo(shieldTopZ,H-0.3);
+    // rounded bonnet crown, then a convex curved windscreen (no hard corner at the cowl)
+    sh.quadraticCurveTo(F+nose+0.16,hoodY+0.15,shieldBaseZ,hoodY+0.16);
+    sh.quadraticCurveTo(shieldBaseZ+(shieldTopZ-shieldBaseZ)*0.32,(hoodY+H-0.3)*0.55,shieldTopZ,H-0.3);
     sh.quadraticCurveTo(shieldTopZ+0.18,H-0.03,shieldTopZ+0.6,H-0.04);
     sh.lineTo(R-0.85,H-0.03);
     sh.quadraticCurveTo(R-0.16,H-0.05,R-0.1,H-0.45);
