@@ -72,7 +72,7 @@ function buildProfile(THREE,spec,lenOverride){
   const meta={beltY:1.02};
   const F=-L/2, R=L/2; // front / rear z
   if(kind==='minibus'||kind==='bus'){
-    const flat=!!spec.cabOver; // HiAce Ses'fikile: cab-over, flat nose, upright screen, engine under the cabin
+    const flat=true; // the whole SA minibus series is cab-over: flat nose, upright screen, engine under the cabin
     const nose=flat?L*0.035:(spec.shortNose?L*0.075:(spec.retro?L*0.09:(L>6.3?L*0.17:L*0.14)));
     const hoodY=Math.min(1.34,H*0.54), shieldTopZ=F+(flat?0.52:spec.shortNose?nose+0.78:nose+(spec.retro?0.6:1.0));
     const shieldBaseZ=F+(flat?0.20:nose+(spec.retro?0.16:0.34));
