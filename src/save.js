@@ -1,7 +1,7 @@
 const KEY='mageza_save_v1';
 export const DEFAULT_SAVE=()=>({
   wallet:2500, xp:0, reputation:70, trips:0, fines:0, earnings:0, streak:0,
-  owned:['hiace'], vehicle:'hiace', vehicleColor:0xe7e5e4, colorFor:'hiace',
+  owned:['quantumNew'], vehicle:'quantumNew', vehicleColor:0xf5f5f4, colorFor:'quantumNew',
   inheritedHiAce:true, seenIntro:false,
   rimStyle:'modern', trimColor:0x14181d, association:'MAGEZA UNITED', soundSystem:false,
   relationships:{}, businesses:[], rentalPaid:0, rankRep:{}, station:{attendants:1,price:24.5,stock:100},
