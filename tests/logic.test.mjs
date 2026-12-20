@@ -349,3 +349,18 @@ console.log('ALL LOGIC TESTS PASSED');
   assert(Math.abs(items[2].pos.x-30)<1e-6,'distant car untouched');
   console.log(`Overlaps: resolved ${n} pair(s), cars separated`);
 }
+
+// --- Province dossier data: all nine provinces with valid tuning values ---
+import { PROVINCES as PROVINCE_DATA, PROVINCE_IDS, NATIONAL_NETWORK, POTHOLE_DENSITY } from '../src/provinces_data.js';
+{
+  assert(PROVINCE_IDS.length === 9, 'nine provinces loaded');
+  for (const id of PROVINCE_IDS) {
+    const p = PROVINCE_DATA[id];
+    assert(p.condition >= 0 && p.condition <= 1, 'condition in range for ' + id);
+    const sum = Object.values(p.surface).reduce((a, b) => a + b, 0);
+    assert(Math.abs(sum - 1) < 0.02, 'surface mix sums to 1 for ' + id);
+    assert(POTHOLE_DENSITY[p.potholes] !== undefined, 'known pothole class for ' + id);
+  }
+  assert(NATIONAL_NETWORK.pastDesignLifePercent >= 80, 'most of the network is past design life');
+  console.log(`Provinces: ${PROVINCE_IDS.length} loaded, surface mixes valid, ${NATIONAL_NETWORK.sanralKm} km SANRAL network`);
+}
