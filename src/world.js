@@ -2528,12 +2528,14 @@ export function buildWorld(THREE, scene){
     busShelter(g,-13,3,col,sys,'BUS TERMINAL • BRT');
     for(let b=0;b<2;b++){ const bus=buildBus(col); bus.position.set(-5+b*8,0.1,6-b*6); bus.rotation.y=b?0.12:-0.08; g.add(bus); addColliders(s.x-5+b*8,s.z+6-b*6,11,2.5); }
     const sign=signPlane(sys.toUpperCase(),'BUS • BRT • TICKETS',12,3,'#'+col.toString(16).padStart(6,'0')); sign.position.set(0,4.2,13); g.add(sign); addSignPosts(s.x,s.z+13,0,12,4.2);
+    { const keep=new Set(); g.traverse(o=>{ if(o.isMesh&&(Array.isArray(o.material)||o.material.transparent)) keep.add(o); }); mergeStaticMeshes(THREE,g,keep); }
     worldBits.pois.push({kind:'Bus terminal',name:sys+' bus terminal',x:s.x,z:s.z,w:56,h:6,d:38,note:'Bus/BRT shelters, parked buses and a ticket sign. Buses run on the main corridors.'}); }
   const taxiStopDefs=[['soweto',0xd97706],['sandton',0x2563eb],['khayelitsha',0xdc2626],['umlazi',0x0891b2],['tembisa',0x16a34a],['katlehong',0xf59e0b],['mthatha',0x7c3aed],['bloemfontein',0xbe123c]];
   for(let i=0;i<taxiStopDefs.length;i++){ const [pid,col]=taxiStopDefs[i]; const p=PLACES[pid]; if(!p) continue;
     const s=zoneSpot(p,-58,44,15,11,1000+i*1.7);
     const g=new THREE.Group(); g.position.set(s.x,s.gy,s.z); scene.add(g);
     busShelter(g,0,0,col,'TAXI STOP','HAND SIGN • PICK UP');
+    { const keep=new Set(); g.traverse(o=>{ if(o.isMesh&&(Array.isArray(o.material)||o.material.transparent)) keep.add(o); }); mergeStaticMeshes(THREE,g,keep); }
     worldBits.pois.push({kind:'Taxi stop',name:p.name+' taxi stop',x:s.x,z:s.z,w:18,h:5,d:13,note:'Roadside commuters hail taxis with hand signs showing the direction they are going.'}); }
 
   // --- Toll plazas on every long freeway corridor ---
@@ -2567,6 +2569,7 @@ export function buildWorld(THREE, scene){
         addColliders(P.x+sx*Math.cos(yaw),P.z-sx*Math.sin(yaw),1.6,2.2,yaw); }
       const ts=signPlane('TOLL GATE',(m.name||'N1')+' • R '+price.toFixed(2),12,2.6,'#0f172a','#facc15');
       ts.position.set(0,7.7,0.4); g.add(ts);
+      { const keep=new Set(); g.traverse(o=>{ if(o.isMesh&&Array.isArray(o.material)) keep.add(o); }); mergeStaticMeshes(THREE,g,keep); }
       worldBits.tolls.push({x:P.x,z:P.z,y:gy,route:m.name||'',price}); }
   }
 

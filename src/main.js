@@ -2766,7 +2766,9 @@ function loop(now){
     tmpV.set(0,1.15,-30); playerVehicle.localToWorld(tmpV); pipCam.lookAt(tmpV);
     renderer.clearDepth(); renderer.setScissorTest(true);
     renderer.setViewport(pipR.x,innerHeight-pipR.y-pipR.h,pipR.w,pipR.h); renderer.setScissor(pipR.x,innerHeight-pipR.y-pipR.h,pipR.w,pipR.h);
+    playerVehicle.visible=false; // the cabin's windscreen would otherwise block the dash-cam
     renderer.render(scene,pipCam);
+    playerVehicle.visible=true;
     renderer.setScissorTest(false); renderer.setViewport(0,0,innerWidth,innerHeight);
   }
   else if(composer){ try{ composer.render(); }catch(err){ composer=null; console.warn('composer failed - direct render',err); renderer.render(scene,camera); } }
