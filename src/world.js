@@ -4,6 +4,7 @@ import { OSM_CORRIDORS } from './osm_corridors.js';
 import { HAWKERS } from './ranks.js';
 import { provinceAt } from './regions.js';
 import { compressionFor } from './scale.js';
+import { roadLook } from './province_roads.js';
 import { RAIL_LINES } from './rail_data.js';
 
 // Scaled Gauteng geography (1 unit ≈ 12 m). Real relative positions of places,
@@ -525,18 +526,37 @@ export function buildWorld(THREE, scene){
     // SA markings: 12 cm lines. White lane lines; solid double yellow where overtaking is
     // unsafe; yellow edge lines in built-up areas (no stopping/parking), white in the country.
     const rural=cls.startsWith('N')||cls.startsWith('R');
+    // Province road condition from the dossier: faded markings and potholes on worn tar.
+    const PROV_ID={Gauteng:'GP','KwaZulu-Natal':'KZN','Western Cape':'WC','Eastern Cape':'EC','Free State':'FS','Northern Cape':'NC','North West':'NW',Limpopo:'LP',Mpumalanga:'MP'};
+    const mid=SAMP[Math.floor(SAMP.length/2)]||{x:0,z:0};
+    const look=type==='gravel'?null:roadLook(PROV_ID[provinceAt(mid.x,mid.z,PLACES)]||'GP',cls,((hsh%97)+1)/98);
+    const markFade=look?0.55+0.45*look.condition:1;
+    const mkWhite=look?cWhite.clone().multiplyScalar(markFade):cWhite;
+    const mkYellow=look?cYellow.clone().multiplyScalar(markFade):cYellow;
     if(em.freeway){
-      emitMark(0,0.08,cWhite,false);                                  // median edge line
-      emitMark(-3.7,0.06,cWhite,true); emitMark(3.7,0.06,cWhite,true); // lane dividers
-      if(w>19){ emitMark(-7.4,0.06,cWhite,true); emitMark(7.4,0.06,cWhite,true); } // second lane each way on wide freeways
+      emitMark(0,0.08,mkWhite,false);                                  // median edge line
+      emitMark(-3.7,0.06,mkWhite,true); emitMark(3.7,0.06,mkWhite,true); // lane dividers
+      if(w>19){ emitMark(-7.4,0.06,mkWhite,true); emitMark(7.4,0.06,mkWhite,true); } // second lane each way on wide freeways
     } else if(type==='gravel'){
       emitMark(-1.7,0.55,cTrack,false,0.02); emitMark(1.7,0.55,cTrack,false,0.02);
     } else if(rural&&(hsh%5)<2){
-      emitMark(-0.18,0.055,cYellow,false); emitMark(0.18,0.055,cYellow,false); // double yellow: no overtaking
+      emitMark(-0.18,0.055,mkYellow,false); emitMark(0.18,0.055,mkYellow,false); // double yellow: no overtaking
     } else {
-      emitMark(0,0.06,cWhite,true);
+      emitMark(0,0.06,mkWhite,true);
     }
-    if(type!=='gravel'){ const edgeCol=rural?cWhite:cYellow; emitMark(-(w/2-0.85),0.05,edgeCol,false,0.045); emitMark(w/2-0.85,0.05,edgeCol,false,0.045); }
+    if(type!=='gravel'){ const edgeCol=rural?mkWhite:mkYellow; emitMark(-(w/2-0.85),0.05,edgeCol,false,0.045); emitMark(w/2-0.85,0.05,edgeCol,false,0.045); }
+    // potholes where the province's condition is poor (worst on local/provincial tar)
+    if(look&&look.condition<0.7){
+      const rp=seededRandom(((hsh>>>0)||7)*13+3), n=Math.min(7,Math.round((1-look.condition)*9));
+      for(let k=0;k<n;k++){
+        const i=1+Math.floor(rp()*(SAMP.length-2)), off=(rp()*2-1)*(w/2-1.2);
+        const cx=SAMP[i].x+SAMP[i].nx*off, cz=SAMP[i].z+SAMP[i].nz*off, cy=surfY(i,off)+0.025;
+        const hw2=0.22+rp()*0.4, hl=0.3+rp()*0.6, base=linePos.length/3;
+        for(const [ox,oz] of [[-hw2,-hl],[hw2,-hl],[hw2,hl],[-hw2,hl]]) linePos.push(cx+ox,cy,cz+oz);
+        for(let v=0;v<4;v++) lineCol.push(0.07,0.07,0.075);
+        lineIdx.push(base,base+2,base+1, base+2,base+3,base+1);
+      }
+    }
     edgeRanges.push({v0,v1:pos.length/3,i0,i1:idx.length,lv0,lv1:linePos.length/3,li0,li1:lineIdx.length,
       national:roadLevelOf(em)==='national', chunk:chunkKeyAt((A.x+B.x)/2,(A.z+B.z)/2,400)});
   }
