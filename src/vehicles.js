@@ -37,7 +37,7 @@ export const VEHICLES = {
   foton:{id:'foton',name:'Foton Asambe 16 (2.8 Diesel)',short:'Foton Asambe',price:265000,topKmh:138,accel:11.5,brake:24,grip:0.98,color:0xffffff,len:5.4,wid:1.95,h:2.45,kind:'minibus',seats:16,note:'Budget 16-seater challenger • diesel torque',sideLabel:'FOTON ASAMBE • 16 SEATER',destLabel:'ASAMBE'},
   sprinter:{id:'sprinter',name:'Mercedes-Benz Sprinter 22',short:'Sprinter 22',price:720000,topKmh:145,accel:10,brake:24,grip:0.95,color:0xdfe7ee,len:7.2,wid:2.0,h:2.8,kind:'minibus',seats:22,note:'22-seater • high-volume corridors & long-distance',sideLabel:'SPRINTER • 22 SEATER',destLabel:'SPRINTER 22'},
   daily:{id:'daily',name:'Iveco Daily 22',short:'Daily 22',price:685000,topKmh:138,accel:10.5,brake:24,grip:0.95,color:0xffffff,len:7.15,wid:2.0,h:2.9,kind:'minibus',seats:22,note:'22-seater • interprovincial workhorse',sideLabel:'IVECO DAILY • 22 SEATER',destLabel:'DAILY 22'},
-  quantumNew:{id:'quantumNew',name:'Toyota Quantum New (semi-bonnet)',short:'New Quantum',price:445000,topKmh:148,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.3,wid:1.95,h:2.48,kind:'minibus',seats:16,note:'Semi-bonnet nose • safer front • 16-seater',sideLabel:'QUANTUM NEW • 16 SEATER',destLabel:'QUANTUM'},
+  quantumNew:{id:'quantumNew',name:'Toyota Quantum New (semi-bonnet)',short:'New Quantum',shortNose:true,price:445000,topKmh:148,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.3,wid:1.95,h:2.48,kind:'minibus',seats:16,note:'Semi-bonnet nose • safer front • 16-seater',sideLabel:'QUANTUM NEW • 16 SEATER',destLabel:'QUANTUM'},
   inyathi:{id:'inyathi',name:'Inyathi 16-Seater',short:'Inyathi',cabOver:true,price:355000,topKmh:140,accel:12,brake:24,grip:0.97,color:0xffffff,len:5.0,wid:1.88,h:2.42,kind:'minibus',seats:16,note:'Flat-nose workhorse • 16-seater',sideLabel:'INYATHI • 16 SEATER',destLabel:'INYATHI'},
   caravelle:{id:'caravelle',name:'VW Caravelle T6 People Mover',short:'Caravelle',price:620000,topKmh:170,accel:17,brake:28,grip:1.05,color:0xcbd5e1,len:4.9,wid:1.9,h:1.98,kind:'minibus',seats:9,note:'People mover • 9 seats • not a taxi',sideLabel:'CARAVELLE • PEOPLE MOVER',destLabel:'PEOPLE MOVER'},
   zolabudd:{id:'zolabudd',name:"Toyota HiAce 'Zola Budd' (1979)",short:'Zola Budd',price:150000,topKmh:112,accel:10,brake:22,grip:0.92,color:0xf3e9d2,len:4.7,wid:1.8,h:1.95,kind:'minibus',seats:9,retro:'zola',accent:0xdc2626,note:'The original game-changer • 9-seater, endless runner',sideLabel:'ZOLA BUDD • EST. 1979',destLabel:'ZOLA BUDD'},
@@ -73,8 +73,8 @@ function buildProfile(THREE,spec,lenOverride){
   const F=-L/2, R=L/2; // front / rear z
   if(kind==='minibus'||kind==='bus'){
     const flat=!!spec.cabOver; // HiAce Ses'fikile: cab-over, flat nose, upright screen, engine under the cabin
-    const nose=flat?L*0.035:(spec.retro?L*0.09:(L>6.3?L*0.17:L*0.14));
-    const hoodY=Math.min(1.34,H*0.54), shieldTopZ=F+(flat?0.52:nose+(spec.retro?0.6:1.0));
+    const nose=flat?L*0.035:(spec.shortNose?L*0.075:(spec.retro?L*0.09:(L>6.3?L*0.17:L*0.14)));
+    const hoodY=Math.min(1.34,H*0.54), shieldTopZ=F+(flat?0.52:spec.shortNose?nose+0.78:nose+(spec.retro?0.6:1.0));
     const shieldBaseZ=F+(flat?0.20:nose+(spec.retro?0.16:0.34));
     meta.beltY=1.18; meta.shieldBase={z:shieldBaseZ,y:flat?hoodY:hoodY+0.16}; meta.shieldTop={z:shieldTopZ,y:H-0.3}; meta.roofFrontZ=shieldTopZ+0.55;
     sh.moveTo(F+0.22,0.36);
