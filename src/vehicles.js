@@ -31,7 +31,7 @@ export function mergeStaticMeshes(THREE, root, keep){
 }
 
 export const VEHICLES = {
-  quantum:{id:'quantum',name:'Toyota Quantum — Mageza Edition',short:'Quantum',price:0,topKmh:150,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:15,sideLabel:'MAGEZA TAXI • 15 SEATER',destLabel:'MAGEZA'},
+  quantum:{id:'quantum',name:'Toyota Quantum — Mageza Edition',short:'Quantum',cabOver:true,price:0,topKmh:150,accel:14,brake:26,grip:1.0,color:0xf5f5f4,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:15,sideLabel:'MAGEZA TAXI • 15 SEATER',destLabel:'MAGEZA'},
   hiace:{id:'hiace',name:"Toyota HiAce Ses'fikile",short:"HiAce Ses'fikile",cabOver:true,price:380000,topKmh:145,accel:13,brake:25,grip:1.0,color:0xe7e5e4,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:16,sideLabel:"HIACE SES'FIKILE • 16 SEATER",destLabel:"SES'FIKILE"},
   nv350:{id:'nv350',name:'Nissan NV350 Impendulo',short:'NV350 Impendulo',price:410000,topKmh:142,accel:12.5,brake:25,grip:1.0,color:0xd6d3d1,len:5.3,wid:1.9,h:2.3,kind:'minibus',seats:16,sideLabel:'NV350 IMPENDULO • 16 SEATER',destLabel:'IMPENDULO'},
   foton:{id:'foton',name:'Foton Asambe 16 (2.8 Diesel)',short:'Foton Asambe',price:265000,topKmh:138,accel:11.5,brake:24,grip:0.98,color:0xffffff,len:5.4,wid:1.95,h:2.45,kind:'minibus',seats:16,note:'Budget 16-seater challenger • diesel torque',sideLabel:'FOTON ASAMBE • 16 SEATER',destLabel:'ASAMBE'},
