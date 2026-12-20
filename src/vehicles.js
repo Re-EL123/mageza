@@ -665,6 +665,14 @@ export function buildCabinInterior(THREE,spec){
   const sp2=new THREE.Mesh(new THREE.BoxGeometry(0.028,0.17,0.018),darkMat); sp2.position.y=-0.085; wheel.add(sp2);
   const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.055,0.06,0.03,14),chromeMat); hub.rotation.x=Math.PI/2; wheel.add(hub);
   const column=new THREE.Mesh(new THREE.CylinderGeometry(0.032,0.045,0.40,10),darkMat); column.rotation.x=Math.PI/2; column.position.z=-0.20; wheel.add(column);
+  // the driver's hands on the rim, with sleeves - the wheel no longer turns alone
+  const handMat=new THREE.MeshStandardMaterial({color:0x7a4a21,roughness:0.72});
+  for(const sx of [-1,1]){
+    const hand=new THREE.Mesh(new THREE.CapsuleGeometry(0.032,0.055,3,8),handMat);
+    hand.position.set(sx*0.155,-0.095,0.014); hand.rotation.z=sx*0.95; wheel.add(hand);
+    const sleeve=new THREE.Mesh(new THREE.CapsuleGeometry(0.042,0.15,3,8),darkMat);
+    sleeve.position.set(sx*0.215,-0.17,-0.03); sleeve.rotation.z=sx*0.85; wheel.add(sleeve);
+  }
   box(0.22,0.018,0.018,chromeMat,eyeX-0.15,eyeY-0.39,dashZ+0.26,0,0,0.10);
   box(0.20,0.018,0.018,chromeMat,eyeX+0.13,eyeY-0.41,dashZ+0.28,0,0,-0.08);
 
