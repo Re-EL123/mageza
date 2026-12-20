@@ -237,13 +237,14 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
       const verts=[0,cen[1],cen[0]]; for(const p of cut) verts.push(0,p[1],p[0]);
       const idx=[]; for(let i=1;i<=cut.length;i++) idx.push(0,1+(i%cut.length),i);
       const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo; };
-    const winY0=1.31, winY1=1.93, winList=[];
+    // HiAce reference (hiace_pwd.png): tall glazing and a long sliding-door window
+    const winY0=spec.id==='hiace'?1.26:1.31, winY1=spec.id==='hiace'?1.97:1.93, winList=[];
     if(meta?.shieldBase&&meta?.shieldTop){
       const pzAt=y=>meta.shieldBase.z+(meta.shieldTop.z-meta.shieldBase.z)*((y-meta.shieldBase.y)/Math.max(0.1,meta.shieldTop.y-meta.shieldBase.y));
       const fBot=pzAt(winY0)+0.14, fTop=pzAt(winY1)+0.14;
       const fRearTop=fTop+Math.max(0.34,L*0.07), fRearBot=Math.min(fRearTop,fBot+0.85);
       winList.push([[fBot,winY0],[fTop,winY1],[fRearTop,winY1],[fRearBot,winY0]]);
-      const bandStart=fRearTop+0.14, bandEnd=L*0.40, rem=Math.max(1,winCount-1), slot=(bandEnd-bandStart)/rem;
+      const bandStart=fRearTop+0.14, bandEnd=L*(spec.id==='hiace'?0.45:0.40), rem=Math.max(1,winCount-1), slot=(bandEnd-bandStart)/rem;
       for(let i=0;i<rem;i++){ const cz=bandStart+slot*(i+0.5), hw2=slot*0.41;
         winList.push([[cz-hw2,winY0],[cz-hw2,winY1],[cz+hw2,winY1],[cz+hw2,winY0]]); } }
     for(const s of [-1,1]){
@@ -363,7 +364,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   addMirror(-1,Math.min(H-0.25,(meta?.beltY||1)+0.28),mirrorZ); addMirror(1,Math.min(H-0.25,(meta?.beltY||1)+0.28),mirrorZ);
 
   // --- Bumpers / valances ---
-  const bumperMat=spec.retro==='supert'||spec.retro==='zola'?chrome:dark;
+  const bumperMat=spec.retro==='supert'||spec.retro==='zola'?chrome:spec.id==='hiace'?paint:dark; // HiAce: body-coloured bumper over the black lower lip
   const bumperH=spec.retro?0.44:0.3;
   for(const s of [-1,1]){ const bump=new THREE.Mesh(new RoundedBoxGeometry(W*0.94,bumperH,0.22,2,0.07),bumperMat);
     if(s>0&&seed%3!==0){ bump.position.set(0.06,0.49,s*(L/2-0.02)); bump.rotation.z=0.02; bump.scale.x=0.985; } // dented rear bumper
@@ -390,7 +391,7 @@ export function buildVehicleMesh(THREE,typeId,opts={}){
   const outerR=bigWheel?0.55:0.39, tube=bigWheel?0.17:0.125, rimR=outerR*(bigWheel?0.52:0.5); // 15-16in commercial rims with tall tyres, never low-profile
   const treadTex=decalTex(THREE,'tread',256,64,(ctx,w,h)=>{ ctx.fillStyle='#151515'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#262626'; for(let i=0;i<8;i++){ ctx.save(); ctx.translate(i*32+16,h/2); ctx.rotate(0.5); ctx.fillRect(-7,-h/2,14,h); ctx.restore(); } });
   treadTex.wrapS=THREE.RepeatWrapping; treadTex.repeat.set(3,1);
-  const spokeKey=opts.rimStyle==='chrome'?'chrome':opts.rimStyle==='steel'?'steel':opts.rimStyle==='modern'?'modern':spec.retro==='supert'?'chrome':spec.retro?'steel':'modern';
+  const spokeKey=opts.rimStyle==='chrome'?'chrome':opts.rimStyle==='steel'?'steel':opts.rimStyle==='modern'?'modern':spec.retro==='supert'?'chrome':spec.retro?'steel':spec.id==='hiace'?'steel':'modern'; // HiAce: plain steel wheels with a small cap
   const spokeTex=decalTex(THREE,'rim-'+spokeKey,256,256,(ctx,w,h)=>{ ctx.fillStyle=spokeKey==='chrome'?'#d5dbe2':'#2b2f36'; ctx.beginPath(); ctx.arc(128,128,126,0,7); ctx.fill();
     ctx.fillStyle=spokeKey==='steel'?'#8a929c':'#c8cfd6'; for(let i=0;i<5;i++){ ctx.save(); ctx.translate(128,128); ctx.rotate(i/5*Math.PI*2); ctx.fillRect(-13,-118,26,86); ctx.restore(); }
     ctx.beginPath(); ctx.arc(128,128,34,0,7); ctx.fillStyle='#9aa3ad'; ctx.fill(); ctx.beginPath(); ctx.arc(128,128,15,0,7); ctx.fillStyle='#3a4048'; ctx.fill(); });
