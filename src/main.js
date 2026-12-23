@@ -75,7 +75,7 @@ let lastHarshCheck=0, lastSpeed=0, sirenAlt=0, sirenTimer=0;
 let dispatchLog=[];
 const tmpV=new THREE.Vector3();
 
-let gameSpeed=Number(S.settings.gameSpeed??1); if(![0,1,2,4].includes(gameSpeed)) gameSpeed=1;
+let gameSpeed=Number(S.settings.gameSpeed??1); if(![1,2,4].includes(gameSpeed)) gameSpeed=1; // never restore a paused simulation (0): on load it looks like a frozen, stuck game
 let simElapsed=0, overlayMode=S.settings.overlay||'off', pipOn=!!S.settings.pip;
 let logExpanded=false, inspectables=[], inspectorTarget=null, focusTarget=null, hoverInfo=null;
 let mouseNDC={x:0,y:0}, mouseClient={x:0,y:0}, mouseMovedAt=0, downInfo=null;
