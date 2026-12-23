@@ -95,7 +95,11 @@ function initMultiplayer(){
   }catch(err){ console.error('mp',err); }
 }
 let padInput={up:false,down:false,left:false,right:false,hand:false}, padPrev={};
-addEventListener('deviceorientation',e=>{ if(e.gamma!=null) tiltSteer=clamp(e.gamma/40,-1,1); }); // phone tilt steering (opt-in)
+// Phone tilt steering is opt-in: only subscribe to the orientation sensor when the
+// tilt control is actually selected (the sensor API is deprecated for unused pages).
+let tiltBound=false;
+function bindTilt(){ if(tiltBound) return; tiltBound=true;
+  addEventListener('deviceorientation',e=>{ if(e.gamma!=null) tiltSteer=clamp(e.gamma/40,-1,1); }); }
 const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 function floatText(txt,cls='good'){ if(reducedMotion) return; const el=document.createElement('div'); el.className='float-item '+cls; el.textContent=txt; $('floatLayer')?.appendChild(el); setTimeout(()=>el.remove(),1550); }
 function pulseMoney(deny=false){ const chip=document.querySelector('.hud-chip.money'); if(!chip) return; chip.classList.remove('pulse','deny'); void chip.offsetWidth; chip.classList.add(deny?'deny':'pulse'); setTimeout(()=>chip.classList.remove('pulse','deny'),400); }
@@ -737,19 +741,23 @@ function updateBeacon(){
 // ---------- Three setup ----------
 // Procedural 32^3 grade LUT (same trick as fire-sim): cool shadows, warm highlights, baked once.
 function makeGradeLut(size = 32) {
-  const data = new Float32Array(size * size * size * 4);
+  // 8-bit LUT: a colour grade needs nowhere near float precision, and RGBA8 avoids the
+  // browser's deprecated float-texture upload path (the texSubImage y-flip warning).
+  const data = new Uint8Array(size * size * size * 4);
   const curve = v => Math.max(0, Math.min(1, 0.5 + (v - 0.5) * 1.09 + (1 - v) * 0.014));
+  const q = v => Math.round(Math.max(0, Math.min(1, v)) * 255);
   let p = 0;
   for (let ig = 0; ig < size; ig++) for (let ib = 0; ib < size; ib++) for (let ir = 0; ir < size; ir++) {
     const r = curve(ir / (size - 1)), g = curve(ig / (size - 1)), b = curve(ib / (size - 1));
     const lum = Math.max(0, Math.min(1, 0.2126 * r + 0.7152 * g + 0.0722 * b));
     const shadow = (1 - Math.min(1, lum * 1.7)) * 0.16, high = lum * lum;
-    data[p++] = Math.max(0, Math.min(1, r + 0.13 * shadow + 0.030 * high));
-    data[p++] = Math.max(0, Math.min(1, g + 0.05 * shadow + 0.010 * high));
-    data[p++] = Math.max(0, Math.min(1, b + 0.22 * shadow - 0.010 * high));
-    data[p++] = 1;
+    data[p++] = q(r + 0.13 * shadow + 0.030 * high);
+    data[p++] = q(g + 0.05 * shadow + 0.010 * high);
+    data[p++] = q(b + 0.22 * shadow - 0.010 * high);
+    data[p++] = 255;
   }
-  const tex = new THREE.DataTexture(data, size * size, size, THREE.RGBAFormat, THREE.FloatType);
+  const tex = new THREE.DataTexture(data, size * size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.flipY = false; tex.premultiplyAlpha = false;
   tex.minFilter = tex.magFilter = THREE.LinearFilter;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
@@ -1469,7 +1477,7 @@ function updatePlayer(dt){
     // --- analog input from digital keys: ramps + speed-sensitive lock (first 10s decide everything) ---
     let rawSteer=(leftIn?1:0)-(rightIn?1:0);
     if(Math.abs(padInput.steer||0)>0.06) rawSteer=-padInput.steer; // gamepad already analog
-    if(S.settings.controls==='tilt') rawSteer=clamp(rawSteer+tiltSteer*1.6,-1,1);
+    if(S.settings.controls==='tilt'){ bindTilt(); rawSteer=clamp(rawSteer+tiltSteer*1.6,-1,1); }
     if(Math.abs(rawSteer)<0.06) rawSteer=0; // dead zone for noisy sticks/tilt
     if(preset().physics) rawSteer=clamp(rawSteer,-1,1)*clamp(1-Math.abs(vehicleState.speed)/150,0.38,1); // speed-sensitive lock only in realistic
     driveInput.steer=ramp(driveInput.steer,rawSteer,5.0,12.0,dt);      // ~0.2s in, ~0.08s out
