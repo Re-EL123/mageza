@@ -2886,7 +2886,7 @@ function wireUI(){
     if(built){ applyGraphicsSetting(); syncTrafficDensity(); }
     saveGame(true); closeModal('settingsModal'); toast('Settings saved.');
   };
-  $('btnResetSave').onclick=()=>{ if(confirm('Reset Mageza progress? Wallet, vehicles and XP will reset.')){ clearSave(); S=loadSave(); refreshMenuSaveLine(); toast('New profile created.'); closeModal('settingsModal'); } };
+  $('btnResetSave').onclick=()=>{ if(confirm('Reset Mageza progress? Wallet, vehicles and XP will reset.')){ clearSave(); location.reload(); } }; // reload: every in-memory system (vehicle, shift, stats) starts from the fresh save
   document.querySelectorAll('.tc-btn').forEach(b=>b.onclick=()=>setGameSpeed(Number(b.dataset.tc)));
   document.querySelectorAll('.dock-btn').forEach(b=>b.onclick=()=>dockAction(b.dataset.act));
   $('dockToggle').onclick=()=>{ const d=$('dock'); d.classList.toggle('collapsed'); $('dockToggle').classList.toggle('rot',d.classList.contains('collapsed')); };
